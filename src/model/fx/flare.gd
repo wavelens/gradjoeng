@@ -53,15 +53,6 @@ func lifted(lift: float = 1.0) -> float:
 	return height * lift * growth
 
 
-func points(segments: int = 24, lift: float = 1.0) -> PackedVector3Array:
-	var result := PackedVector3Array()
-	for i in segments + 1:
-		var s := float(i) / segments
-		var base := (root + tangent * (s - 0.5) * spread).normalized()
-		result.append(base * (radius + sin(s * PI) * lifted(lift)))
-	return result
-
-
 func update(dt: float) -> bool:
 	age += dt
 	return age < life

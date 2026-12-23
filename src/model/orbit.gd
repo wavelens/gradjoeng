@@ -42,7 +42,3 @@ func offset(angle: float) -> Vector3:
 
 func current() -> Vector3:
 	return offset(phase)
-
-
-func same_path(other: Orbit) -> bool:
-	return is_equal_approx(radius, other.radius) and normal.is_equal_approx(other.normal) and is_equal_approx(speed, other.speed)
