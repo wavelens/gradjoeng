@@ -56,6 +56,8 @@ With `--url`, Gradjöng reads:
 
 Set up live view with an API key. Create the key as a Gradient superuser in `Settings -> API Keys`. Set `readSuperuser` on the key and leave out any project or cache pin. Without this permission, Gradjöng can't read the event stream. All Gradjöng requests are read requests, so the key doesn't need `writeSuperuser`. To see the name of a cache, the key needs `viewCache` and the key owner needs membership in that cache. Gradjöng shows other caches by ID. API keys get a single check at startup. Rejected keys make Gradjöng exit and print the missing permissions.
 
+Gradjöng can display cache and protocol traffic only for the connected instance when several server instances run.
+
 ## Controls
 
 | Key | Action |
