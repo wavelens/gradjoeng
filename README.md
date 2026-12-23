@@ -12,7 +12,7 @@
 
 https://github.com/user-attachments/assets/bd733d97-fd8b-4439-b880-04387ba1e073
 
-A Godot view of a [Gradient](https://github.com/wavelens/gradient) instance: the server as a black hole, workers on a ring around the server, evaluations and builds orbiting as cel-shaded bodies, binary caches above and proto traffic as comets.
+A Godot view of a [Gradient](https://github.com/wavelens/gradient) instance: the server as a sun, workers on a ring around the server, evaluations and builds orbiting as cel-shaded bodies, binary caches above and proto traffic as comets.
 
 ## Usage
 
@@ -21,10 +21,10 @@ A Godot view of a [Gradient](https://github.com/wavelens/gradient) instance: the
 nix run . -- --file events/1.log --speed 4
 
 # Live view of a Gradient instance
-nix run . -- --url https://gradient.example.com --token "$TOKEN" --poll 5
+nix run . -- --url https://gradient.example.com --token-file token.txt --poll 5
 
-# Release build instead of the Godot editor binary
-nix run .#release -- --file events/1.log
+# Godot editor binary instead of the release build
+nix run .#gradjoeng -- --file events/1.log
 ```
 
 ## Options
@@ -33,8 +33,9 @@ nix run .#release -- --file events/1.log
 |---|---|---|
 | `--file FILE` | | Event log to replay; exclusive with `--url` |
 | `--url URL` | | Gradient instance to stream events from |
-| `--token TOKEN` | | API token, only with `--url`; see [API Key](#api-key) |
-| `--token-file FILE` | | File containing the API token, exclusive with `--token` |
+| `--token-file FILE` | | File containing the API token, exclusive with `--token`; see [API Key](#api-key) |
+| `--token TOKEN` | | API token, for `--url` only. Prefer `--token-file`, since other users on the computer can see it in the process list. |
+| `--hide-private-names` | off | Show only the names of public projects and caches when `--url` is present. |
 | `--poll SECONDS` | `5` | Interval for worker load and network polling |
 | `--speed SPEED` | `1` | Replay speed of `--file` |
 | `--size WxH` | `1280x800` | Window size |
@@ -46,21 +47,20 @@ nix run .#release -- --file events/1.log
 With `--url`, Gradjöng reads:
 
 - `api/v1/metrics/events`: event stream
-- `api/v1/board/workers`: worker color by CPU load (green-blue-red, unstable at 90%+)
-- `api/v1/board/network`: proto traffic rate and average worker throughput (`UTIL`)
-- `api/v1/caches`: caches that visible projects subscribe to, idle ones included
-- `api/v1/projects/{project}/workers` and `api/v1/evals/{evaluation}`: worker and evaluation names
-- `api/v1/board/jobs/dispatched`: evaluation of build jobs whose dispatch the stream did not show
+- `api/v1/board/workers`: connected workers, their names and worker color by CPU load (green-blue-red, unstable at 90%+)
+- `api/v1/board/network`: average worker throughput (`UTIL`)
+- `api/v1/board/jobs/dispatched` and `api/v1/board/jobs/pending`: names of evaluations and exec jobs, the evaluation of a build job and the evaluations that are still active
+- `api/v1/caches`: caches of the key owner, idle ones included
 
 ## API Key
 
-Set up live view with an API key. Create the key as a Gradient superuser in `Settings -> API Keys`. Set `readSuperuser` on the key and leave out any project or cache pin. Without `readSuperuser`, requests to the event stream fail and boards show no workers from other projects. All Gradjöng requests are read requests, so the key doesn't need `writeSuperuser`. Cache permissions for a key, such as `viewCache`, also add caches that the key owner created and caches with a role for the owner. Gradjöng can show other caches by ID. Failed keys make Gradjöng exit and report the missing permissions.
+Set up live view with an API key. Create the key as a Gradient superuser in `Settings -> API Keys`. Set `readSuperuser` on the key and leave out any project or cache pin. Without this permission, Gradjöng can't read the event stream. All Gradjöng requests are read requests, so the key doesn't need `writeSuperuser`. To see the name of a cache, the key needs `viewCache` and the key owner needs membership in that cache. Gradjöng shows other caches by ID. API keys get a single check at startup. Rejected keys make Gradjöng exit and print the missing permissions.
 
 ## Controls
 
 | Key | Action |
 |---|---|
-| `space` | Pause |
+| `space` | Pause; afterwards a live view skips to the current state |
 | `+` / `-` | Replay speed |
 | `F11` | Fullscreen |
 | Drag / wheel | Orbit / zoom camera |
