@@ -31,7 +31,7 @@
       default = pkgs.gradjoeng;
     };
 
-    checks.gradjoeng = self.packages.${system}.gradjoeng;
+    checks = { inherit (self.packages.${system}) gradjoeng release; };
 
     devShells.default = pkgs.mkShell {
       packages = [ pkgs.godot ];

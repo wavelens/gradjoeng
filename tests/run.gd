@@ -28,4 +28,4 @@ func _initialize() -> void:
 				failed += 1
 				printerr("FAIL %s::%s\n  %s" % [file, method.name, "\n  ".join(suite.failures)])
 	print("%d passed, %d failed" % [total - failed, failed])
-	quit(1 if failed else 0)
+	quit(1 if failed or total == 0 else 0)
