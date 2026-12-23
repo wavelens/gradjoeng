@@ -48,10 +48,12 @@ class WorkerNetwork:
 class ActiveEvaluations:
 	var evaluation_ids: Dictionary
 	var age: float
+	var running_build_ids: Dictionary
 
-	func _init(p_evaluation_ids: Dictionary, p_age: float) -> void:
+	func _init(p_evaluation_ids: Dictionary, p_age: float, p_running_build_ids: Dictionary) -> void:
 		evaluation_ids = p_evaluation_ids
 		age = p_age
+		running_build_ids = p_running_build_ids
 
 
 class EvaluationChanged:
@@ -59,12 +61,14 @@ class EvaluationChanged:
 	var phase: String
 	var repository: String
 	var group: String
+	var progress_step: String
 
-	func _init(p_evaluation_id: String, p_phase: String = "", p_repository: String = "", p_group: String = "") -> void:
+	func _init(p_evaluation_id: String, p_phase: String = "", p_repository: String = "", p_group: String = "", p_progress_step: String = "") -> void:
 		evaluation_id = p_evaluation_id
 		phase = p_phase
 		repository = p_repository
 		group = p_group
+		progress_step = p_progress_step
 
 
 class BuildChanged:

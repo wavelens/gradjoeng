@@ -116,7 +116,9 @@ static func _evaluation(name: String, content: Dictionary) -> Array:
 		return []
 	var group := text(content, "task")
 	if not content.has("status"):
-		return [Effects.EvaluationChanged.new(evaluation, "", "", group)]
+		var progress: Variant = content.get("progress")
+		var step := "fetching" if progress is Dictionary and progress.get("kind") == "fetching" else "evaluating"
+		return [Effects.EvaluationChanged.new(evaluation, "", "", group, step)]
 	var phase := lookup(EVALUATION_PHASES, content["status"], suffix(name))
 	return [
 		Effects.EvaluationChanged.new(evaluation, phase, text(content, "repository"), group),

@@ -4,7 +4,7 @@
 
 extends Suite
 
-const FIXTURE := "res://tests/fixtures/events.jsonl"
+const FIXTURE := "res://events/1.log"
 
 
 func fx_of(world: World, type: Variant) -> Array:
@@ -101,7 +101,7 @@ func test_inactive_evaluations_fade_out_after_the_job_lists_were_read() -> void:
 	world.apply(Effects.EvaluationChanged.new("e2", "building"))
 	world.apply(Effects.BuildChanged.new("b2", "e2", "building"))
 	world.update(2.0)
-	world.apply(Effects.ActiveEvaluations.new({"e2": true}, 1.0))
+	world.apply(Effects.ActiveEvaluations.new({"e2": true}, 1.0, {}))
 	step(world, World.EVAL_FADE + 0.5)
 	equal(world.evaluations.keys(), ["e2"])
 
@@ -110,9 +110,23 @@ func test_evaluation_newer_than_the_job_lists_stays() -> void:
 	var world := World.new()
 	world.apply(Effects.EvaluationChanged.new("e1", "building"))
 	world.update(0.5)
-	world.apply(Effects.ActiveEvaluations.new({}, 1.0))
+	world.apply(Effects.ActiveEvaluations.new({}, 1.0, {}))
 	step(world, World.EVAL_FADE + 0.5)
 	check(world.evaluations.has("e1"), "queued after the request")
+
+
+func test_builds_missing_in_the_job_list_leave_their_worker() -> void:
+	var world := World.new()
+	for number in [1, 2, 3]:
+		world.apply(Effects.BuildChanged.new("b%d" % number, "e1", "building", "d%d" % number))
+	for derivation_build in ["d1", "d2"]:
+		world.apply(Effects.JobDispatched.new("w1", "e1", derivation_build, 0.0, 1))
+	world.update(2.0)
+	world.apply(Effects.JobDispatched.new("w1", "e1", "d3", 0.0, 1))
+	world.apply(Effects.ActiveEvaluations.new({"e1": true}, 1.0, {"d2": true}))
+	var builds: Dictionary = world.evaluations["e1"].builds
+	equal(["b1", "b2", "b3"].map(func(id: String): return builds[id].electron.host), [World.evaluation_host("e1"), World.worker_host("w1"), World.worker_host("w1")])
+	equal(world.dispatched.keys(), ["d2", "d3"])
 
 
 func test_idle_evaluation_despawns_after_30_seconds() -> void:
@@ -343,6 +357,16 @@ func test_fx_expire() -> void:
 	check(world.fx.is_empty(), "fx gone")
 
 
+func orbits_share_path(first: Orbit, second: Orbit) -> bool:
+	return is_equal_approx(first.radius, second.radius) and first.normal.is_equal_approx(second.normal) and is_equal_approx(first.speed, second.speed)
+
+
+func flare_arc_points(flare: Flare, segments: int) -> Array:
+	return range(segments + 1).map(func(index: int) -> Vector3:
+		var s := float(index) / segments
+		return flare.frame() * Vector3(1.0, (s - 0.5) * flare.spread, 0.0).normalized() * (flare.radius + sin(s * PI) * flare.lifted()))
+
+
 func test_full_replay_is_stable() -> void:
 	var world := World.new()
 	for line in FileAccess.get_file_as_string(FIXTURE).split("\n", false):
@@ -496,8 +520,8 @@ func test_evaluations_of_same_group_share_orbit_path_in_formation() -> void:
 	var e1: Orbit = world.evaluations["e1"].electron.orbit
 	var e2: Orbit = world.evaluations["e2"].electron.orbit
 	var e3: Orbit = world.evaluations["e3"].electron.orbit
-	check(e1.same_path(e3), "same group, same path")
-	check(not e1.same_path(e2), "other group, other path")
+	check(orbits_share_path(e1, e3), "same group, same path")
+	check(not orbits_share_path(e1, e2), "other group, other path")
 	check(e1.phase != e3.phase, "spread along the path")
 
 
@@ -507,7 +531,7 @@ func test_late_group_moves_evaluation_onto_group_orbit() -> void:
 	world.apply(queued("e2"))
 	world.apply(Effects.EvaluationChanged.new("e2", "", "", "p1"))
 	equal(world.evaluations["e2"].slot, world.evaluations["e1"].slot)
-	check(world.evaluations["e2"].electron.orbit.same_path(world.evaluations["e1"].electron.orbit), "joined group path")
+	check(orbits_share_path(world.evaluations["e2"].electron.orbit, world.evaluations["e1"].electron.orbit), "joined group path")
 
 
 func test_evaluation_returning_home_rejoins_group_orbit() -> void:
@@ -516,7 +540,7 @@ func test_evaluation_returning_home_rejoins_group_orbit() -> void:
 	world.apply(queued("e2", "p1"))
 	world.apply(Effects.JobDispatched.new("w1", "e2", ""))
 	world.apply(Effects.EvaluationChanged.new("e2", "building", "", "p1"))
-	check(world.evaluations["e2"].electron.orbit.same_path(world.evaluations["e1"].electron.orbit), "rejoined")
+	check(orbits_share_path(world.evaluations["e2"].electron.orbit, world.evaluations["e1"].electron.orbit), "rejoined")
 
 
 func test_created_builds_are_hidden_until_they_progress() -> void:
@@ -769,9 +793,9 @@ func test_server_pulse_erupts_flare_from_the_sun_surface() -> void:
 	var flares := fx_of(world, Flare)
 	equal(flares.size(), 1)
 	world.update(2.0)
-	for point in flares[0].points(16):
+	for point in flare_arc_points(flares[0], 16):
 		check(point.length() >= World.SUN_RADIUS - 0.01, "arc stays above the surface")
-	check(Array(flares[0].points(16)).any(func(p): return p.length() > World.SUN_RADIUS), "arc lifts off")
+	check(flare_arc_points(flares[0], 16).any(func(p): return p.length() > World.SUN_RADIUS), "arc lifts off")
 	check(fx_of(world, Spark).is_empty(), "no embers")
 
 
@@ -784,16 +808,6 @@ func test_most_flares_stay_small_and_few_tower() -> void:
 	check(heights[200] < World.SUN_RADIUS * 0.12, "median flare is low: %s" % heights[200])
 	check(heights[399] > World.SUN_RADIUS * 0.25, "rare flares tower: %s" % heights[399])
 	check(heights.filter(func(h): return h > World.SUN_RADIUS * 0.25).size() < 40, "towering flares are rare")
-
-
-func test_flare_frame_carries_the_arc_for_the_gpu() -> void:
-	var flare := Flare.new(Vector3(1, 2, 0.5), 7.0, 1.5, Color.RED, 5.0)
-	flare.update(3.0)
-	var arc := flare.points(4)
-	for i in arc.size():
-		var s := i / 4.0
-		var local := Vector3(1.0, (s - 0.5) * flare.spread, 0.0).normalized() * (flare.radius + sin(s * PI) * flare.lifted())
-		check((flare.frame() * local).is_equal_approx(arc[i]), "point %d" % i)
 
 
 func test_flare_plasma_climbs_the_legs_and_drains_back_down() -> void:
@@ -816,7 +830,7 @@ func test_flare_footpoints_widen_with_height() -> void:
 	var low := Flare.new(Vector3.UP, 7.0, 0.3, Color.RED, 5.0)
 	var tall := Flare.new(Vector3.UP, 7.0, 3.0, Color.RED, 5.0)
 	var span := func(flare: Flare) -> float:
-		var arc := flare.points(8)
+		var arc := flare_arc_points(flare, 8)
 		return arc[0].distance_to(arc[arc.size() - 1])
 	check(span.call(low) < span.call(tall), "tall loops stand on wider footpoints")
 
@@ -985,8 +999,16 @@ func test_second_shard_dispatch_keeps_the_evaluation_on_its_worker() -> void:
 func test_progress_ends_the_fetching_phase() -> void:
 	var world := World.new()
 	world.apply(Effects.EvaluationChanged.new("e1", "fetching"))
-	world.apply(Effects.EvaluationChanged.new("e1"))
+	world.apply(Effects.EvaluationChanged.new("e1", "", "", "", "evaluating"))
 	equal(world.evaluations["e1"].phase, "evaluating")
+
+
+func test_fetch_progress_keeps_the_fetching_phase() -> void:
+	var world := World.new()
+	world.apply(queued("e1"))
+	for update in 2:
+		world.apply(Effects.EvaluationChanged.new("e1", "", "", "", "fetching"))
+		equal(world.evaluations["e1"].phase, "fetching")
 
 
 func test_restarted_build_leaves_the_centre_of_its_evaluation() -> void:
@@ -1004,9 +1026,11 @@ func test_only_finished_uploads_of_workers_end_the_push_drought() -> void:
 	var world := World.new()
 	world.update(10.0)
 	world.apply(Effects.WorkerMessage.new("w1", true, "nar_push", 10, "build:d1"))
-	world.apply(Effects.WorkerMessage.new("w1", false, "upload_chunk", 10, "build:d1"))
+	world.apply(Effects.WorkerMessage.new("w1", false, "upload_chunk", 10))
 	equal([world.drought, world.uploader], [10.0, ""])
-	world.apply(Effects.WorkerMessage.new("w1", false, "upload_finished", 10, "build:d1"))
+	world.apply(Effects.WorkerMessage.new("w1", false, "upload_request", 10, "build:d1"))
+	equal([world.drought, world.uploader], [10.0, "build:d1"])
+	world.apply(Effects.WorkerMessage.new("w1", false, "upload_finished", 10))
 	equal([world.drought, world.uploader], [0.0, "build:d1"])
 
 
