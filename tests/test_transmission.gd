@@ -29,6 +29,12 @@ func test_frames_count_up_and_telemetry_reports_link_state() -> void:
 	check(transmission.telemetry(1790000000.0, null).contains("2026-09-21 "), "UTC timestamp")
 
 
+func test_lost_connection_is_reported_as_no_signal() -> void:
+	var transmission := Transmission.new()
+	transmission.connected = false
+	check(transmission.link_degraded and transmission.telemetry(0.0, null).ends_with("NO SIGNAL"), transmission.telemetry(0.0, null))
+
+
 func test_rate_is_the_measured_traffic() -> void:
 	var transmission := Transmission.new()
 	check(transmission.telemetry(0.0, null).contains("0 bps"), "idle link")

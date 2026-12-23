@@ -30,15 +30,18 @@ const PUSH_GAPS := [0.0, 0.001]
 const MESSAGE_LAG := 2.0
 const SERVER := "server"
 const WORKER_PHASES := ["fetching", "evaluating"]
-const ACTIVITY := ["nar_push", "log_chunk"]
-const OFFER := "job_offer"
-const SCORES := "request_job_chunk"
+const UNFINISHED_BUILD_STATES := ["queued", "building", "retrying"]
+const ACTIVITY := ["nar_push", "upload_chunk", "log_chunk"]
+const UPLOAD_FINISHED_MESSAGE_KINDS := ["nar_push", "upload_finished", "upload_outputs"]
+const OFFER_MESSAGE_KINDS := ["job_offer", "job_demand"]
+const JOB_OFFER_REPLIES := ["request_job_chunk", "request_job"]
 const GOLDEN_ANGLE := PI * (3.0 - sqrt(5.0))
 const FORMATION_GAP := 0.45
 const UNSTABLE_SPARK_RATE := 4.0
 const ECHO_TIME := 0.45
 const SHOCK_TIME := 0.8
 const LINK_FADE := 1.2
+const OFFLINE_VISIBLE_SECONDS := 300.0
 const SCORE_HALF := 600.0
 
 var time := 0.0
@@ -51,6 +54,7 @@ var evaluations := {}
 var caches := {}
 var vms := {}
 var exec_jobs := {}
+var exec_job_end_times := {}
 var build_owner := {}
 var derivations := {}
 var dispatched := {}
@@ -83,15 +87,20 @@ static func evaluation_host(evaluation_id: String) -> String:
 
 func apply(effect: Variant) -> void:
 	if effect is Effects.WorkerMessage:
-		if effect.kind == "nar_push":
+		if not effect.outbound and effect.kind in UPLOAD_FINISHED_MESSAGE_KINDS:
 			uploader = effect.job_id
+			drought = 0.0
+		_claim(effect, worker_body(effect.worker_id))
 		_pace(effect)
-	elif effect is Effects.WorkerLoad:
-		worker_body(effect.worker_id).cpu = effect.cpu
+	elif effect is Effects.WorkersConnected:
+		_workers_connected(effect.cpu_loads)
 	elif effect is Effects.WorkerLink:
 		worker_body(effect.worker_id).connected = effect.connected
 	elif effect is Effects.WorkerNetwork:
-		worker_body(effect.worker_id).network = effect.mbps
+		if workers.has(effect.worker_id) and workers[effect.worker_id].connected:
+			workers[effect.worker_id].network = effect.mbps
+	elif effect is Effects.ActiveEvaluations:
+		_active_evaluations(effect)
 	elif effect is Effects.EvaluationChanged:
 		_evaluation_changed(effect)
 	elif effect is Effects.BuildChanged:
@@ -144,8 +153,7 @@ func update(dt: float) -> void:
 func describe(line: Bodies.Headline) -> String:
 	if not line.subject:
 		return line.text
-	var label: String = names.get(line.subject, evaluations[line.subject].label if evaluations.has(line.subject) else line.fallback)
-	return line.text.format([label])
+	return line.text.format([names.get(line.subject, line.fallback)])
 
 
 func worker_label(worker: Bodies.Worker) -> String:
@@ -175,14 +183,24 @@ func electrons() -> Array:
 
 func _resolve(resolved: Dictionary) -> void:
 	for id in resolved:
-		if names.get(id) == resolved[id]:
+		var name := Bodies.fit_name_to_screen(resolved[id])
+		if not name or names.get(id) == name:
 			continue
-		names[id] = resolved[id]
+		names[id] = name
 		for bodies in [workers, caches]:
 			if bodies.has(id):
 				bodies[id].born = time
 		if evaluations.has(id):
-			evaluations[id].label = resolved[id]
+			evaluations[id].label = name
+
+
+func move_body_name_into_logs(id: String) -> void:
+	if not names.has(id):
+		return
+	for line in headlines + messages:
+		if line.subject == id:
+			line.fallback = names[id]
+	names.erase(id)
 
 
 func _list_caches(listed: Dictionary) -> void:
@@ -227,13 +245,10 @@ func _message(message: Effects.WorkerMessage) -> void:
 	messages.resize(mini(messages.size(), MAX_MESSAGES))
 	if message.kind in ACTIVITY:
 		calm = 0.0
-	if message.kind == "nar_push":
-		drought = 0.0
-	_claim(message, worker)
-	if message.kind == OFFER:
+	if message.kind in OFFER_MESSAGE_KINDS:
 		_offer(worker)
 		return
-	if message.kind == SCORES:
+	if message.kind in JOB_OFFER_REPLIES and offers.has(worker.id):
 		_answer(worker)
 		return
 	if fx.size() > MAX_FX:
@@ -250,20 +265,41 @@ func _message(message: Effects.WorkerMessage) -> void:
 			core_flash = maxf(core_flash, 0.35)
 	var route := RandomNumberGenerator.new()
 	route.seed = hash("%s:%s:%s" % [message.worker_id, message.job_id, message.kind]) if message.job_id else randi()
-	var size := (1.5 + log(message.size + 1.0) / log(10.0) * 0.9) * 0.034
+	var size := Comet.size_from_byte_count(message.size)
 	spawn([Comet.new(source, target, Palette.message(message.kind), size, route.randf_range(0.55, 0.9), route.randf_range(-0.3, 0.3), arrive)])
 
 
+func _workers_connected(cpu_loads: Dictionary) -> void:
+	for id in cpu_loads:
+		var worker := worker_body(id)
+		worker.connected = true
+		worker.cpu = cpu_loads[id]
+	for worker in workers.values():
+		if cpu_loads.has(worker.id) or not worker.connected:
+			continue
+		worker.worker_absent_list_count += 1
+		if worker.worker_absent_list_count > 1:
+			worker.connected = false
+
+
+func _active_evaluations(active: Effects.ActiveEvaluations) -> void:
+	for evaluation in evaluations.values():
+		if not active.evaluation_ids.has(evaluation.id) and evaluation.idle > active.age:
+			_fade_out_body(evaluation)
+
+
 func _evaluation_changed(change: Effects.EvaluationChanged) -> void:
-	var evaluation := _evaluation(change.evaluation_id)
+	var evaluation := _evaluation(change.evaluation_id, change.group)
 	evaluation.flash = 1.0
 	evaluation.idle = 0.0
 	if change.group:
 		_join(evaluation, change.group)
 	if change.repository:
-		evaluation.label = Bodies.repository_label(change.repository)
+		_resolve({evaluation.id: Bodies.repository_label(change.repository)})
 	var anchor := func() -> Vector3: return evaluation.position
 	if not change.phase:
+		if evaluation.phase in ["queued", "fetching"]:
+			evaluation.phase = "evaluating"
 		spawn([Comet.new(server_position, anchor, Palette.PROGRESS, 0.07, 0.9, 0.2)])
 		return
 	if change.phase == evaluation.phase:
@@ -287,15 +323,22 @@ func _evaluation_changed(change: Effects.EvaluationChanged) -> void:
 
 
 func _build_changed(change: Effects.BuildChanged) -> void:
-	var evaluation: Bodies.Evaluation = evaluations.get(change.evaluation_id if change.evaluation_id else build_owner.get(change.build_id, ""))
-	if not evaluation:
-		return
+	var evaluation_id: String = change.evaluation_id if change.evaluation_id else build_owner.get(change.build_id, "")
+	if not evaluations.has(evaluation_id):
+		if not evaluation_id or change.state not in UNFINISHED_BUILD_STATES:
+			return
+		_evaluation(evaluation_id).phase = "building"
+	var evaluation: Bodies.Evaluation = evaluations[evaluation_id]
 	var build := _build(evaluation, change.build_id)
 	if change.derivation_build:
 		_link_derivation(build, change.derivation_build)
 	if build.state == change.state:
 		return
+	var restarted := build.finished
 	build.state = change.state
+	if restarted and not build.finished:
+		build.absorbed = false
+		build.electron.jump(evaluation_host(evaluation.id), follow(evaluation.electron), _build_orbit(build.index))
 	if change.state == "building" and dispatched.has(build.derivation_build):
 		_board_derivation(build.derivation_build, worker_body(dispatched[build.derivation_build]))
 	elif change.state != "building":
@@ -343,13 +386,16 @@ func _dispatch(dispatch: Effects.JobDispatched) -> void:
 	if offers.has(worker.id):
 		offers[worker.id].score = dispatch.score
 	if dispatch.derivation_build:
+		if dispatch.evaluation_id and not evaluations.has(dispatch.evaluation_id):
+			_evaluation(dispatch.evaluation_id).phase = "building"
 		dispatched[dispatch.derivation_build] = worker.id
 		_assign(dispatch.derivation_build, dispatch.evaluation_id)
 		_board_derivation(dispatch.derivation_build, worker)
-	elif dispatch.evaluation_id:
+	elif dispatch.evaluation_id and dispatch.kind == 0:
 		var evaluation := _evaluation(dispatch.evaluation_id)
 		_start(evaluation)
-		board(evaluation, worker)
+		if evaluation.phase in WORKER_PHASES and not evaluation.electron.host.begins_with("worker:"):
+			board(evaluation, worker)
 
 
 func board(job: Variant, worker: Bodies.Worker) -> void:
@@ -374,8 +420,9 @@ func _claim(message: Effects.WorkerMessage, worker: Bodies.Worker) -> void:
 			if evaluation.phase in WORKER_PHASES and evaluation.electron.host != host:
 				board(evaluation, worker)
 		"build":
-			dispatched[id] = worker.id
-			_board_derivation(id, worker)
+			if assigned_evaluation.has(id):
+				dispatched[id] = worker.id
+				_board_derivation(id, worker)
 			var owner := _job_evaluation(job_id)
 			if owner:
 				owner.idle = 0.0
@@ -516,7 +563,7 @@ func _cache_access(access: Effects.CacheAccess) -> void:
 	if access.kind == "nar":
 		cache.served += access.size
 		color = Palette.NAR
-		size = (1.5 + log(access.size + 1.0) / log(10.0) * 0.9) * 0.034
+		size = Comet.size_from_byte_count(access.size)
 	elif access.hit:
 		cache.hits += 1
 		color = Palette.CACHE_HIT
@@ -562,19 +609,42 @@ func _place_caches() -> void:
 func worker_body(worker_id: String) -> Bodies.Worker:
 	if not workers.has(worker_id):
 		workers[worker_id] = Bodies.Worker.new(worker_id, randf() * TAU, time)
-		var ids := workers.keys()
-		ids.sort()
-		for index in ids.size():
-			workers[ids[index]].target = index * TAU / ids.size()
+		_distribute_workers_evenly()
 		_place_worker(workers[worker_id])
 	return workers[worker_id]
 
 
-func _evaluation(evaluation_id: String) -> Bodies.Evaluation:
+func _distribute_workers_evenly() -> void:
+	var ids := workers.keys()
+	ids.sort()
+	for index in ids.size():
+		workers[ids[index]].target = index * TAU / ids.size()
+
+
+func _remove_offline_worker(worker: Bodies.Worker) -> void:
+	var host := worker_host(worker.id)
+	for evaluation in evaluations.values():
+		if evaluation.electron.host == host:
+			_send_home(evaluation)
+		for build in evaluation.builds.values():
+			if build.electron.host == host:
+				_send_build_home(evaluation, build)
+	for derivation_build in dispatched.keys():
+		if dispatched[derivation_build] == worker.id:
+			dispatched.erase(derivation_build)
+	pacing.erase(worker.id)
+	offers.erase(worker.id)
+	workers.erase(worker.id)
+	move_body_name_into_logs(worker.id)
+	_distribute_workers_evenly()
+
+
+func _evaluation(evaluation_id: String, group: String = "") -> Bodies.Evaluation:
 	if not evaluations.has(evaluation_id):
-		var slot := _lane(evaluation_id)
-		var electron := Electron.new(SERVER, server_position, _server_orbit(slot, evaluation_id), server_position(), 0.0)
-		evaluations[evaluation_id] = Bodies.Evaluation.new(evaluation_id, names.get(evaluation_id, evaluation_id.substr(0, 8)), slot, evaluation_id, electron, time)
+		var lane_group := group if group else evaluation_id
+		var slot := _lane(lane_group)
+		var electron := Electron.new(SERVER, server_position, _server_orbit(slot, lane_group), server_position(), 0.0)
+		evaluations[evaluation_id] = Bodies.Evaluation.new(evaluation_id, names.get(evaluation_id, evaluation_id.substr(0, 8)), slot, lane_group, electron, time)
 	return evaluations[evaluation_id]
 
 
@@ -605,12 +675,9 @@ func follow(host: Electron) -> Callable:
 
 func _workers_busy() -> bool:
 	for evaluation in evaluations.values():
-		if evaluation.electron.host.begins_with("worker:"):
+		if evaluation.busy:
 			return true
-		for build in evaluation.builds.values():
-			if build.electron.host.begins_with("worker:"):
-				return true
-	return false
+	return vms.values().any(func(moon: Bodies.Vm): return moon.lit)
 
 
 func _electrons_on(host: String) -> int:
@@ -654,6 +721,10 @@ func _update_workers(dt: float) -> void:
 		worker.smoothed_cpu = lerpf(0.0 if worker.cpu == null else worker.cpu / 100.0, worker.smoothed_cpu, pow(0.3, dt))
 		worker.link = move_toward(worker.link, 1.0 if worker.connected else 0.0, dt / LINK_FADE)
 		_place_worker(worker)
+		if not worker.connected:
+			worker.offline_seconds += dt
+			if worker.offline_seconds > OFFLINE_VISIBLE_SECONDS:
+				_remove_offline_worker(worker)
 		if worker.unstable and randf() < dt * UNSTABLE_SPARK_RATE:
 			spawn(Spark.burst(worker.position, Palette.cpu(worker.cpu), 8, 3.0, 0.6))
 
@@ -662,8 +733,7 @@ func _update_evaluations(dt: float) -> void:
 	for evaluation in evaluations.values().duplicate():
 		evaluation.flash *= pow(0.1, dt)
 		evaluation.idle += dt
-		var linger := EVAL_LINGER if evaluation.finished else EVAL_BUSY_STALE if evaluation.busy else EVAL_STALE
-		evaluation.alpha = 1.0 - clampf((evaluation.idle - linger) / EVAL_FADE, 0.0, 1.0)
+		evaluation.alpha = 1.0 - clampf((evaluation.idle - _get_evaluation_fade_delay(evaluation)) / EVAL_FADE, 0.0, 1.0)
 		if evaluation.alpha <= 0.0:
 			_retire(evaluation)
 			continue
@@ -673,6 +743,14 @@ func _update_evaluations(dt: float) -> void:
 			build.flash *= pow(0.1, dt)
 			build.electron.update(dt)
 			_absorb(evaluation, build)
+
+
+func _get_evaluation_fade_delay(evaluation: Bodies.Evaluation) -> float:
+	return EVAL_LINGER if evaluation.finished else EVAL_BUSY_STALE if evaluation.busy else EVAL_STALE
+
+
+func _fade_out_body(evaluation: Bodies.Evaluation) -> void:
+	evaluation.idle = maxf(evaluation.idle, _get_evaluation_fade_delay(evaluation))
 
 
 func _absorb(evaluation: Bodies.Evaluation, build: Bodies.Build) -> void:
@@ -687,6 +765,11 @@ func _retire(evaluation: Bodies.Evaluation) -> void:
 	for build in evaluation.builds.values():
 		build_owner.erase(build.id)
 		_unlink_derivation(build)
+	for derivation_build in assigned_evaluation.keys():
+		if assigned_evaluation[derivation_build] == evaluation.id:
+			assigned_evaluation.erase(derivation_build)
+			dispatched.erase(derivation_build)
+	move_body_name_into_logs(evaluation.id)
 
 
 func _place_worker(worker: Bodies.Worker) -> void:

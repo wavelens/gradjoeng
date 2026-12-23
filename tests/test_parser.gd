@@ -52,9 +52,15 @@ func test_evaluation_progress_keeps_phase() -> void:
 	equal([change.phase, change.group], ["", "t"])
 
 
-func test_evaluation_groups_by_project_before_task() -> void:
-	equal(EventParser.parse(ev("evaluation.queued", {"evaluation_id": "e1", "status": 0.0, "project": "p", "task": "t"}))[0].group, "p")
-	equal(EventParser.parse(ev("evaluation.queued", {"evaluation_id": "e1", "status": 0.0, "project": null, "task": "t"}))[0].group, "t")
+func test_evaluations_group_by_task() -> void:
+	equal(EventParser.parse(ev("evaluation.queued", {"evaluation_id": "e1", "status": 0.0, "project": "p", "task": "t"}))[0].group, "t")
+
+
+func test_name_fields_are_removed_without_changing_the_event() -> void:
+	var event := ev("evaluation.queued", {"evaluation_id": "e1", "repository": "https://x/secret", "entry_point_name": "train"})
+	equal(EventParser.copy_without_name_fields(event)["content"], {"evaluation_id": "e1"})
+	equal(event["content"].size(), 3)
+	equal(EventParser.copy_without_name_fields({"event": "x", "content": null}), {"event": "x", "content": null})
 
 
 func test_build_status_codes_map_to_states() -> void:
@@ -81,10 +87,8 @@ func test_worker_events() -> void:
 	equal(EventParser.parse(ev("worker.queue_depth", {"active": 1.0})), [])
 
 
-func test_worker_metrics_carry_cpu_usage() -> void:
-	var load: Effects.WorkerLoad = only(EventParser.parse(ev("worker.metrics", {"worker_id": "w1", "cpu_usage_pct": 91.5})))
-	equal([load.worker_id, load.cpu], ["w1", 91.5])
-	equal(EventParser.parse(ev("worker.metrics", {"worker_id": "w1", "cpu_usage_pct": null}))[0].cpu, null)
+func test_dispatch_carries_the_job_kind() -> void:
+	equal(EventParser.parse(ev("worker.job_dispatched", {"worker_id": "w1", "evaluation_id": "e1", "kind": 2.0}))[0].kind, 2)
 
 
 func test_skipped_build_status_is_known() -> void:
@@ -97,12 +101,6 @@ func test_worker_connection_events_toggle_the_link() -> void:
 	check(lost[1] is Effects.Headline and lost[1].tone == "bad", "headline")
 	var back: Effects.WorkerLink = EventParser.parse(ev("worker.connected", {"worker_id": "w1", "projects": []}))[0]
 	equal(back.connected, true)
-
-
-func test_worker_network_carries_mbps() -> void:
-	var network: Effects.WorkerNetwork = only(EventParser.parse(ev("worker.network", {"worker_id": "w1", "network_speed_mbps": 12.5})))
-	equal([network.worker_id, network.mbps], ["w1", 12.5])
-	equal(EventParser.parse(ev("worker.network", {"worker_id": "w1", "network_speed_mbps": null}))[0].mbps, null)
 
 
 func test_graph_and_cache_pulse_the_server() -> void:
@@ -131,33 +129,12 @@ func test_committed_nar_names_no_cache() -> void:
 	check(not EventParser.parse(ev("graph.nar_committed", {"created": true})).any(func(effect): return effect is Effects.CacheStored), "caches come from cache.nar.signed")
 
 
-func test_unknown_events_become_headlines() -> void:
-	var headline: Effects.Headline = only(EventParser.parse(ev("mystery.thing")))
-	equal([headline.text, headline.tone], ["mystery.thing", "info"])
+func test_unknown_events_are_ignored() -> void:
+	equal(EventParser.parse(ev("mystery.thing", {"user": "u1"})), [])
 
 
 func test_malformed_event_is_ignored() -> void:
 	equal(EventParser.parse({"content": null}), [])
-
-
-func test_directory_names_become_name_effects() -> void:
-	var names: Effects.Names = only(EventParser.parse(ev("directory.names", {"names": {"w1": "builder-01", "c1": "main cache"}})))
-	equal(names.names, {"w1": "builder-01", "c1": "main cache"})
-	equal(EventParser.parse(ev("directory.names", {"names": "nope"})), [])
-
-
-func test_directory_jobs_become_quiet_dispatches() -> void:
-	var effects := EventParser.parse(ev("directory.jobs", {"jobs": [{"worker_id": "w1", "evaluation_id": "e1", "build_id": "d1", "score": 3.0}]}))
-	var dispatch: Effects.JobDispatched = only(effects)
-	equal([dispatch.worker_id, dispatch.evaluation_id, dispatch.derivation_build], ["w1", "e1", "d1"])
-	near(dispatch.score, 3.0)
-	equal(EventParser.parse(ev("directory.jobs", {"jobs": "nope"})), [])
-
-
-func test_directory_caches_become_listed_caches() -> void:
-	var listed: Effects.CachesListed = only(EventParser.parse(ev("directory.caches", {"caches": {"c1": "main"}})))
-	equal(listed.caches, {"c1": "main"})
-	equal(EventParser.parse(ev("directory.caches", {"caches": []})), [])
 
 
 func test_vm_state_names_its_exec_job_key() -> void:

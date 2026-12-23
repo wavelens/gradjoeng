@@ -10,12 +10,13 @@ const MAX_STEP := 0.1
 var world := World.new()
 var transmission := Transmission.new()
 var paused := false
-var clock: ReplayClock
-var sources: Array[Node] = []
+var file_source: FileSource
 var rig: CameraRig
 var view: WorldView
 var hud: Hud
+var metrics: MetricsPoll
 var directory: NameDirectory
+var hide_private_names := false
 
 
 func _ready() -> void:
@@ -35,13 +36,7 @@ func _ready() -> void:
 	if options.file:
 		_open_file(options)
 	else:
-		var permission_check := GradientTokenPermissionCheck.new(options.url, options.token)
-		permission_check.gradient_token_refused.connect(_fail)
-		add_child(permission_check)
-		_listen(WebSource.new(options.url, options.token))
-		_listen(MetricsPoll.new(options.url, options.token, options.poll))
-		directory = NameDirectory.new(options.url, options.token)
-		_listen(directory)
+		_open_url(options)
 
 
 func _process(delta: float) -> void:
@@ -55,19 +50,17 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not event is InputEventKey or not event.pressed:
+	if not event is InputEventKey or not event.pressed or event.echo:
 		return
 	match event.keycode:
 		KEY_SPACE:
-			paused = not paused
-			for source in sources:
-				source.set_process(not paused)
+			_set_paused(not paused)
 		KEY_PLUS, KEY_EQUAL, KEY_KP_ADD:
-			if clock:
-				clock.shift_speed(1)
+			if file_source:
+				file_source.clock.shift_speed(1)
 		KEY_MINUS, KEY_KP_SUBTRACT:
-			if clock:
-				clock.shift_speed(-1)
+			if file_source:
+				file_source.clock.shift_speed(-1)
 		KEY_F11:
 			var fullscreen := get_window().mode == Window.MODE_FULLSCREEN
 			get_window().mode = Window.MODE_WINDOWED if fullscreen else Window.MODE_FULLSCREEN
@@ -75,14 +68,40 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_tree().quit()
 
 
+func _set_paused(value: bool) -> void:
+	paused = value
+	if file_source:
+		file_source.set_process(not paused)
+	elif not paused:
+		_reload_worker_and_evaluation_state()
+
+
 func _open_file(options: Cli) -> void:
-	var path := options.file if options.file.is_absolute_path() else OS.get_environment("PWD").path_join(options.file)
+	var path := Cli.resolve_file_path(options.file)
 	if not FileAccess.file_exists(path):
 		_fail("cannot read %s" % path)
 		return
-	var source := FileSource.new(path, options.speed)
-	clock = source.clock
-	_listen(source)
+	file_source = FileSource.new(path, options.speed)
+	file_source.event_received.connect(_on_event)
+	add_child(file_source)
+
+
+func _open_url(options: Cli) -> void:
+	if options.is_token_sent_unencrypted():
+		push_warning("Don't send the API token unencrypted over http://. Use https:// for this host.")
+	var permission_check := GradientTokenPermissionCheck.new(options.url, options.token)
+	permission_check.gradient_token_refused.connect(_fail)
+	add_child(permission_check)
+	hide_private_names = options.hide_private_names
+	metrics = MetricsPoll.new(options.url, options.token, options.poll)
+	directory = NameDirectory.new(options.url, options.token, hide_private_names, world)
+	for source: ApiSource in [metrics, directory]:
+		_listen_effect_source(source)
+	transmission.connected = false
+	var stream := WebSource.new(options.url, options.token)
+	stream.connection_changed.connect(_on_connection_changed)
+	stream.event_received.connect(_on_event)
+	add_child(stream)
 
 
 func _fail(message: String) -> void:
@@ -91,16 +110,38 @@ func _fail(message: String) -> void:
 	get_tree().quit(2)
 
 
-func _listen(source: Node) -> void:
-	source.event_received.connect(_on_event)
-	sources.append(source)
+func _listen_effect_source(source: ApiSource) -> void:
+	source.effects_ready.connect(_on_effects)
 	add_child(source)
 
 
+func _on_connection_changed(connected: bool) -> void:
+	transmission.connected = connected
+	if connected:
+		_reload_worker_and_evaluation_state()
+
+
+func _reload_worker_and_evaluation_state() -> void:
+	metrics.poll()
+	directory.request_active_evaluations()
+
+
 func _on_event(event: Dictionary) -> void:
+	if paused:
+		return
+	if hide_private_names:
+		event = EventParser.copy_without_name_fields(event)
+	_on_effects(EventParser.parse(event))
 	if directory:
 		directory.observe(event)
-	for effect in EventParser.parse(event):
+		if event.get("event") == "stream.lagged":
+			_reload_worker_and_evaluation_state()
+
+
+func _on_effects(effects: Array) -> void:
+	if paused:
+		return
+	for effect in effects:
 		world.apply(effect)
 		if effect is Effects.WorkerMessage:
 			transmission.receive(effect.size)

@@ -85,6 +85,15 @@ func test_fallback_moon_without_vm_events() -> void:
 	check(not world.vms.has("exec:j1"), "fallback moon removed after the job ended")
 
 
+func test_ended_exec_job_leaves_nothing_behind() -> void:
+	var world := World.new()
+	world.apply(Effects.ExecJobChanged.new("exec:j1", "e1", "running", "train"))
+	equal(world.names, {"exec:j1": "train"})
+	world.apply(Effects.ExecJobChanged.new("exec:j1", "e1", "completed", "train"))
+	step(world, World.EVAL_LINGER + 0.5)
+	equal([world.exec_jobs, world.exec_job_end_times, world.names], [{}, {}, {}])
+
+
 func test_real_vm_replaces_the_fallback_moon() -> void:
 	var world := World.new()
 	world.apply(Effects.WorkerMessage.new("w1", true, "assign_job", 300, "exec:j1"))

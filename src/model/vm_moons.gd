@@ -6,7 +6,6 @@ class_name VmMoons
 ## VMs orbit their worker as moons; an exec job is the lit moon. Logs without `vm.state` get a moon keyed by the exec job.
 
 const ORBIT := World.WORKER_ORBIT_MAX + 1.5
-const TERMINAL := ["completed", "failed", "aborted"]
 
 
 static func vm_changed(world: World, change: Effects.VmChanged) -> void:
@@ -31,11 +30,15 @@ static func vm_changed(world: World, change: Effects.VmChanged) -> void:
 
 static func exec_job_changed(world: World, change: Effects.ExecJobChanged) -> void:
 	world.exec_jobs[change.job_id] = change
+	if change.label:
+		world.apply(Effects.Names.new({change.job_id: change.label}))
+	if change.state in Bodies.TERMINAL_PHASES:
+		world.exec_job_end_times[change.job_id] = world.time
 	var moon := _moon_of(world, change.job_id)
 	if not moon:
 		return
 	moon.link = 1.0
-	if change.state not in TERMINAL:
+	if change.state not in Bodies.TERMINAL_PHASES:
 		return
 	var color := Palette.state(change.state)
 	moon.color = color
@@ -64,7 +67,7 @@ static func exec_message(world: World, message: Effects.WorkerMessage, worker: B
 	var at_moon := func() -> Vector3: return moon.position
 	var at_worker := func() -> Vector3: return worker.position
 	var color := Palette.message(message.kind)
-	var size := (1.5 + log(message.size + 1.0) / log(10.0) * 0.9) * 0.034
+	var size := Comet.size_from_byte_count(message.size)
 	if message.outbound:
 		_chain(world, World.server_position, at_worker, at_moon, color, size, func() -> void: moon.flash = 1.0)
 	else:
@@ -87,6 +90,11 @@ static func update(world: World, dt: float) -> void:
 			moon.alpha -= dt / World.EVAL_FADE
 		if moon.alpha <= 0.0:
 			world.vms.erase(id)
+	for job_id in world.exec_job_end_times.keys():
+		if world.time - world.exec_job_end_times[job_id] > World.EVAL_LINGER and not _lit_moon_of(world, job_id):
+			world.exec_job_end_times.erase(job_id)
+			world.exec_jobs.erase(job_id)
+			world.move_body_name_into_logs(job_id)
 
 
 static func _moon(world: World, id: String, worker_id: String) -> Bodies.Vm:
@@ -106,6 +114,11 @@ static func _moon_of(world: World, job_id: String) -> Bodies.Vm:
 		if moon.job_id == job_id:
 			return moon
 	return null
+
+
+static func _lit_moon_of(world: World, job_id: String) -> bool:
+	var moon := _moon_of(world, job_id)
+	return moon != null and moon.lit
 
 
 static func _light(world: World, moon: Bodies.Vm, job_id: String) -> void:

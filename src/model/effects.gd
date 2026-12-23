@@ -20,13 +20,11 @@ class WorkerMessage:
 		job_id = p_job_id
 
 
-class WorkerLoad:
-	var worker_id: String
-	var cpu: Variant
+class WorkersConnected:
+	var cpu_loads: Dictionary
 
-	func _init(p_worker_id: String, p_cpu: Variant) -> void:
-		worker_id = p_worker_id
-		cpu = p_cpu
+	func _init(p_cpu_loads: Dictionary) -> void:
+		cpu_loads = p_cpu_loads
 
 
 class WorkerLink:
@@ -45,6 +43,15 @@ class WorkerNetwork:
 	func _init(p_worker_id: String, p_mbps: Variant) -> void:
 		worker_id = p_worker_id
 		mbps = p_mbps
+
+
+class ActiveEvaluations:
+	var evaluation_ids: Dictionary
+	var age: float
+
+	func _init(p_evaluation_ids: Dictionary, p_age: float) -> void:
+		evaluation_ids = p_evaluation_ids
+		age = p_age
 
 
 class EvaluationChanged:
@@ -104,12 +111,14 @@ class JobDispatched:
 	var evaluation_id: String
 	var derivation_build: String
 	var score: float
+	var kind: int
 
-	func _init(p_worker_id: String, p_evaluation_id: String, p_derivation_build: String, p_score: float = 0.0) -> void:
+	func _init(p_worker_id: String, p_evaluation_id: String, p_derivation_build: String, p_score: float = 0.0, p_kind: int = 0) -> void:
 		worker_id = p_worker_id
 		evaluation_id = p_evaluation_id
 		derivation_build = p_derivation_build
 		score = p_score
+		kind = p_kind
 
 
 class ServerPulse:

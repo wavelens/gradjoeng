@@ -6,10 +6,18 @@ class_name Bodies
 
 const UNSTABLE_CPU := 90.0
 const TERMINAL_PHASES := ["completed", "failed", "aborted"]
+const MAX_NAME_LENGTH := 48
 
 
 static func repository_label(repository: String) -> String:
 	return repository.rstrip("/").get_file().trim_suffix(".git")
+
+
+static func fit_name_to_screen(name: String) -> String:
+	var printable := ""
+	for character in name.left(MAX_NAME_LENGTH + 1):
+		printable += character if character.unicode_at(0) >= 32 and character.unicode_at(0) != 127 else " "
+	return printable if printable.length() <= MAX_NAME_LENGTH else printable.left(MAX_NAME_LENGTH - 1) + "…"
 
 
 class Worker:
@@ -21,7 +29,16 @@ class Worker:
 	var cpu: Variant = null
 	var smoothed_cpu := 0.0
 	var network: Variant = null
-	var connected := true
+	var connected := true:
+		set(value):
+			connected = value
+			worker_absent_list_count = 0
+			offline_seconds = 0.0
+			if not value:
+				cpu = null
+				network = null
+	var worker_absent_list_count := 0
+	var offline_seconds := 0.0
 	var link := 1.0
 	var born: float
 

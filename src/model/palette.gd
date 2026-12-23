@@ -18,6 +18,7 @@ const STATES := {
 	"dependency_failed": Color("dc328c"),
 	"timeout": Color("ff5a1e"),
 	"aborted": Color("8c8c96"),
+	"skipped": Color("8c8c96"),
 }
 const MESSAGES := [
 	["log", Color("46ff8c")],
