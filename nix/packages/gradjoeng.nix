@@ -24,6 +24,10 @@ let
     dejavu_fonts
     inter
   ]; };
+  wrapperArgs = lib.concatStringsSep " " (
+    [ "--add-flags" (if release then ''"--"'' else ''"--main-pack $out/share/gradjoeng/gradjoeng.pck --"'') ]
+    ++ lib.optionals (!isDarwin) [ "--set-default" "FONTCONFIG_FILE" "${fontsConf}" ]
+  );
 in
 stdenvNoCC.mkDerivation {
   pname = if release then "gradjoeng-release" else "gradjoeng";
@@ -100,25 +104,19 @@ stdenvNoCC.mkDerivation {
           mkdir -p $out/Applications
           cp -R build/gradjoeng.app $out/Applications/
           mkdir -p $out/bin
-          makeWrapper $out/Applications/gradjoeng.app/Contents/MacOS/gradjoeng $out/bin/gradjoeng \
-            --add-flags "--"
+          makeWrapper $out/Applications/gradjoeng.app/Contents/MacOS/gradjoeng $out/bin/gradjoeng ${wrapperArgs}
         ''
       else ''
           install -Dm755 build/gradjoeng $out/share/gradjoeng/gradjoeng
           mkdir -p $out/nix-support
           echo "file binary-dist $out/share/gradjoeng/gradjoeng" >> $out/nix-support/hydra-build-products
-          makeWrapper $out/share/gradjoeng/gradjoeng $out/bin/gradjoeng \
-            --add-flags "--" \
+          makeWrapper $out/share/gradjoeng/gradjoeng $out/bin/gradjoeng ${wrapperArgs}
         ''
     else ''
       install -Dm644 build/gradjoeng.pck $out/share/gradjoeng/gradjoeng.pck
-      makeWrapper ${lib.getExe godot} $out/bin/gradjoeng \
-        --add-flags "--main-pack $out/share/gradjoeng/gradjoeng.pck --" \
+      makeWrapper ${lib.getExe godot} $out/bin/gradjoeng ${wrapperArgs}
     ''
     )
-    + lib.optionalString (!isDarwin) ''
-      --set-default FONTCONFIG_FILE ${fontsConf}
-    ''
     + ''
       runHook postInstall
     '';
