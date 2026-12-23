@@ -37,6 +37,10 @@ func _init(p_source: Callable, p_target: Callable, p_color: Color, p_size: float
 	on_arrive = p_on_arrive
 
 
+static func size_from_byte_count(bytes: int) -> float:
+	return (1.5 + log(bytes + 1.0) / log(10.0) * 0.9) * 0.034
+
+
 func path() -> Basis:
 	var start: Vector3 = source.call()
 	var end: Vector3 = target.call()

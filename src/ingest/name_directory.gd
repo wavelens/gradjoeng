@@ -3,170 +3,177 @@
 # SPDX-License-Identifier: MIT
 
 class_name NameDirectory
-extends Node
-## Lists caches as `directory.caches`, resolves worker and evaluation ids to display names as `directory.names` and build jobs to their evaluation as `directory.jobs` events.
-
-signal event_received(event: Dictionary)
+extends ApiSource
 
 const REFRESH := 60.0
-const CACHES_PATH := "api/v1/caches?per_page=100"
-const PROJECTS_PATH := "api/v1/projects?per_page=100"
-const EVALUATION_PATH := "api/v1/evals/%s"
+const LOOKUP_INTERVAL := 2.0
+const MAX_LOOKUPS := 3
+const PAGE_SIZE := 100
+const MAX_LISTED_JOBS := 500
+const CACHES_PATH := "api/v1/caches"
 const DISPATCHED_JOBS_PATH := "api/v1/board/jobs/dispatched"
+const PENDING_JOBS_PATH := "api/v1/board/jobs/pending"
 
-var _base: String
-var _headers: PackedStringArray
-var _timer := Timer.new()
-var _evaluations := {}
-var _assigned_builds := {}
+var _world: World
+var _hide_private_names: bool
+var _lookup_miss_counts := {}
+var _active_evaluations := {}
+var _needed_job_list_paths := []
+var _active_requested_at := 0
 
 
-func _init(base: String, token: String) -> void:
-	_base = base
-	_headers = Endpoints.bearer(token)
-	_timer.wait_time = REFRESH
+func _init(base: String, token: String, hide_private_names: bool, world: World) -> void:
+	super(base, token)
+	_hide_private_names = hide_private_names
+	_world = world
 
 
 func _ready() -> void:
-	add_child(_timer)
-	_timer.timeout.connect(_refresh)
-	_timer.start()
+	for schedule in [[REFRESH, _refresh], [LOOKUP_INTERVAL, _fetch_worker_job_lists]]:
+		var timer := Timer.new()
+		timer.wait_time = schedule[0]
+		timer.timeout.connect(schedule[1])
+		timer.autostart = true
+		add_child(timer)
 	_refresh()
 
 
-static func names_event(names: Dictionary) -> Dictionary:
-	return {"event": "directory.names", "content": {"names": names}}
-
-
-static func caches_event(caches: Dictionary) -> Dictionary:
-	return {"event": "directory.caches", "content": {"caches": caches}}
-
-
-static func cache_names(body: String) -> Dictionary:
+static func cache_names(answer: Variant, only_public: bool) -> Dictionary:
 	var names := {}
-	for cache in _items(body):
-		if cache is Dictionary and cache.get("id") is String:
-			var display: String = cache.get("display_name") if cache.get("display_name") is String else ""
-			names[cache["id"]] = display if display else str(cache.get("name", cache["id"]))
+	for cache in rows(answer.get("items") if answer is Dictionary else answer):
+		if cache.get("id") is String:
+			names[cache["id"]] = "" if only_public and cache.get("public") != true else _first_text(cache, ["display_name", "name"])
 	return names
 
 
-static func project_names(body: String) -> Array:
-	var names := []
-	for project in _items(body):
-		if project is Dictionary and project.get("name") is String:
-			names.append(project["name"])
-	return names
-
-
-static func evaluation_names(evaluation_id: String, body: String) -> Dictionary:
-	var evaluation: Variant = _message(body)
-	var repository: Variant = evaluation.get("repository") if evaluation is Dictionary else null
-	return {evaluation_id: Bodies.repository_label(repository)} if repository is String and repository else {}
-
-
-static func unnamed_evaluation(event: Dictionary) -> String:
-	var content: Variant = event.get("content")
-	if not content is Dictionary or content.get("repository") is String:
-		return ""
-	var evaluation: Variant = content.get("evaluation_id")
-	return evaluation if evaluation is String else ""
-
-
-static func jobs_event(jobs: Array) -> Dictionary:
-	return {"event": "directory.jobs", "content": {"jobs": jobs}}
-
-
-static func build_job(event: Dictionary) -> String:
-	var content: Variant = event.get("content")
-	var job: Variant = content.get("job_id") if content is Dictionary else null
-	return job.trim_prefix("build:") if job is String and job.begins_with("build:") else ""
-
-
-static func build_dispatches(body: String) -> Array:
-	var message: Variant = _message(body)
-	var jobs: Variant = message.get("jobs") if message is Dictionary else null
-	var dispatches := []
-	for job in jobs if jobs is Array else []:
-		if job is Dictionary and job.get("build_id") is String and job.get("evaluation_id") is String and job.get("worker_id") is String:
-			dispatches.append({"worker_id": job["worker_id"], "evaluation_id": job["evaluation_id"], "build_id": job["build_id"], "score": job.get("score", 0.0)})
-	return dispatches
-
-
-static func worker_names(body: String) -> Dictionary:
-	var workers: Variant = _message(body)
+static func worker_names(answer: Variant) -> Dictionary:
 	var names := {}
-	for worker in workers if workers is Array else []:
-		if worker is Dictionary and worker.get("worker_id") is String and worker.get("display_name") is String and worker["display_name"]:
-			names[worker["worker_id"]] = worker["display_name"]
+	for worker in rows(answer):
+		if worker.get("id") is String and worker.get("name") is String:
+			names[worker["id"]] = worker["name"]
 	return names
 
 
-static func _message(body: String) -> Variant:
-	var response: Variant = EventDecoder.decode(body)
-	return response.get("message") if response is Dictionary else null
+static func job_names_by_id(jobs: Array) -> Dictionary:
+	var names := {}
+	for job in jobs:
+		if job.get("evaluation_id") is String:
+			names[job["evaluation_id"]] = _first_text(job, ["task_display_name", "task", "project_display_name", "project_name"])
+		var exec_job: Variant = job.get("exec_job")
+		if exec_job is Dictionary and exec_job.get("id") is String:
+			names[EventParser.exec_key(exec_job["id"])] = _first_text(exec_job, ["entry_point"])
+	return names
 
 
-static func _items(body: String) -> Array:
-	var message: Variant = _message(body)
-	if message is Dictionary:
-		message = message.get("items")
-	return message if message is Array else []
+static func build_dispatches(jobs: Array) -> Array:
+	return jobs.filter(func(job: Dictionary): return ["worker_id", "evaluation_id", "build_id"].all(func(field: String): return job.get(field) is String)).map(
+		func(job: Dictionary): return Effects.JobDispatched.new(job["worker_id"], job["evaluation_id"], job["build_id"], EventParser.number(job, "score"), int(EventParser.number(job, "kind"))))
+
+
+static func _first_text(row: Dictionary, fields: Array) -> String:
+	for field in fields:
+		if EventParser.text(row, field):
+			return row[field]
+	return ""
 
 
 func observe(event: Dictionary) -> void:
-	_name_evaluation(unnamed_evaluation(event))
-	_resolve_build_job(event)
+	for id in find_unnamed_or_unevaluated_ids(event):
+		if not _lookup_miss_counts.has(id):
+			_lookup_miss_counts[id] = 0
 
 
-func _name_evaluation(evaluation: String) -> void:
-	if not evaluation or _evaluations.has(evaluation):
-		return
-	_evaluations[evaluation] = true
-	_fetch(EVALUATION_PATH % evaluation.uri_encode(), func(body: String) -> void: _publish(evaluation_names(evaluation, body)))
+func find_unnamed_or_unevaluated_ids(event: Dictionary) -> Array:
+	if not event.get("event") is String or not event.get("content") is Dictionary:
+		return []
+	var content: Dictionary = event["content"]
+	var ids := [EventParser.text(content, "worker_id"), EventParser.text(content, "evaluation_id"), EventParser.text(content, "evaluation")]
+	if event["event"].begins_with("exec_job."):
+		ids.append(EventParser.exec_key(EventParser.text(content, "job")))
+	var job := EventParser.text(content, "job_id")
+	if job.begins_with("build:"):
+		ids.append(job)
+	return ids.filter(func(id: String): return id and not _is_resolved(id))
 
 
-func _resolve_build_job(event: Dictionary) -> void:
-	var content: Variant = event.get("content")
-	if event.get("event") == "worker.job_dispatched" and content is Dictionary and content.get("build_id") is String:
-		_assigned_builds[content["build_id"]] = true
-	var build := build_job(event)
-	if not build or _assigned_builds.has(build):
-		return
-	_assigned_builds[build] = true
-	_fetch(DISPATCHED_JOBS_PATH, func(body: String) -> void:
-		var dispatches := build_dispatches(body)
-		for dispatch in dispatches:
-			_assigned_builds[dispatch["build_id"]] = true
-		if not dispatches.is_empty():
-			event_received.emit(jobs_event(dispatches)))
+func request_active_evaluations() -> void:
+	_active_evaluations = {}
+	_needed_job_list_paths = [DISPATCHED_JOBS_PATH, PENDING_JOBS_PATH]
+	_active_requested_at = Time.get_ticks_msec()
+	_fetch_worker_job_lists()
+
+
+func apply_job_list_result(path: String, answer: Variant) -> Array:
+	var jobs := rows(answer.get("jobs") if answer is Dictionary else null)
+	var reads_active := path in _needed_job_list_paths
+	var effects := []
+	if path == DISPATCHED_JOBS_PATH:
+		effects = build_dispatches(jobs).filter(func(dispatch: Effects.JobDispatched): return reads_active or _lookup_miss_counts.has("build:" + dispatch.derivation_build))
+	if reads_active and answer is Dictionary:
+		_read_active_evaluations(path, jobs)
+		if _needed_job_list_paths.is_empty() and _active_requested_at:
+			effects.append(Effects.ActiveEvaluations.new(_active_evaluations, (Time.get_ticks_msec() - _active_requested_at) / 1000.0))
+	return effects
+
+
+func _read_active_evaluations(path: String, jobs: Array) -> void:
+	_needed_job_list_paths.erase(path)
+	if jobs.size() >= MAX_LISTED_JOBS:
+		_active_requested_at = 0
+	for job in jobs:
+		if job.get("evaluation_id") is String:
+			_active_evaluations[job["evaluation_id"]] = true
+
+
+func _is_resolved(id: String) -> bool:
+	return _world.assigned_evaluation.has(id.trim_prefix("build:")) if id.begins_with("build:") else _world.names.has(id)
 
 
 func _refresh() -> void:
-	_fetch(CACHES_PATH, func(body: String) -> void: _publish_caches(cache_names(body)))
-	_fetch(PROJECTS_PATH, func(body: String) -> void:
-		for project in project_names(body):
-			_fetch("api/v1/projects/%s/workers" % project.uri_encode(), func(workers: String) -> void: _publish(worker_names(workers))))
+	for id in _lookup_miss_counts.keys():
+		if _lookup_miss_counts[id] >= MAX_LOOKUPS:
+			_lookup_miss_counts.erase(id)
+	_fetch_caches(1)
+
+
+func _fetch_caches(page: int) -> void:
+	_fetch("%s?per_page=%d&page=%d" % [CACHES_PATH, PAGE_SIZE, page], _headers, func(answer: Variant) -> void:
+		var caches := cache_names(answer, _hide_private_names)
+		effects_ready.emit([Effects.CachesListed.new(caches)])
+		if not caches.is_empty() and answer is Dictionary and page * PAGE_SIZE < EventParser.number(answer, "total"):
+			_fetch_caches(page + 1))
+
+
+func _fetch_worker_job_lists() -> void:
+	var missing := []
+	for id in _lookup_miss_counts.keys():
+		if _is_resolved(id):
+			_lookup_miss_counts.erase(id)
+		elif _lookup_miss_counts[id] < MAX_LOOKUPS:
+			missing.append(id)
+	if missing.is_empty() and _needed_job_list_paths.is_empty():
+		return
+	if _failures.keys().all(func(key: Array): return key[0].begins_with(CACHES_PATH)):
+		for id in missing:
+			_lookup_miss_counts[id] += 1
+	for path in [DISPATCHED_JOBS_PATH, PENDING_JOBS_PATH]:
+		_fetch(path, _headers, func(answer: Variant) -> void:
+			effects_ready.emit(apply_job_list_result(path, answer))
+			if not _hide_private_names:
+				_publish_job_names(answer))
+		if _hide_private_names:
+			_fetch(path, PackedStringArray(), _publish_job_names)
+	_fetch(MetricsPoll.WORKERS_PATH, PackedStringArray() if _hide_private_names else _headers, func(answer: Variant) -> void: _publish(worker_names(answer)))
+
+
+func _publish_job_names(answer: Variant) -> void:
+	_publish(job_names_by_id(rows(answer.get("jobs") if answer is Dictionary else null)))
 
 
 func _publish(names: Dictionary) -> void:
-	if not names.is_empty():
-		event_received.emit(names_event(names))
-
-
-func _publish_caches(caches: Dictionary) -> void:
-	if not caches.is_empty():
-		event_received.emit(caches_event(caches))
-
-
-func _fetch(path: String, on_body: Callable) -> void:
-	var request := HTTPRequest.new()
-	add_child(request)
-	request.request_completed.connect(func(result: int, code: int, _headers_received: PackedStringArray, body: PackedByteArray) -> void:
-		if result == HTTPRequest.RESULT_SUCCESS and code == 200:
-			on_body.call(body.get_string_from_utf8())
-		else:
-			push_warning("name lookup %s failed: result %d, HTTP %d" % [path, result, code])
-		request.queue_free())
-	if request.request(Endpoints.api_url(_base, path), _headers) != OK:
-		request.queue_free()
+	var wanted := {}
+	for id in names:
+		if _lookup_miss_counts.has(id):
+			wanted[id] = names[id]
+	if not wanted.is_empty():
+		effects_ready.emit([Effects.Names.new(wanted)])

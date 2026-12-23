@@ -69,12 +69,50 @@ func test_evaluation_lifecycle_retires_after_linger() -> void:
 	check(not world.evaluations.has("e1"), "retired")
 
 
-func test_builds_of_unannounced_evaluations_spawn_no_sphere() -> void:
+func test_unfinished_builds_show_their_unannounced_evaluation() -> void:
+	for state in ["queued", "building", "retrying"]:
+		var world := World.new()
+		world.apply(Effects.BuildChanged.new("b1", "e1", state, "d1"))
+		equal([world.evaluations["e1"].phase, world.evaluations["e1"].builds.keys()], ["building", ["b1"]], state)
+
+
+func test_finished_builds_and_builds_without_evaluation_spawn_no_sphere() -> void:
 	var world := World.new()
-	for state in ["created", "queued", "building", "completed"]:
-		world.apply(Effects.BuildChanged.new("b1", "older-eval", state, "d1"))
+	for state in ["created", "completed", "failed"]:
+		world.apply(Effects.BuildChanged.new("b1", "e1", state, "d1"))
 	world.apply(Effects.BuildChanged.new("b2", "", "queued", "d2"))
 	check(world.evaluations.is_empty(), "no phantom evaluations: %s" % [world.evaluations.keys()])
+
+
+func test_retired_evaluation_returns_with_its_next_build() -> void:
+	var world := World.new()
+	world.apply(Effects.EvaluationChanged.new("e1", "building"))
+	step(world, World.EVAL_STALE + World.EVAL_FADE + 1.0, 1.0)
+	check(not world.evaluations.has("e1"), "quiet evaluation is gone")
+	world.apply(Effects.JobDispatched.new("w1", "e1", "d1", 1.0, 1))
+	world.apply(Effects.BuildChanged.new("b1", "", "building", "d1"))
+	check(world.evaluations.has("e1"), "shown again")
+
+
+func test_inactive_evaluations_fade_out_after_the_job_lists_were_read() -> void:
+	var world := World.new()
+	world.apply(Effects.EvaluationChanged.new("e1", "building"))
+	world.apply(Effects.BuildChanged.new("b1", "e1", "building"))
+	world.apply(Effects.EvaluationChanged.new("e2", "building"))
+	world.apply(Effects.BuildChanged.new("b2", "e2", "building"))
+	world.update(2.0)
+	world.apply(Effects.ActiveEvaluations.new({"e2": true}, 1.0))
+	step(world, World.EVAL_FADE + 0.5)
+	equal(world.evaluations.keys(), ["e2"])
+
+
+func test_evaluation_newer_than_the_job_lists_stays() -> void:
+	var world := World.new()
+	world.apply(Effects.EvaluationChanged.new("e1", "building"))
+	world.update(0.5)
+	world.apply(Effects.ActiveEvaluations.new({}, 1.0))
+	step(world, World.EVAL_FADE + 0.5)
+	check(world.evaluations.has("e1"), "queued after the request")
 
 
 func test_idle_evaluation_despawns_after_30_seconds() -> void:
@@ -609,6 +647,9 @@ func test_job_message_of_unassigned_build_waits_for_its_evaluation() -> void:
 
 func test_average_worker_network_ignores_workers_without_samples() -> void:
 	var world := World.new()
+	world.apply(Effects.WorkerNetwork.new("w0", 90.0))
+	check(world.workers.is_empty(), "samples of unknown workers are dropped")
+	world.apply(Effects.WorkersConnected.new({"w1": null, "w2": null, "w3": null}))
 	equal(world.average_network(), null)
 	world.apply(Effects.WorkerNetwork.new("w1", 10.0))
 	world.apply(Effects.WorkerNetwork.new("w2", 30.0))
@@ -618,7 +659,7 @@ func test_average_worker_network_ignores_workers_without_samples() -> void:
 
 func test_disconnected_worker_loses_its_link_and_regains_it() -> void:
 	var world := World.new()
-	world.apply(Effects.WorkerLoad.new("w1", 10.0))
+	world.apply(Effects.WorkersConnected.new({"w1": 10.0}))
 	var worker: Bodies.Worker = world.workers["w1"]
 	equal([worker.connected, worker.link], [true, 1.0])
 	world.apply(Effects.WorkerLink.new("w1", false))
@@ -631,12 +672,44 @@ func test_disconnected_worker_loses_its_link_and_regains_it() -> void:
 	equal([worker.connected, worker.link], [true, 1.0])
 
 
+func test_worker_missing_in_two_lists_goes_offline() -> void:
+	var world := World.new()
+	world.apply(Effects.WorkersConnected.new({"w1": 10.0, "w2": 20.0}))
+	world.apply(Effects.WorkerNetwork.new("w1", 10.0))
+	world.apply(Effects.WorkersConnected.new({"w2": 20.0}))
+	check(world.workers["w1"].connected, "one list can be older than the connection")
+	world.apply(Effects.WorkersConnected.new({"w2": 20.0}))
+	equal([world.workers["w1"].connected, world.workers["w1"].cpu, world.workers["w1"].network], [false, null, null])
+	world.apply(Effects.WorkersConnected.new({"w1": 10.0, "w2": 20.0}))
+	check(world.workers["w1"].connected, "online again")
+
+
+func test_offline_worker_leaves_the_ring_and_its_name_stays_in_the_log() -> void:
+	var world := World.new()
+	world.apply(Effects.WorkersConnected.new({"w1": null, "w2": null}))
+	world.apply(Effects.Names.new({"w1": "builder-01"}))
+	world.apply(queued("e1"))
+	world.apply(Effects.BuildChanged.new("b1", "e1", "queued", "d1"))
+	world.apply(Effects.JobDispatched.new("w1", "e1", "d1", 1.0, 1))
+	world.apply(Effects.WorkerMessage.new("w1", false, "log_chunk", 10))
+	world.apply(Effects.WorkerLink.new("w1", false))
+	step(world, 1.0)
+	check(world.workers.has("w1"), "a short outage keeps the worker")
+	for i in ceili(World.OFFLINE_VISIBLE_SECONDS):
+		world.evaluations["e1"].idle = 0.0
+		world.update(1.0)
+	equal(world.workers.keys(), ["w2"])
+	equal(world.evaluations["e1"].builds["b1"].electron.host, World.evaluation_host("e1"))
+	equal([world.dispatched, world.pacing, world.names], [{}, {}, {}])
+	check(world.describe(world.messages[0]).begins_with("builder-01"), world.describe(world.messages[0]))
+
+
 func test_worker_load_sets_cpu_and_overload_throws_sparks() -> void:
 	var world := World.new()
-	world.apply(Effects.WorkerLoad.new("w1", 40.0))
+	world.apply(Effects.WorkersConnected.new({"w1": 40.0}))
 	var worker: Bodies.Worker = world.workers["w1"]
 	check(worker.cpu == 40.0 and not worker.unstable, "calm")
-	world.apply(Effects.WorkerLoad.new("w1", 95.0))
+	world.apply(Effects.WorkersConnected.new({"w1": 95.0}))
 	check(worker.unstable, "overloaded")
 	var sparked := false
 	for i in 60:
@@ -647,14 +720,14 @@ func test_worker_load_sets_cpu_and_overload_throws_sparks() -> void:
 
 func test_smoothed_cpu_eases_toward_load_instead_of_jumping() -> void:
 	var world := World.new()
-	world.apply(Effects.WorkerLoad.new("w1", 80.0))
+	world.apply(Effects.WorkersConnected.new({"w1": 80.0}))
 	var worker: Bodies.Worker = world.workers["w1"]
 	world.update(0.1)
 	check(worker.smoothed_cpu > 0.0 and worker.smoothed_cpu < 0.4, "rising: %s" % worker.smoothed_cpu)
 	for i in 200:
 		world.update(0.05)
 	check(absf(worker.smoothed_cpu - 0.8) < 0.01, "settled: %s" % worker.smoothed_cpu)
-	world.apply(Effects.WorkerLoad.new("w1", null))
+	world.apply(Effects.WorkersConnected.new({"w1": null}))
 	for i in 200:
 		world.update(0.05)
 	check(worker.smoothed_cpu < 0.01, "cooled: %s" % worker.smoothed_cpu)
@@ -884,6 +957,75 @@ func test_evaluating_evaluation_keeps_phase_on_dispatch() -> void:
 	world.apply(Effects.EvaluationChanged.new("e1", "evaluating"))
 	world.apply(Effects.JobDispatched.new("w1", "e1", ""))
 	equal(world.evaluations["e1"].phase, "evaluating")
+
+
+func test_exec_dispatch_only_heats_the_worker() -> void:
+	var world := World.new()
+	world.apply(queued("e1"))
+	world.apply(Effects.JobDispatched.new("w1", "e1", "", 1.0, 2))
+	equal([world.evaluations["e1"].phase, world.evaluations["e1"].electron.host], ["queued", World.SERVER])
+	equal(world.workers["w1"].heat, 1.0)
+
+
+func test_building_evaluation_stays_home_on_an_evaluation_dispatch() -> void:
+	var world := World.new()
+	world.apply(Effects.EvaluationChanged.new("e1", "building"))
+	world.apply(Effects.JobDispatched.new("w1", "e1", ""))
+	equal(world.evaluations["e1"].electron.host, World.SERVER)
+
+
+func test_second_shard_dispatch_keeps_the_evaluation_on_its_worker() -> void:
+	var world := World.new()
+	world.apply(queued("e1"))
+	world.apply(Effects.JobDispatched.new("w1", "e1", ""))
+	world.apply(Effects.JobDispatched.new("w2", "e1", ""))
+	equal(world.evaluations["e1"].electron.host, World.worker_host("w1"))
+
+
+func test_progress_ends_the_fetching_phase() -> void:
+	var world := World.new()
+	world.apply(Effects.EvaluationChanged.new("e1", "fetching"))
+	world.apply(Effects.EvaluationChanged.new("e1"))
+	equal(world.evaluations["e1"].phase, "evaluating")
+
+
+func test_restarted_build_leaves_the_centre_of_its_evaluation() -> void:
+	var world := World.new()
+	world.apply(queued("e1"))
+	world.apply(Effects.BuildChanged.new("b1", "e1", "failed", "d1"))
+	step(world, 3.0)
+	var build: Bodies.Build = world.evaluations["e1"].builds["b1"]
+	check(build.absorbed, "absorbed")
+	world.apply(Effects.BuildChanged.new("b1", "e1", "queued", "d1"))
+	check(not build.absorbed and build.electron.orbit.radius > 0.0, "orbits again")
+
+
+func test_only_finished_uploads_of_workers_end_the_push_drought() -> void:
+	var world := World.new()
+	world.update(10.0)
+	world.apply(Effects.WorkerMessage.new("w1", true, "nar_push", 10, "build:d1"))
+	world.apply(Effects.WorkerMessage.new("w1", false, "upload_chunk", 10, "build:d1"))
+	equal([world.drought, world.uploader], [10.0, ""])
+	world.apply(Effects.WorkerMessage.new("w1", false, "upload_finished", 10, "build:d1"))
+	equal([world.drought, world.uploader], [0.0, "build:d1"])
+
+
+func test_job_demand_and_request_job_ride_the_wave() -> void:
+	var world := World.new()
+	world.apply(Effects.WorkerMessage.new("w1", true, "job_demand", 10))
+	world.update(World.MESSAGE_GAP)
+	equal(fx_of(world, Shockwave).size(), 1)
+	step(world, World.SHOCK_TIME + 0.1)
+	world.apply(Effects.WorkerMessage.new("w1", false, "request_job", 10))
+	world.update(World.MESSAGE_GAP)
+	equal(reflections(world).size(), 1)
+
+
+func test_long_names_are_cut() -> void:
+	var world := World.new()
+	world.apply(queued("e1"))
+	world.apply(Effects.Names.new({"e1": "x".repeat(500)}))
+	equal(world.evaluations["e1"].label.length(), Bodies.MAX_NAME_LENGTH)
 
 
 func test_banner_shows_after_ten_minutes_without_nar_push_even_when_busy() -> void:

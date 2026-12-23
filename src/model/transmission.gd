@@ -16,11 +16,16 @@ const RATE_SMOOTHING := 0.5
 const UNITS := ["bps", "kbps", "Mbps", "Gbps", "Tbps"]
 
 var glitch := 0.0
+var connected := true
 var frame := 0
 var _frame_clock := 0.0
 var _interference := 0.0
 var _received := 0
 var bits_per_second := 0.0
+
+var link_degraded: bool:
+	get:
+		return not connected or glitch > DEGRADED
 
 
 func update(dt: float) -> void:
@@ -54,6 +59,6 @@ func _interfere() -> void:
 
 func telemetry(unix_time: float, worker_mbps: Variant) -> String:
 	var stamp := Time.get_datetime_string_from_unix_time(int(unix_time), true) + ".%03d UTC" % int(fmod(unix_time, 1.0) * 1000.0)
-	var link := ("LINK UNDER HEAVY USE" if glitch > DEGRADED else "LINK NOMINAL").lpad(20)
+	var link := ("NO SIGNAL" if not connected else "LINK UNDER HEAVY USE" if link_degraded else "LINK NOMINAL").lpad(20)
 	var utilization := "--" if worker_mbps == null else bitrate(worker_mbps * 1e6)
 	return "%s\n%s\nFRAME %07d  ·  EXP 2.90 s\nRX   %s\nUTIL %s\n%s" % [INSTRUMENT, stamp, frame, bitrate(bits_per_second).lpad(10), utilization.lpad(10), link]

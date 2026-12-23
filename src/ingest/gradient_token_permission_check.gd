@@ -8,6 +8,8 @@ extends HTTPRequest
 
 signal gradient_token_refused(message: String)
 
+const MAX_PRINTED_ERROR_CHARS := 200
+
 var _url: String
 var _headers: PackedStringArray
 
@@ -18,6 +20,8 @@ func _init(base: String, token: String) -> void:
 
 
 func _ready() -> void:
+	max_redirects = 0
+	timeout = ApiSource.TIMEOUT
 	request_completed.connect(_on_completed)
 	request(_url, _headers)
 
@@ -31,7 +35,7 @@ static func api_key_permission_error_message(code: int, body: String) -> String:
 			if not response is Dictionary:
 				response = {}
 			if response.get("code") != "superuser_required":
-				return "Gradient rejected the API key: %s" % str(response.get("message", body))
+				return "Gradient rejected the API key: %s" % str(response.get("message", body)).left(MAX_PRINTED_ERROR_CHARS)
 			var missing: Variant = response.get("missing_permissions")
 			var names := ", ".join(PackedStringArray(missing)) if missing is Array else "readSuperuser"
 			return "The API key doesn't have the %s permission. Only a key owned by a Gradient superuser can have this permission. Pins to a project or a cache also prevent the grant." % names
@@ -39,6 +43,7 @@ static func api_key_permission_error_message(code: int, body: String) -> String:
 
 
 func _on_completed(result: int, code: int, _headers_received: PackedStringArray, body: PackedByteArray) -> void:
+	queue_free()
 	if result != HTTPRequest.RESULT_SUCCESS:
 		return
 	var message := api_key_permission_error_message(code, body.get_string_from_utf8())

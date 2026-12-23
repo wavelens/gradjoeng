@@ -38,7 +38,8 @@ const SUNLIGHT := Color("ff6a3d")
 const AMBIENT := Color("8fa3c8")
 const RIM_REACH := 1.08
 const LINK_LANE := 0.085
-const LINK_PACKETS := 40
+const LINK_DOT_SPACING := World.WORKER_RING / 40
+const LINK_DOT_SPEED := 7.5
 const SHOCK_WIDTH := 0.35
 const LINK_SHARDS := 16
 const STRIKES := 28.0
@@ -71,7 +72,7 @@ var eye := Vector3.ZERO
 
 func _ready() -> void:
 	prominences.material_override.set_shader_parameter("radius", World.SUN_RADIUS)
-	links.material_override.set_shader_parameter("spacing", World.WORKER_RING / LINK_PACKETS)
+	links.material_override.set_shader_parameter("spacing", LINK_DOT_SPACING)
 	for child in [_environment(), _lens(), _sun(), _sunlight(), _chromosphere(), prominences, orbits, links, ribbons, comets, comet_heads, glows, bodies, planets, labels]:
 		add_child(child)
 
@@ -191,7 +192,7 @@ func _material(shader: Shader) -> ShaderMaterial:
 
 
 func _links(world: World) -> void:
-	links.material_override.set_shader_parameter("time", world.time)
+	links.material_override.set_shader_parameter("offset", fmod(world.time * LINK_DOT_SPEED, LINK_DOT_SPACING))
 	for worker in world.workers.values():
 		if not worker.connected:
 			if worker.link > 0.0:
@@ -399,9 +400,8 @@ func _vms(world: World) -> void:
 		if moon.lit:
 			glows.add(moon.position, 0.45 + moon.flash * 0.6, Palette.shade(color, moon.alpha * (0.6 + moon.flash * 0.8)))
 		bodies.add(moon.position, MOON_RADIUS, Color(color, moon.alpha), Color(0.3, 0, 0, 0))
-		var job: Effects.ExecJobChanged = world.exec_jobs.get(moon.job_id)
-		if moon.lit and job and job.label:
-			labels.show_text(job.label, moon.position + Vector3.UP * 0.8, Color(LABEL, moon.alpha), EVALUATION_TEXT * 0.8)
+		if moon.lit and world.names.has(moon.job_id):
+			labels.show_text(world.names[moon.job_id], moon.position + Vector3.UP * 0.8, Color(LABEL, moon.alpha), EVALUATION_TEXT * 0.8)
 
 
 func _build(build: Bodies.Build, alpha: float) -> void:

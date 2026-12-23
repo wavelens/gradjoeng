@@ -125,14 +125,16 @@ func _build_banner() -> void:
 	panel.add_child(lines)
 	_banner.add_child(panel)
 	var spacer := Control.new()
-	spacer.custom_minimum_size.y = 0.05 * DisplayServer.window_get_size().y
+	var fit_spacer := func() -> void: spacer.custom_minimum_size.y = 0.05 * get_window().size.y
+	get_window().size_changed.connect(fit_spacer)
+	fit_spacer.call()
 	_banner.add_child(spacer)
 	add_child(_banner)
 
 
 func draw(world: World, transmission: Transmission, camera: Camera3D) -> void:
 	_detections.track(world, camera)
-	_telemetry.show_readout(transmission.telemetry(Time.get_unix_time_from_system(), world.average_network()), transmission.glitch > Transmission.DEGRADED)
+	_telemetry.show_readout(transmission.telemetry(Time.get_unix_time_from_system(), world.average_network()), transmission.link_degraded)
 	_fill(_headlines, world.headlines, world.time, HEADLINE_FADE, Palette.tone, world.describe)
 	_fill(_messages, world.messages, world.time, MESSAGE_FADE, Palette.message, world.describe)
 	if _banner:

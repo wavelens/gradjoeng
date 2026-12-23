@@ -58,9 +58,8 @@ func test_replay_speed_steps_walk_and_clamp() -> void:
 
 
 func test_events_url_maps_base_url_to_websocket_endpoint() -> void:
-	equal(Endpoints.events_url("https://gradient.example"), "wss://gradient.example/api/v1/metrics/events")
-	equal(Endpoints.events_url("http://127.0.0.1:3000/"), "ws://127.0.0.1:3000/api/v1/metrics/events")
-	equal(Endpoints.workers_url("https://gradient.example/"), "https://gradient.example/api/v1/board/workers")
+	check(Endpoints.events_url("https://gradient.example").begins_with("wss://gradient.example/api/v1/metrics/events?events=proto.*,evaluation.*,"), Endpoints.events_url("https://gradient.example"))
+	check(Endpoints.events_url("http://127.0.0.1:3000/").begins_with("ws://127.0.0.1:3000/api/v1/metrics/events?events="), Endpoints.events_url("http://127.0.0.1:3000/"))
 
 
 func test_bearer_header_only_with_token() -> void:
@@ -80,29 +79,34 @@ func test_permission_error_message_for_403_401_426_and_fallback() -> void:
 	equal(GradientTokenPermissionCheck.api_key_permission_error_message(426, ""), "")
 
 
-func test_worker_metrics_events_from_board_response() -> void:
-	var body := JSON.stringify({"error": false, "message": [
+func test_long_server_errors_are_cut() -> void:
+	var message := GradientTokenPermissionCheck.api_key_permission_error_message(403, "x".repeat(5000))
+	check(message.length() < 300, "%d characters" % message.length())
+
+
+func test_answers_without_a_message_are_null() -> void:
+	equal(ApiSource.message('{"error": false, "message": [1]}'), [1.0])
+	equal(ApiSource.message("garbage"), null)
+	equal(ApiSource.message("[1]"), null)
+
+
+func test_board_workers_become_the_connected_workers() -> void:
+	var effects := MetricsPoll.workers_connected([
 		{"id": "w1", "cpu_usage_pct": 42.5},
-		{"id": null, "cpu_usage_pct": 10},
+		{"id": null, "cpu_usage_pct": 10.0},
 		{"id": "w2", "cpu_usage_pct": null},
+	])
+	equal(effects[0].cpu_loads, {"w1": 42.5, "w2": null})
+	equal(MetricsPoll.workers_connected([])[0].cpu_loads, {})
+	equal(MetricsPoll.workers_connected(null), [])
+
+
+func test_worker_network_is_upload_plus_download() -> void:
+	var effects := MetricsPoll.worker_networks({"workers": [
+		{"worker_id": "w1", "upload_speed_mbps": 80.5, "download_speed_mbps": 8.0, "disk_speed_mbps": 3.0},
+		{"worker_id": null, "upload_speed_mbps": 1.0},
+		{"worker_id": "w2", "upload_speed_mbps": null, "download_speed_mbps": null},
+		{"worker_id": "w3", "download_speed_mbps": 2.0},
 	]})
-	equal(MetricsPoll.worker_events(body), [
-		{"event": "worker.metrics", "content": {"worker_id": "w1", "cpu_usage_pct": 42.5}},
-		{"event": "worker.metrics", "content": {"worker_id": "w2", "cpu_usage_pct": null}},
-	])
-	equal(MetricsPoll.worker_events("garbage"), [])
-	equal(MetricsPoll.worker_events('{"message": 3}'), [])
-
-
-func test_worker_network_events_from_board_network_response() -> void:
-	var body := JSON.stringify({"error": false, "message": {"nar_egress": [], "http": [], "workers": [
-		{"worker_id": "w1", "network_speed_mbps": 88.5, "disk_speed_mbps": 3.0},
-		{"worker_id": null, "network_speed_mbps": 1.0},
-		{"worker_id": "w2", "network_speed_mbps": null},
-	]}})
-	equal(MetricsPoll.network_events(body), [
-		{"event": "worker.network", "content": {"worker_id": "w1", "network_speed_mbps": 88.5}},
-		{"event": "worker.network", "content": {"worker_id": "w2", "network_speed_mbps": null}},
-	])
-	equal(MetricsPoll.network_events("garbage"), [])
-	equal(Endpoints.network_url("https://gradient.example/"), "https://gradient.example/api/v1/board/network")
+	equal(effects.map(func(effect): return [effect.worker_id, effect.mbps]), [["w1", 88.5], ["w2", null], ["w3", 2.0]])
+	equal(MetricsPoll.worker_networks("garbage"), [])

@@ -4,61 +4,77 @@
 
 extends Suite
 
+const DISPATCHED := NameDirectory.DISPATCHED_JOBS_PATH
+const PENDING := NameDirectory.PENDING_JOBS_PATH
+const BUILD_JOB := {"kind": 1.0, "worker_id": "w1", "score": 3.0, "build_id": "d1", "evaluation_id": "e1", "exec_job": null, "project_name": "p", "project_display_name": "Project", "task": "main", "task_display_name": "Main"}
+const EVALUATION_JOB := {"kind": 0.0, "worker_id": "w2", "score": 1.0, "build_id": null, "evaluation_id": "e2", "exec_job": null, "task": "nightly", "task_display_name": ""}
+const EXEC_JOB := {"kind": 2.0, "worker_id": "w1", "score": 1.0, "build_id": null, "evaluation_id": "e3", "exec_job": {"id": "j1", "entry_point": "train"}, "project_name": "p", "project_display_name": "", "task": null}
+
+
+func directory(world: World = World.new()) -> NameDirectory:
+	return NameDirectory.new("https://gradient.example", "t", false, world)
+
 
 func test_cache_names_from_cache_list() -> void:
-	var body := JSON.stringify({"error": false, "message": {"items": [{"id": "c1", "name": "main", "display_name": "Main Cache"}, {"id": "c2", "name": "x", "display_name": ""}], "total": 2}})
-	equal(NameDirectory.cache_names(body), {"c1": "Main Cache", "c2": "x"})
-	equal(NameDirectory.cache_names("garbage"), {})
+	var answer := {"items": [{"id": "c1", "name": "main", "display_name": "Main Cache", "public": true}, {"id": "c2", "name": "x", "display_name": "", "public": false}], "total": 2.0}
+	equal(NameDirectory.cache_names(answer, false), {"c1": "Main Cache", "c2": "x"})
+	equal(NameDirectory.cache_names(answer, true), {"c1": "Main Cache", "c2": ""})
+	equal(NameDirectory.cache_names(null, false), {})
 
 
-func test_project_names_from_paginated_project_list() -> void:
-	var body := JSON.stringify({"error": false, "message": {"items": [{"id": "p1", "name": "gradient"}, {"id": "p2", "name": "nixos"}], "total": 2, "page": 1, "per_page": 100}})
-	equal(NameDirectory.project_names(body), ["gradient", "nixos"])
-	var plain := JSON.stringify({"error": false, "message": [{"id": "p1", "name": "gradient"}]})
-	equal(NameDirectory.project_names(plain), ["gradient"])
+func test_worker_names_from_board_workers() -> void:
+	equal(NameDirectory.worker_names([{"id": "w1", "name": "builder-01"}, {"id": "w2"}, {"id": null, "name": "x"}]), {"w1": "builder-01"})
+	equal(NameDirectory.worker_names("garbage"), {})
 
 
-func test_worker_names_from_project_workers() -> void:
-	var body := JSON.stringify({"error": false, "message": [{"worker_id": "w1", "display_name": "builder-01"}, {"worker_id": "w2", "display_name": ""}]})
-	equal(NameDirectory.worker_names(body), {"w1": "builder-01"})
+func test_job_names_prefer_the_task_over_the_project() -> void:
+	equal(NameDirectory.job_names_by_id([BUILD_JOB, EVALUATION_JOB, EXEC_JOB]), {"e1": "Main", "e2": "nightly", "e3": "p", "exec:j1": "train"})
 
 
-func test_names_event_wraps_directory() -> void:
-	equal(NameDirectory.names_event({"w1": "a"}), {"event": "directory.names", "content": {"names": {"w1": "a"}}})
+func test_only_build_jobs_become_dispatches() -> void:
+	var dispatches := NameDirectory.build_dispatches([BUILD_JOB, EVALUATION_JOB, EXEC_JOB])
+	equal(dispatches.size(), 1)
+	equal([dispatches[0].worker_id, dispatches[0].evaluation_id, dispatches[0].derivation_build, dispatches[0].kind], ["w1", "e1", "d1", 1])
 
 
-func test_caches_event_lists_known_caches() -> void:
-	equal(NameDirectory.caches_event({"c1": "main"}), {"event": "directory.caches", "content": {"caches": {"c1": "main"}}})
+func test_events_with_unknown_ids_need_a_lookup() -> void:
+	var world := World.new()
+	var names := directory(world)
+	equal(names.find_unnamed_or_unevaluated_ids({"event": "worker.job_dispatched", "content": {"worker_id": "w1", "evaluation_id": "e1"}}), ["w1", "e1"])
+	equal(names.find_unnamed_or_unevaluated_ids({"event": "proto.client.job_update", "content": {"job_id": "build:d1"}}), ["build:d1"])
+	equal(names.find_unnamed_or_unevaluated_ids({"event": "exec_job.started", "content": {"job": "j1", "evaluation": "e1"}}), ["e1", "exec:j1"])
+	equal(names.find_unnamed_or_unevaluated_ids({"event": "stream.lagged", "content": null}), [])
+	world.apply(Effects.Names.new({"w1": "builder-01", "e1": "Main"}))
+	equal(names.find_unnamed_or_unevaluated_ids({"event": "worker.job_dispatched", "content": {"worker_id": "w1", "evaluation_id": "e1"}}), [])
+	names.free()
 
 
-func test_evaluation_names_from_evaluation_record() -> void:
-	var body := JSON.stringify({"error": false, "message": {"id": "e1", "repository": "https://github.com/wavelens/gobgp.nix.git"}})
-	equal(NameDirectory.evaluation_names("e1", body), {"e1": "gobgp.nix"})
-	equal(NameDirectory.evaluation_names("e1", "garbage"), {})
+func test_dispatches_are_read_only_for_builds_seen_in_events() -> void:
+	var names := directory()
+	equal(names.apply_job_list_result(DISPATCHED, {"jobs": [BUILD_JOB]}), [])
+	names.observe({"event": "proto.client.job_update", "content": {"job_id": "build:d1"}})
+	equal(names.apply_job_list_result(DISPATCHED, {"jobs": [BUILD_JOB]}).size(), 1)
+	names.free()
 
 
-func test_build_job_from_job_message() -> void:
-	equal(NameDirectory.build_job({"event": "proto.client.job_update", "content": {"job_id": "build:d1"}}), "d1")
-	equal(NameDirectory.build_job({"event": "proto.client.log_chunk", "content": {"job_id": "eval:e1"}}), "")
-	equal(NameDirectory.build_job({"event": "proto.client.request_job", "content": {"job_id": null}}), "")
+func test_active_evaluations_need_both_job_lists() -> void:
+	var names := directory()
+	names._needed_job_list_paths = [DISPATCHED, PENDING]
+	names._active_requested_at = 1
+	check(names.apply_job_list_result(PENDING, {"jobs": [EVALUATION_JOB]}).is_empty(), "one list is missing")
+	var effects := names.apply_job_list_result(DISPATCHED, {"jobs": [BUILD_JOB]})
+	equal(effects.size(), 2)
+	equal(effects[1].evaluation_ids, {"e2": true, "e1": true})
+	names.free()
 
 
-func test_build_dispatches_from_dispatched_jobs() -> void:
-	var body := JSON.stringify({"error": false, "message": {"other_running": 0, "jobs": [
-		{"id": "j1", "kind": 1, "worker_id": "w1", "score": 3.0, "build_id": "d1", "evaluation_id": "e2"},
-		{"id": "j2", "kind": 0, "worker_id": "w2", "score": 1.0, "build_id": null, "evaluation_id": "e3"},
-	]}})
-	equal(NameDirectory.build_dispatches(body), [{"worker_id": "w1", "evaluation_id": "e2", "build_id": "d1", "score": 3.0}])
-	equal(NameDirectory.build_dispatches("garbage"), [])
-
-
-func test_jobs_event_lists_dispatches() -> void:
-	var jobs := [{"worker_id": "w1", "evaluation_id": "e2", "build_id": "d1", "score": 3.0}]
-	equal(NameDirectory.jobs_event(jobs), {"event": "directory.jobs", "content": {"jobs": jobs}})
-
-
-func test_unnamed_evaluation_needs_lookup_only_without_repository() -> void:
-	equal(NameDirectory.unnamed_evaluation({"event": "evaluation.started", "content": {"evaluation_id": "e1", "repository": null}}), "e1")
-	equal(NameDirectory.unnamed_evaluation({"event": "worker.job_dispatched", "content": {"evaluation_id": "e1"}}), "e1")
-	equal(NameDirectory.unnamed_evaluation({"event": "evaluation.queued", "content": {"evaluation_id": "e1", "repository": "https://x/y"}}), "")
-	equal(NameDirectory.unnamed_evaluation({"event": "proto.client.log_chunk", "content": {"job_id": "eval:e1"}}), "")
+func test_a_cut_job_list_ends_no_evaluation() -> void:
+	var names := directory()
+	names._needed_job_list_paths = [DISPATCHED, PENDING]
+	names._active_requested_at = 1
+	var jobs := []
+	jobs.resize(NameDirectory.MAX_LISTED_JOBS)
+	jobs.fill(EVALUATION_JOB)
+	names.apply_job_list_result(PENDING, {"jobs": jobs})
+	check(names.apply_job_list_result(DISPATCHED, {"jobs": []}).is_empty(), "unknown evaluations may be missing in the list")
+	names.free()
