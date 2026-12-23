@@ -23,7 +23,7 @@ static func on_message(world: World, evaluation: Bodies.Evaluation, index: int, 
 	if message.kind != "assign_job" and shard and shard.worker_id != worker.id:
 		return
 	if message.kind in JOB_ENDS:
-		_end(world, evaluation, index)
+		end_shard(world, evaluation, index)
 		return
 	if message.kind == "assign_job":
 		evaluation.ended_shards.erase(index)
@@ -35,7 +35,7 @@ static func on_message(world: World, evaluation: Bodies.Evaluation, index: int, 
 
 static func merge(world: World, evaluation: Bodies.Evaluation) -> void:
 	for index in evaluation.shards.keys():
-		_end(world, evaluation, index)
+		end_shard(world, evaluation, index)
 
 
 static func update(evaluation: Bodies.Evaluation, dt: float) -> void:
@@ -60,7 +60,7 @@ static func _claim(world: World, evaluation: Bodies.Evaluation, index: int, work
 	world.board(shard, worker)
 
 
-static func _end(world: World, evaluation: Bodies.Evaluation, index: int) -> void:
+static func end_shard(world: World, evaluation: Bodies.Evaluation, index: int) -> void:
 	evaluation.ended_shards[index] = true
 	var shard: Bodies.Shard = evaluation.shards.get(index)
 	if not shard or shard.merging:

@@ -18,6 +18,7 @@ var _world: World
 var _hide_private_names: bool
 var _lookup_miss_counts := {}
 var _active_evaluations := {}
+var _running_build_ids := {}
 var _needed_job_list_paths := []
 var _active_requested_at := 0
 
@@ -98,6 +99,7 @@ func find_unnamed_or_unevaluated_ids(event: Dictionary) -> Array:
 
 func request_active_evaluations() -> void:
 	_active_evaluations = {}
+	_running_build_ids = {}
 	_needed_job_list_paths = [DISPATCHED_JOBS_PATH, PENDING_JOBS_PATH]
 	_active_requested_at = Time.get_ticks_msec()
 	_fetch_worker_job_lists()
@@ -112,14 +114,17 @@ func apply_job_list_result(path: String, answer: Variant) -> Array:
 	if reads_active and answer is Dictionary:
 		_read_active_evaluations(path, jobs)
 		if _needed_job_list_paths.is_empty() and _active_requested_at:
-			effects.append(Effects.ActiveEvaluations.new(_active_evaluations, (Time.get_ticks_msec() - _active_requested_at) / 1000.0))
+			effects.append(Effects.ActiveEvaluations.new(_active_evaluations, (Time.get_ticks_msec() - _active_requested_at) / 1000.0, _running_build_ids))
 	return effects
 
 
 func _read_active_evaluations(path: String, jobs: Array) -> void:
 	_needed_job_list_paths.erase(path)
-	if jobs.size() >= MAX_LISTED_JOBS:
-		_active_requested_at = 0
+	if path == DISPATCHED_JOBS_PATH:
+		if jobs.size() >= MAX_LISTED_JOBS:
+			_active_requested_at = 0
+		for dispatch in build_dispatches(jobs):
+			_running_build_ids[dispatch.derivation_build] = true
 	for job in jobs:
 		if job.get("evaluation_id") is String:
 			_active_evaluations[job["evaluation_id"]] = true

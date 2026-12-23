@@ -79,6 +79,7 @@ class Build:
 	var state := "created"
 	var index: int
 	var electron: Electron
+	var last_assigned_at := 0.0
 	var flash := 1.0
 	var incoming := false
 	var absorbed := false

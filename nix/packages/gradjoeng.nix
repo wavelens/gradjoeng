@@ -42,6 +42,7 @@ stdenvNoCC.mkDerivation {
       ../../icon.svg
       ../../src
       ../../tests
+      ../../events/1.log
     ];
   };
 

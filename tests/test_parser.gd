@@ -47,6 +47,12 @@ func test_evaluation_status_codes_map_to_phases() -> void:
 	equal(EventParser.parse(ev("evaluation.failed", {"evaluation_id": "e1", "status": 6.0}))[0].phase, "failed")
 
 
+func test_evaluation_activity_names_its_step() -> void:
+	for step in ["fetching", "evaluating"]:
+		var change: Effects.EvaluationChanged = only(EventParser.parse(ev("evaluation.activity", {"evaluation_id": "e1", "task": "t", "progress": {"kind": step}})))
+		equal([change.phase, change.progress_step], ["", step])
+
+
 func test_evaluation_progress_keeps_phase() -> void:
 	var change: Effects.EvaluationChanged = only(EventParser.parse(ev("evaluation.progress", {"evaluation_id": "e1", "task": "t"})))
 	equal([change.phase, change.group], ["", "t"])

@@ -65,6 +65,7 @@ func test_active_evaluations_need_both_job_lists() -> void:
 	var effects := names.apply_job_list_result(DISPATCHED, {"jobs": [BUILD_JOB]})
 	equal(effects.size(), 2)
 	equal(effects[1].evaluation_ids, {"e2": true, "e1": true})
+	equal(effects[1].running_build_ids, {"d1": true})
 	names.free()
 
 
@@ -75,6 +76,18 @@ func test_a_cut_job_list_ends_no_evaluation() -> void:
 	var jobs := []
 	jobs.resize(NameDirectory.MAX_LISTED_JOBS)
 	jobs.fill(EVALUATION_JOB)
+	names.apply_job_list_result(DISPATCHED, {"jobs": jobs})
+	check(names.apply_job_list_result(PENDING, {"jobs": []}).is_empty(), "unknown evaluations may be missing in the list")
+	names.free()
+
+
+func test_a_long_pending_list_is_complete() -> void:
+	var names := directory()
+	names._needed_job_list_paths = [DISPATCHED, PENDING]
+	names._active_requested_at = 1
+	var jobs := []
+	jobs.resize(NameDirectory.MAX_LISTED_JOBS)
+	jobs.fill(EVALUATION_JOB)
 	names.apply_job_list_result(PENDING, {"jobs": jobs})
-	check(names.apply_job_list_result(DISPATCHED, {"jobs": []}).is_empty(), "unknown evaluations may be missing in the list")
+	equal(names.apply_job_list_result(DISPATCHED, {"jobs": []}).size(), 1)
 	names.free()

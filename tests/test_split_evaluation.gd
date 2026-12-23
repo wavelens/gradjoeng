@@ -86,6 +86,14 @@ func test_late_messages_from_the_previous_worker_leave_a_moved_shard() -> void:
 	check(not shard.merging, "shard keeps working on the new worker")
 
 
+func test_an_offline_worker_loses_its_shard() -> void:
+	var world := split_world()
+	world._remove_offline_worker(world.workers["w2"])
+	step(world, 2.0)
+	check(not world.workers.has("w2"), "worker removed")
+	equal(world.evaluations["e1"].shards.keys(), [2])
+
+
 func test_leaving_the_worker_phases_merges_every_piece() -> void:
 	var world := split_world()
 	world.apply(Effects.EvaluationChanged.new("e1", "building"))

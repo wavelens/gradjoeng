@@ -33,6 +33,7 @@ const WORKER_PHASES := ["fetching", "evaluating"]
 const UNFINISHED_BUILD_STATES := ["queued", "building", "retrying"]
 const ACTIVITY := ["nar_push", "upload_chunk", "log_chunk"]
 const UPLOAD_FINISHED_MESSAGE_KINDS := ["nar_push", "upload_finished", "upload_outputs"]
+const UPLOAD_MESSAGE_KINDS_WITH_JOB_ID := ["nar_push", "upload_request", "upload_outputs"]
 const OFFER_MESSAGE_KINDS := ["job_offer", "job_demand"]
 const JOB_OFFER_REPLIES := ["request_job_chunk", "request_job"]
 const GOLDEN_ANGLE := PI * (3.0 - sqrt(5.0))
@@ -87,9 +88,11 @@ static func evaluation_host(evaluation_id: String) -> String:
 
 func apply(effect: Variant) -> void:
 	if effect is Effects.WorkerMessage:
-		if not effect.outbound and effect.kind in UPLOAD_FINISHED_MESSAGE_KINDS:
-			uploader = effect.job_id
-			drought = 0.0
+		if not effect.outbound:
+			if effect.kind in UPLOAD_MESSAGE_KINDS_WITH_JOB_ID:
+				uploader = effect.job_id
+			if effect.kind in UPLOAD_FINISHED_MESSAGE_KINDS:
+				drought = 0.0
 		_claim(effect, worker_body(effect.worker_id))
 		_pace(effect)
 	elif effect is Effects.WorkersConnected:
@@ -286,6 +289,14 @@ func _active_evaluations(active: Effects.ActiveEvaluations) -> void:
 	for evaluation in evaluations.values():
 		if not active.evaluation_ids.has(evaluation.id) and evaluation.idle > active.age:
 			_fade_out_body(evaluation)
+		_send_missing_builds_home(evaluation, active)
+
+
+func _send_missing_builds_home(evaluation: Bodies.Evaluation, active: Effects.ActiveEvaluations) -> void:
+	for build in evaluation.builds.values():
+		if build.electron.host.begins_with("worker:") and not active.running_build_ids.has(build.derivation_build) and time - build.last_assigned_at > active.age:
+			_send_build_home(evaluation, build)
+			dispatched.erase(build.derivation_build)
 
 
 func _evaluation_changed(change: Effects.EvaluationChanged) -> void:
@@ -298,8 +309,8 @@ func _evaluation_changed(change: Effects.EvaluationChanged) -> void:
 		_resolve({evaluation.id: Bodies.repository_label(change.repository)})
 	var anchor := func() -> Vector3: return evaluation.position
 	if not change.phase:
-		if evaluation.phase in ["queued", "fetching"]:
-			evaluation.phase = "evaluating"
+		if change.progress_step and evaluation.phase in ["queued", "fetching"]:
+			evaluation.phase = change.progress_step
 		spawn([Comet.new(server_position, anchor, Palette.PROGRESS, 0.07, 0.9, 0.2)])
 		return
 	if change.phase == evaluation.phase:
@@ -445,7 +456,10 @@ func _start(evaluation: Bodies.Evaluation) -> void:
 
 func _board_derivation(derivation_build: String, worker: Bodies.Worker) -> void:
 	var build := _assigned_build(derivation_build)
-	if build and not build.finished and build.electron.host != worker_host(worker.id):
+	if not build or build.finished:
+		return
+	build.last_assigned_at = time
+	if build.electron.host != worker_host(worker.id):
 		board(build, worker)
 
 
@@ -629,6 +643,9 @@ func _remove_offline_worker(worker: Bodies.Worker) -> void:
 		for build in evaluation.builds.values():
 			if build.electron.host == host:
 				_send_build_home(evaluation, build)
+		for index in evaluation.shards:
+			if evaluation.shards[index].electron.host == host:
+				SplitEvaluation.end_shard(self, evaluation, index)
 	for derivation_build in dispatched.keys():
 		if dispatched[derivation_build] == worker.id:
 			dispatched.erase(derivation_build)
