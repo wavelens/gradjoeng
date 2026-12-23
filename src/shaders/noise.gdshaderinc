@@ -34,27 +34,3 @@ vec3 hash33(vec3 p) {
 	p += dot(p, p.yxz + 33.33);
 	return fract((p.xxy + p.yxx) * p.zyx);
 }
-
-vec2 cells(vec3 p, float time) {
-	vec3 i = floor(p);
-	vec3 f = fract(p);
-	float first = 8.0;
-	float second = 8.0;
-	for (int z = -1; z <= 1; z++) {
-		for (int y = -1; y <= 1; y++) {
-			for (int x = -1; x <= 1; x++) {
-				vec3 offset = vec3(float(x), float(y), float(z));
-				vec3 seed = hash33(i + offset);
-				vec3 point = offset + 0.5 + 0.4 * sin(time * (0.6 + seed) + seed * 6.2831853);
-				float d = length(point - f);
-				if (d < first) {
-					second = first;
-					first = d;
-				} else if (d < second) {
-					second = d;
-				}
-			}
-		}
-	}
-	return vec2(first, second);
-}
