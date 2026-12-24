@@ -111,8 +111,6 @@ func apply(effect: Variant) -> void:
 		VmMoons.exec_job_changed(self, effect)
 	elif effect is Effects.ServerPulse:
 		_pulse(effect.kind)
-	elif effect is Effects.CacheAccess:
-		_cache_access(effect)
 	elif effect is Effects.CacheStored:
 		_store(effect.cache_id)
 	elif effect is Effects.PackageUploaded:
@@ -141,7 +139,6 @@ func update(dt: float) -> void:
 	VmMoons.update(self, dt)
 	for cache in caches.values():
 		cache.flash *= pow(0.1, dt)
-		cache.alarm *= pow(0.2, dt)
 	var current := fx
 	var alive := []
 	fx = []
@@ -555,26 +552,6 @@ func _erupt() -> void:
 	var root := Vector3(randfn(0, 1), randfn(0, 1) * 0.6, randfn(0, 1)).normalized()
 	var height := flare_height()
 	spawn([Flare.new(root, SUN_RADIUS, height, FLARE_COLOR, 4.0 + height * 2.0)])
-
-
-func _cache_access(access: Effects.CacheAccess) -> void:
-	var cache := _cache(access.cache_id)
-	cache.flash = 1.0
-	var color: Color
-	var size := 0.07
-	if access.kind == "nar":
-		cache.served += access.size
-		color = Palette.NAR
-		size = Comet.size_from_byte_count(access.size)
-	elif access.hit:
-		cache.hits += 1
-		color = Palette.CACHE_HIT
-	else:
-		cache.misses += 1
-		cache.alarm = 1.0
-		color = Palette.CACHE_MISS
-	var client := Vector3(cache.position.x + randf_range(-4.0, 4.0), SKY, cache.position.z)
-	spawn([Comet.new(func() -> Vector3: return cache.position, func() -> Vector3: return client, color, size, randf_range(0.6, 0.9), randf_range(-0.3, 0.3))])
 
 
 func _store(cache_id: String) -> void:

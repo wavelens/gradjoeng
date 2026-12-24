@@ -134,19 +134,6 @@ class ServerPulse:
 		kind = p_kind
 
 
-class CacheAccess:
-	var cache_id: String
-	var kind: String
-	var hit: bool
-	var size: int
-
-	func _init(p_cache_id: String, p_kind: String, p_hit: bool, p_size: int) -> void:
-		cache_id = p_cache_id
-		kind = p_kind
-		hit = p_hit
-		size = p_size
-
-
 class CacheStored:
 	var cache_id: String
 

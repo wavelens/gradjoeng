@@ -363,30 +363,11 @@ func test_full_replay_is_stable() -> void:
 	check(not world.workers.is_empty(), "workers seen")
 
 
-func test_cache_access_tracks_hits_misses_and_bytes() -> void:
-	var world := World.new()
-	world.apply(Effects.CacheAccess.new("c1", "narinfo", true, 0))
-	world.apply(Effects.CacheAccess.new("c1", "narinfo", false, 0))
-	world.apply(Effects.CacheAccess.new("c1", "nar", true, 2048))
-	var cache: Bodies.Cache = world.caches["c1"]
-	equal([cache.hits, cache.misses, cache.served], [1, 1, 2048])
-
-
-func test_cache_miss_raises_the_alarm_and_hits_do_not() -> void:
-	var world := World.new()
-	world.apply(Effects.CacheAccess.new("c1", "narinfo", true, 0))
-	equal(world.caches["c1"].alarm, 0.0)
-	world.apply(Effects.CacheAccess.new("c1", "narinfo", false, 0))
-	check(world.caches["c1"].alarm > 0.9, "miss alarms")
-	world.update(3.0)
-	check(world.caches["c1"].alarm < 0.05, "alarm decays")
-
-
 func test_caches_lie_on_a_flat_half_circle_above_the_server() -> void:
 	for count in [1, 3, 12]:
 		var world := World.new()
 		for i in count:
-			world.apply(Effects.CacheAccess.new("c%02d" % i, "narinfo", true, 0))
+			world.apply(Effects.CacheStored.new("c%02d" % i))
 		var ids := world.caches.keys()
 		ids.sort()
 		var positions := ids.map(func(id): return world.caches[id].position)
@@ -541,7 +522,7 @@ func test_created_builds_are_hidden_until_they_progress() -> void:
 func test_substituted_build_arrives_on_comet_from_cache() -> void:
 	var world := World.new()
 	world.apply(queued("e1"))
-	world.apply(Effects.CacheAccess.new("c1", "narinfo", true, 0))
+	world.apply(Effects.CacheStored.new("c1"))
 	world.fx.clear()
 	world.apply(Effects.BuildChanged.new("b1", "e1", "substituted"))
 	var build: Bodies.Build = world.evaluations["e1"].builds["b1"]
@@ -559,7 +540,7 @@ func test_substituted_build_comes_only_from_caches_the_evaluation_uploaded_to() 
 	world.apply(Effects.BuildChanged.new("b0", "e1", "building", "d0"))
 	world.apply(Effects.JobDispatched.new("w1", "e1", "d0"))
 	for cache in ["c1", "c2", "c3"]:
-		world.apply(Effects.CacheAccess.new(cache, "narinfo", true, 0))
+		world.apply(Effects.CacheStored.new(cache))
 	for cache in ["c2", "c3"]:
 		world.apply(Effects.PackageUploaded.new("e1", cache))
 	world.apply(Effects.PackageUploaded.new("e2", "c1"))
@@ -824,7 +805,7 @@ func test_flare_footpoints_widen_with_height() -> void:
 
 func test_only_graph_events_erupt() -> void:
 	var world := World.new()
-	for effect in EventParser.parse({"event": "cache.nar.fetched", "content": {}}):
+	for effect in EventParser.parse({"event": "cache.changed", "content": {}}):
 		world.apply(effect)
 	check(world.core_flash > 0.0, "cache traffic still flashes the core")
 	check(fx_of(world, Flare).is_empty(), "no flare from cache traffic")
@@ -844,14 +825,14 @@ func test_bodies_remember_when_they_were_first_seen() -> void:
 	world.update(3.0)
 	world.apply(queued("e1"))
 	world.apply(Effects.WorkerMessage.new("w1", true, "assign_job", 1))
-	world.apply(Effects.CacheAccess.new("c1", "narinfo", true, 0))
+	world.apply(Effects.CacheStored.new("c1"))
 	equal([world.evaluations["e1"].born, world.workers["w1"].born, world.caches["c1"].born], [3.0, 3.0, 3.0])
 
 
 func test_resolved_names_label_bodies_and_replay_identification() -> void:
 	var world := World.new()
 	world.apply(Effects.WorkerMessage.new("w1-abcdef1234", true, "assign_job", 1))
-	world.apply(Effects.CacheAccess.new("c1-abcdef1234", "narinfo", true, 0))
+	world.apply(Effects.CacheStored.new("c1-abcdef1234"))
 	equal(world.worker_label(world.workers["w1-abcdef1234"]), "worker w1-abcde")
 	equal(world.cache_label(world.caches["c1-abcdef1234"]), "cache c1-abcde")
 	world.update(5.0)
@@ -924,7 +905,7 @@ func test_listed_caches_appear_before_any_access() -> void:
 	world.apply(Effects.CachesListed.new({"c1": "main", "c2": "mirror"}))
 	equal(world.caches.keys().size(), 2)
 	equal(world.cache_label(world.caches["c2"]), "mirror")
-	world.apply(Effects.CacheAccess.new("c1", "narinfo", true, 0))
+	world.apply(Effects.CacheStored.new("c1"))
 	equal(world.caches.size(), 2)
 
 

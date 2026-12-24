@@ -165,9 +165,4 @@ static func _worker(name: String, content: Dictionary) -> Array:
 
 static func _cache(name: String, content: Dictionary) -> Array:
 	var cache := text(content, "cache")
-	match name:
-		"cache.nar.signed" when cache:
-			return [Effects.CacheStored.new(cache)]
-		"cache.nar.fetched", "cache.narinfo.served" when cache:
-			return [Effects.CacheAccess.new(cache, name.get_slice(".", 1), content.get("hit") != false, int(number(content, "size")))]
-	return [Effects.ServerPulse.new("cache")]
+	return [Effects.CacheStored.new(cache) if name == "cache.nar.signed" and cache else Effects.ServerPulse.new("cache")]

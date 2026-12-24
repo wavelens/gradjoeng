@@ -34,9 +34,6 @@ const CPU_GRADIENT := [Color("32f078"), Color("3c96ff"), Color("ff3250")]
 
 const WORKER := Color("3cdcff")
 const CACHE := Color("5a82ff")
-const CACHE_HIT := Color("5096ff")
-const CACHE_MISS := Color("ff5a6e")
-const NAR := Color("eb50ff")
 const STORE := Color("aa5aff")
 const PING := Color("c8e1ff")
 const ECHO_GOOD := Color("3cf082")
