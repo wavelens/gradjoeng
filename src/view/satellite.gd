@@ -10,9 +10,7 @@ const PANEL_SHADER := preload("res://src/shaders/solar_panel.gdshader")
 const FOIL := Color("c89a3c")
 const STRUT := Color("8a8f98")
 const NAVIGATION := Color("f2f4ff")
-const ALARM := Color("ff2a1f")
 const BLINK_PERIOD := 1.2
-const STROBE := 9.0
 const SIZE := 2.2
 const WING := Vector3(1.5, 0.02, 0.55)
 
@@ -38,16 +36,14 @@ func _init() -> void:
 	_part("Beacon", light, _beacon, Vector3(0, 0.25, 0.1))
 
 
-static func beacon(phase: float, flash: float, alarm: float) -> Color:
-	if alarm > 0.05:
-		return ALARM if fposmod(phase * STROBE, 1.0) < 0.5 else Palette.shade(ALARM, 0.1)
+static func beacon(phase: float, flash: float) -> Color:
 	var blink := 1.0 if fposmod(phase, BLINK_PERIOD) < 0.12 else 0.0
 	return Palette.shade(NAVIGATION, maxf(0.1, maxf(blink, flash)))
 
 
-func place(at: Vector3, time: float, flash: float, alarm: float) -> void:
+func place(at: Vector3, time: float, flash: float) -> void:
 	transform = Transform3D(Basis.looking_at(-at, Vector3.UP).scaled(Vector3.ONE * SIZE), at)
-	_beacon.albedo_color = Palette.shade(beacon(time, flash, alarm), 3.0)
+	_beacon.albedo_color = Palette.shade(beacon(time, flash), 3.0)
 
 
 func _part(part_name: String, mesh: Mesh, material: Material, offset: Vector3) -> MeshInstance3D:

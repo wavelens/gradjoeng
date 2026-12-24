@@ -315,11 +315,9 @@ func _caches(world: World) -> void:
 	for cache in world.caches.values():
 		var link := Palette.shade(Palette.CACHE, 0.25 + cache.flash * 0.5)
 		ribbons.dashed(World.server_position(), cache.position, link, 0.025, CACHE_DASH, CACHE_GAP)
-		_satellite(cache.id).place(cache.position, world.time, cache.flash, cache.alarm)
+		_satellite(cache.id).place(cache.position, world.time, cache.flash)
 		var age: float = world.time - cache.born
 		labels.show_text(Detection.decoded(world.cache_label(cache), age, hash(cache.id)), cache.position + Vector3.DOWN * 2.0, Palette.CACHE.lightened(0.3), CACHE_TEXT)
-		var stats := "hit %d  miss %d  %.1f MB" % [cache.hits, cache.misses, cache.served / 1e6]
-		labels.show_text(Detection.decoded(stats, age - 0.15, hash(stats.length())), cache.position + Vector3.DOWN * 3.0, Palette.CACHE.lightened(0.1), CACHE_TEXT * 0.8)
 
 
 func _satellite(cache_id: String) -> Satellite:

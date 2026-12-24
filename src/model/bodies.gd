@@ -56,10 +56,6 @@ class Cache:
 	var id: String
 	var position := Vector3.ZERO
 	var flash := 1.0
-	var alarm := 0.0
-	var hits := 0
-	var misses := 0
-	var served := 0
 	var born: float
 
 	func _init(p_id: String, p_born: float) -> void:

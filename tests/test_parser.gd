@@ -124,18 +124,12 @@ func test_worker_connection_events_toggle_the_link() -> void:
 func test_graph_and_cache_pulse_the_server() -> void:
 	equal(only(EventParser.parse(ev("graph.requeued", {"requeued": 0.0}))).kind, "graph")
 	equal(EventParser.parse(ev("graph.recorded", {"evaluation_id": "e1"}))[0].kind, "graph")
-	equal(only(EventParser.parse(ev("cache.nar.fetched"))).kind, "cache")
+	equal(only(EventParser.parse(ev("cache.changed"))).kind, "cache")
 
 
 func test_cache_audit_events_are_no_traffic() -> void:
-	for name in ["cache.member.create", "cache.nar.upload", "cache.update"]:
+	for name in ["cache.member.create", "cache.nar.upload", "cache.update", "cache.nar.fetched", "cache.narinfo.served"]:
 		equal(only(EventParser.parse(ev(name, {"action": name, "cache": "c1", "user": "u1"}))).kind, "cache")
-
-
-func test_cache_events_address_their_cache() -> void:
-	var access: Effects.CacheAccess = only(EventParser.parse(ev("cache.narinfo.served", {"cache": "c1", "hit": false})))
-	equal([access.cache_id, access.kind, access.hit, access.size], ["c1", "narinfo", false, 0])
-	equal(EventParser.parse(ev("cache.nar.fetched", {"cache": "c1", "size": 96941.0}))[0].size, 96941)
 
 
 func test_signed_nar_is_stored_in_its_cache() -> void:
