@@ -59,7 +59,7 @@ func test_messages_of_the_same_job_stream_share_a_route() -> void:
 
 func test_evaluation_lifecycle_retires_after_linger() -> void:
 	var world := World.new()
-	world.apply(Effects.EvaluationChanged.new("e1", "queued", "https://github.com/wavelens/gobgp.nix"))
+	world.apply(Effects.EvaluationChanged.new("e1", "queued", "gobgp.nix"))
 	equal(world.evaluations["e1"].label, "gobgp.nix")
 	world.apply(Effects.EvaluationChanged.new("e1", "completed"))
 	check(not fx_of(world, Spark).is_empty() and not fx_of(world, Ripple).is_empty(), "celebration")
@@ -923,6 +923,13 @@ func test_log_lines_resolve_names_when_they_become_known() -> void:
 	for effect in EventParser.parse({"event": "evaluation.queued", "content": {"evaluation_id": "e1", "status": 0, "repository": "https://github.com/wavelens/gobgp.nix"}}):
 		world.apply(effect)
 	check(world.describe(world.headlines[0]).ends_with("gobgp.nix"), world.describe(world.headlines[0]))
+
+
+func test_an_event_keeps_the_display_name_of_an_evaluation() -> void:
+	var world := World.new()
+	world.apply(Effects.Names.new({"e1": "Nightly Build"}))
+	world.apply(Effects.EvaluationChanged.new("e1", "queued", "nightly"))
+	equal(world.evaluations["e1"].label, "Nightly Build")
 
 
 func test_listed_caches_appear_before_any_access() -> void:
