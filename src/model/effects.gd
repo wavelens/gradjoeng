@@ -116,13 +116,15 @@ class JobDispatched:
 	var derivation_build: String
 	var score: float
 	var kind: int
+	var job_key: String
 
-	func _init(p_worker_id: String, p_evaluation_id: String, p_derivation_build: String, p_score: float = 0.0, p_kind: int = 0) -> void:
+	func _init(p_worker_id: String, p_evaluation_id: String, p_derivation_build: String, p_score: float = 0.0, p_kind: int = 0, p_job_key: String = "") -> void:
 		worker_id = p_worker_id
 		evaluation_id = p_evaluation_id
 		derivation_build = p_derivation_build
 		score = p_score
 		kind = p_kind
+		job_key = p_job_key
 
 
 class ServerPulse:

@@ -97,6 +97,10 @@ func test_dispatch_carries_the_job_kind() -> void:
 	equal(EventParser.parse(ev("worker.job_dispatched", {"worker_id": "w1", "evaluation_id": "e1", "kind": 2.0}))[0].kind, 2)
 
 
+func test_dispatch_carries_the_job_key() -> void:
+	equal(EventParser.parse(ev("worker.job_dispatched", {"worker_id": "w1", "evaluation_id": "e1", "kind": 0.0, "job_key": "eval:e1:1"}))[0].job_key, "eval:e1:1")
+
+
 func test_skipped_build_status_is_known() -> void:
 	equal(EventParser.parse(ev("build.status_changed", {"build_id": "b1", "evaluation_id": "e1", "status": 10}))[0].state, "skipped")
 
