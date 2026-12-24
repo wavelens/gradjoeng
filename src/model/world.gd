@@ -33,7 +33,6 @@ const WORKER_PHASES := ["fetching", "evaluating"]
 const UNFINISHED_BUILD_STATES := ["queued", "building", "retrying"]
 const ACTIVITY := ["nar_push", "upload_chunk", "log_chunk"]
 const UPLOAD_FINISHED_MESSAGE_KINDS := ["nar_push", "upload_finished", "upload_outputs"]
-const UPLOAD_MESSAGE_KINDS_WITH_JOB_ID := ["nar_push", "upload_request", "upload_outputs"]
 const OFFER_MESSAGE_KINDS := ["job_offer", "job_demand"]
 const JOB_OFFER_REPLIES := ["request_job_chunk", "request_job"]
 const GOLDEN_ANGLE := PI * (3.0 - sqrt(5.0))
@@ -60,7 +59,6 @@ var build_owner := {}
 var derivations := {}
 var dispatched := {}
 var assigned_evaluation := {}
-var uploader := ""
 var names := {}
 var offers := {}
 var pacing := {}
@@ -88,11 +86,8 @@ static func evaluation_host(evaluation_id: String) -> String:
 
 func apply(effect: Variant) -> void:
 	if effect is Effects.WorkerMessage:
-		if not effect.outbound:
-			if effect.kind in UPLOAD_MESSAGE_KINDS_WITH_JOB_ID:
-				uploader = effect.job_id
-			if effect.kind in UPLOAD_FINISHED_MESSAGE_KINDS:
-				drought = 0.0
+		if not effect.outbound and effect.kind in UPLOAD_FINISHED_MESSAGE_KINDS:
+			drought = 0.0
 		_claim(effect, worker_body(effect.worker_id))
 		_pace(effect)
 	elif effect is Effects.WorkersConnected:
@@ -120,6 +115,9 @@ func apply(effect: Variant) -> void:
 		_cache_access(effect)
 	elif effect is Effects.CacheStored:
 		_store(effect.cache_id)
+	elif effect is Effects.PackageUploaded:
+		if evaluations.has(effect.evaluation_id):
+			evaluations[effect.evaluation_id].uploads[effect.cache_id] = true
 	elif effect is Effects.CacheQueried:
 		_query_caches()
 	elif effect is Effects.Names:
@@ -434,19 +432,9 @@ func _claim(message: Effects.WorkerMessage, worker: Bodies.Worker) -> void:
 			if assigned_evaluation.has(id):
 				dispatched[id] = worker.id
 				_board_derivation(id, worker)
-			var owner := _job_evaluation(job_id)
+			var owner: Bodies.Evaluation = evaluations.get(assigned_evaluation.get(id, ""))
 			if owner:
 				owner.idle = 0.0
-
-
-func _job_evaluation(job_id: String) -> Bodies.Evaluation:
-	var id := job_id.get_slice(":", 1)
-	match job_id.get_slice(":", 0):
-		"eval":
-			return evaluations.get(id)
-		"build":
-			return evaluations.get(assigned_evaluation.get(id, ""))
-	return null
 
 
 func _start(evaluation: Bodies.Evaluation) -> void:
@@ -591,9 +579,6 @@ func _cache_access(access: Effects.CacheAccess) -> void:
 
 func _store(cache_id: String) -> void:
 	var cache := _cache(cache_id)
-	var evaluation := _job_evaluation(uploader)
-	if evaluation:
-		evaluation.uploads[cache_id] = true
 	var arrive := func() -> void: cache.flash = 1.0
 	spawn([Comet.new(server_position, func() -> Vector3: return cache.position, Palette.STORE, 0.1, 1.3, randf_range(-0.2, 0.2), arrive)])
 

@@ -57,6 +57,25 @@ func test_dispatches_are_read_only_for_builds_seen_in_events() -> void:
 	names.free()
 
 
+func signed(cache: String, dispatched_job: Variant) -> Dictionary:
+	return {"event": "cache.nar.signed", "content": {"cache": cache, "hash": "abc", "dispatched_job": dispatched_job}}
+
+
+func test_a_signed_package_is_an_upload_of_the_evaluation_of_its_job() -> void:
+	var names := directory()
+	var emitted := []
+	names.effects_ready.connect(func(effects: Array): emitted.append_array(effects))
+	names.observe(signed("c1", "a1"))
+	names.observe(signed("c3", null))
+	check(names._lookup_miss_counts.has("a1") and emitted.is_empty(), "waits for the job list")
+	var uploads := names.apply_job_list_result(DISPATCHED, {"jobs": [{"id": "a1", "evaluation_id": "e1"}, {"id": "a2", "evaluation_id": "e2"}]})
+	equal(uploads.map(func(upload): return [upload.evaluation_id, upload.cache_id]), [["e1", "c1"]])
+	names.observe(signed("c2", "a2"))
+	equal(emitted.map(func(upload): return [upload.evaluation_id, upload.cache_id]), [["e2", "c2"]])
+	equal(names._lookup_miss_counts, {})
+	names.free()
+
+
 func test_active_evaluations_need_both_job_lists() -> void:
 	var names := directory()
 	names._needed_job_list_paths = [DISPATCHED, PENDING]

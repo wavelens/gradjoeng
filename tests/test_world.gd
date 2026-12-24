@@ -259,19 +259,6 @@ func test_reassigned_derivation_build_sends_the_previous_build_home() -> void:
 	equal(world.evaluations["e2"].builds["b2"].electron.host, "worker:w2")
 
 
-func test_nar_push_of_shared_derivation_build_uploads_for_its_assigned_evaluation() -> void:
-	var world := World.new()
-	world.apply(queued("e1"))
-	world.apply(queued("e2"))
-	world.apply(Effects.BuildChanged.new("b1", "e1", "building", "d1"))
-	world.apply(Effects.BuildChanged.new("b2", "e2", "building", "d1"))
-	world.apply(Effects.JobDispatched.new("w1", "e2", "d1"))
-	world.apply(Effects.WorkerMessage.new("w1", false, "nar_push", 10, "build:d1"))
-	world.apply(Effects.CacheStored.new("c1"))
-	equal(world.evaluations["e1"].uploads.keys(), [])
-	equal(world.evaluations["e2"].uploads.keys(), ["c1"])
-
-
 func test_shared_derivation_build_redispatch_moves_the_same_build() -> void:
 	var world := World.new()
 	world.apply(queued("e1"))
@@ -573,11 +560,11 @@ func test_substituted_build_comes_only_from_caches_the_evaluation_uploaded_to() 
 	world.apply(Effects.JobDispatched.new("w1", "e1", "d0"))
 	for cache in ["c1", "c2", "c3"]:
 		world.apply(Effects.CacheAccess.new(cache, "narinfo", true, 0))
-	world.apply(Effects.WorkerMessage.new("w1", false, "nar_push", 10, "build:d0"))
-	world.apply(Effects.CacheStored.new("c2"))
-	world.apply(Effects.WorkerMessage.new("w1", false, "nar_push", 10, "eval:e1"))
-	world.apply(Effects.CacheStored.new("c3"))
+	for cache in ["c2", "c3"]:
+		world.apply(Effects.PackageUploaded.new("e1", cache))
+	world.apply(Effects.PackageUploaded.new("e2", "c1"))
 	equal(world.evaluations["e1"].uploads.keys(), ["c2", "c3"])
+	check(not world.evaluations.has("e2"), "an upload creates no evaluation")
 	for i in 20:
 		world.fx.clear()
 		world.apply(Effects.BuildChanged.new("s%d" % i, "e1", "substituted"))
@@ -1034,11 +1021,11 @@ func test_only_finished_uploads_of_workers_end_the_push_drought() -> void:
 	world.update(10.0)
 	world.apply(Effects.WorkerMessage.new("w1", true, "nar_push", 10, "build:d1"))
 	world.apply(Effects.WorkerMessage.new("w1", false, "upload_chunk", 10))
-	equal([world.drought, world.uploader], [10.0, ""])
+	equal(world.drought, 10.0)
 	world.apply(Effects.WorkerMessage.new("w1", false, "upload_request", 10, "build:d1"))
-	equal([world.drought, world.uploader], [10.0, "build:d1"])
+	equal(world.drought, 10.0)
 	world.apply(Effects.WorkerMessage.new("w1", false, "upload_finished", 10))
-	equal([world.drought, world.uploader], [0.0, "build:d1"])
+	equal(world.drought, 0.0)
 
 
 func test_job_demand_and_request_job_ride_the_wave() -> void:

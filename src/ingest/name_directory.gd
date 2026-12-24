@@ -19,6 +19,8 @@ var _hide_private_names: bool
 var _lookup_miss_counts := {}
 var _active_evaluations := {}
 var _running_build_ids := {}
+var _dispatched_job_evaluation_ids := {}
+var _pending_assignment_cache_ids := {}
 var _needed_job_list_paths := []
 var _active_requested_at := 0
 
@@ -82,13 +84,24 @@ func observe(event: Dictionary) -> void:
 	for id in find_unnamed_or_unevaluated_ids(event):
 		if not _lookup_miss_counts.has(id):
 			_lookup_miss_counts[id] = 0
+	if event.get("event") == "cache.nar.signed" and event.get("content") is Dictionary:
+		_on_package_signed(EventParser.text(event["content"], "dispatched_job"), EventParser.text(event["content"], "cache"))
+
+
+func _on_package_signed(dispatched_job: String, cache: String) -> void:
+	if not dispatched_job or not cache:
+		return
+	if _dispatched_job_evaluation_ids.has(dispatched_job):
+		effects_ready.emit([Effects.PackageUploaded.new(_dispatched_job_evaluation_ids[dispatched_job], cache)])
+	else:
+		_pending_assignment_cache_ids.get_or_add(dispatched_job, {})[cache] = true
 
 
 func find_unnamed_or_unevaluated_ids(event: Dictionary) -> Array:
 	if not event.get("event") is String or not event.get("content") is Dictionary:
 		return []
 	var content: Dictionary = event["content"]
-	var ids := [EventParser.text(content, "worker_id"), EventParser.text(content, "evaluation_id"), EventParser.text(content, "evaluation")]
+	var ids := [EventParser.text(content, "worker_id"), EventParser.text(content, "evaluation_id"), EventParser.text(content, "evaluation"), EventParser.text(content, "dispatched_job")]
 	if event["event"].begins_with("exec_job."):
 		ids.append(EventParser.exec_key(EventParser.text(content, "job")))
 	var job := EventParser.text(content, "job_id")
@@ -111,11 +124,27 @@ func apply_job_list_result(path: String, answer: Variant) -> Array:
 	var effects := []
 	if path == DISPATCHED_JOBS_PATH:
 		effects = build_dispatches(jobs).filter(func(dispatch: Effects.JobDispatched): return reads_active or _lookup_miss_counts.has("build:" + dispatch.derivation_build))
+		if answer is Dictionary:
+			effects.append_array(_read_running_jobs(jobs))
 	if reads_active and answer is Dictionary:
 		_read_active_evaluations(path, jobs)
 		if _needed_job_list_paths.is_empty() and _active_requested_at:
 			effects.append(Effects.ActiveEvaluations.new(_active_evaluations, (Time.get_ticks_msec() - _active_requested_at) / 1000.0, _running_build_ids))
 	return effects
+
+
+func _read_running_jobs(jobs: Array) -> Array:
+	_dispatched_job_evaluation_ids = {}
+	var uploads := []
+	for job in jobs:
+		if not job.get("id") is String or not job.get("evaluation_id") is String:
+			continue
+		_dispatched_job_evaluation_ids[job["id"]] = job["evaluation_id"]
+		for cache in _pending_assignment_cache_ids.get(job["id"], {}):
+			uploads.append(Effects.PackageUploaded.new(job["evaluation_id"], cache))
+		_pending_assignment_cache_ids.erase(job["id"])
+		_lookup_miss_counts.erase(job["id"])
+	return uploads
 
 
 func _read_active_evaluations(path: String, jobs: Array) -> void:
@@ -131,13 +160,14 @@ func _read_active_evaluations(path: String, jobs: Array) -> void:
 
 
 func _is_resolved(id: String) -> bool:
-	return _world.assigned_evaluation.has(id.trim_prefix("build:")) if id.begins_with("build:") else _world.names.has(id)
+	return _world.assigned_evaluation.has(id.trim_prefix("build:")) if id.begins_with("build:") else _world.names.has(id) or _dispatched_job_evaluation_ids.has(id)
 
 
 func _refresh() -> void:
 	for id in _lookup_miss_counts.keys():
 		if _lookup_miss_counts[id] >= MAX_LOOKUPS:
 			_lookup_miss_counts.erase(id)
+			_pending_assignment_cache_ids.erase(id)
 	_fetch_caches(1)
 
 
