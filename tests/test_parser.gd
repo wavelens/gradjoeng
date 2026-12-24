@@ -33,11 +33,19 @@ func test_proto_without_worker_is_ignored() -> void:
 	equal(EventParser.parse(ev("proto.client.request_job", {"worker_id": null})), [])
 
 
-func test_evaluation_queued_carries_repository_and_headline() -> void:
+func test_evaluation_queued_carries_label_and_headline() -> void:
 	var effects := EventParser.parse(ev("evaluation.queued", {"evaluation_id": "e1", "status": 0.0, "repository": "https://github.com/wavelens/gobgp.nix"}))
 	var change: Effects.EvaluationChanged = effects[0]
-	equal([change.evaluation_id, change.phase, change.repository], ["e1", "queued", "https://github.com/wavelens/gobgp.nix"])
+	equal([change.evaluation_id, change.phase, change.label], ["e1", "queued", "gobgp.nix"])
 	check(effects[1] is Effects.Headline, "headline follows")
+
+
+func test_evaluation_label_prefers_the_task_over_the_project_and_repository() -> void:
+	var content := {"evaluation_id": "e1", "status": 0.0, "repository": "https://x/repo.git", "project_name": "website", "task_name": "nightly"}
+	for expected in [["task_name", "nightly"], ["project_name", "website"], ["repository", "repo"]]:
+		equal(EventParser.parse(ev("evaluation.queued", content))[0].label, expected[1])
+		content[expected[0]] = null
+	equal(EventParser.parse(ev("evaluation.queued", content))[0].label, "")
 
 
 func test_evaluation_status_codes_map_to_phases() -> void:
@@ -63,9 +71,9 @@ func test_evaluations_group_by_task() -> void:
 
 
 func test_name_fields_are_removed_without_changing_the_event() -> void:
-	var event := ev("evaluation.queued", {"evaluation_id": "e1", "repository": "https://x/secret", "entry_point_name": "train"})
+	var event := ev("evaluation.queued", {"evaluation_id": "e1", "repository": "https://x/secret", "task_name": "nightly", "project_name": "website", "entry_point_name": "train"})
 	equal(EventParser.copy_without_name_fields(event)["content"], {"evaluation_id": "e1"})
-	equal(event["content"].size(), 3)
+	equal(event["content"].size(), 5)
 	equal(EventParser.copy_without_name_fields({"event": "x", "content": null}), {"event": "x", "content": null})
 
 

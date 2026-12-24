@@ -305,8 +305,8 @@ func _evaluation_changed(change: Effects.EvaluationChanged) -> void:
 	evaluation.idle = 0.0
 	if change.group:
 		_join(evaluation, change.group)
-	if change.repository:
-		_resolve({evaluation.id: Bodies.repository_label(change.repository)})
+	if change.label and not names.has(evaluation.id):
+		_resolve({evaluation.id: change.label})
 	var anchor := func() -> Vector3: return evaluation.position
 	if not change.phase:
 		if change.progress_step and evaluation.phase in ["queued", "fetching"]:

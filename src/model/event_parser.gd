@@ -7,7 +7,7 @@ class_name EventParser
 const EVALUATION_PHASES := ["queued", "evaluating", "evaluating", "building", "waiting", "completed", "failed", "aborted", "fetching"]
 const BUILD_STATES := ["created", "queued", "building", "completed", "failed", "aborted", "dependency_failed", "substituted", "retrying", "timeout", "skipped"]
 const STREAMED_EVENT_PATTERNS := ["proto.*", "evaluation.*", "build.*", "exec_job.*", "vm.state", "worker.connected", "worker.disconnected", "worker.job_dispatched", "graph.*", "cache.*"]
-const NAME_FIELDS := ["repository", "entry_point_name"]
+const NAME_FIELDS := ["repository", "task_name", "project_name", "entry_point_name"]
 const GOOD := ["completed", "substituted"]
 const BAD := ["failed", "dependency_failed", "timeout", "aborted"]
 
@@ -121,9 +121,16 @@ static func _evaluation(name: String, content: Dictionary) -> Array:
 		return [Effects.EvaluationChanged.new(evaluation, "", "", group, step)]
 	var phase := lookup(EVALUATION_PHASES, content["status"], suffix(name))
 	return [
-		Effects.EvaluationChanged.new(evaluation, phase, text(content, "repository"), group),
+		Effects.EvaluationChanged.new(evaluation, phase, _evaluation_display_name(content), group),
 		Effects.Headline.new("evaluation %s {0}" % phase.rpad(10), tone_of(phase), evaluation, short(evaluation)),
 	]
+
+
+static func _evaluation_display_name(content: Dictionary) -> String:
+	for field in ["task_name", "project_name"]:
+		if text(content, field):
+			return content[field]
+	return Bodies.repository_label(text(content, "repository"))
 
 
 static func _build(name: String, content: Dictionary) -> Array:
