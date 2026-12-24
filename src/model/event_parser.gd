@@ -150,7 +150,7 @@ static func _worker(name: String, content: Dictionary) -> Array:
 			]
 		"worker.job_dispatched":
 			return [
-				Effects.JobDispatched.new(worker, text(content, "evaluation_id"), text(content, "build_id"), number(content, "score"), int(number(content, "kind"))),
+				Effects.JobDispatched.new(worker, text(content, "evaluation_id"), text(content, "build_id"), number(content, "score"), int(number(content, "kind")), text(content, "job_key")),
 				Effects.Headline.new("dispatch   -> {0}", "info", worker, "worker %s" % short(worker)),
 			]
 	return []

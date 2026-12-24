@@ -402,7 +402,7 @@ func _dispatch(dispatch: Effects.JobDispatched) -> void:
 		dispatched[dispatch.derivation_build] = worker.id
 		_assign(dispatch.derivation_build, dispatch.evaluation_id)
 		_board_derivation(dispatch.derivation_build, worker)
-	elif dispatch.evaluation_id and dispatch.kind == 0:
+	elif dispatch.evaluation_id and dispatch.kind == 0 and (not dispatch.job_key or SplitEvaluation.shard_index(dispatch.job_key) == 0):
 		var evaluation := _evaluation(dispatch.evaluation_id)
 		_start(evaluation)
 		if evaluation.phase in WORKER_PHASES and not evaluation.electron.host.begins_with("worker:"):

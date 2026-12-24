@@ -38,6 +38,19 @@ func test_companion_claims_split_the_evaluation_onto_their_workers() -> void:
 	equal(evaluation.shards[2].electron.host, World.worker_host("w3"))
 
 
+func test_only_the_dispatch_of_the_main_job_moves_the_evaluation() -> void:
+	var world := World.new()
+	for key in ["eval:e1:1", "continue:j1"]:
+		world.apply(Effects.JobDispatched.new("w2", "e1", "", 1.0, 0, key))
+		check(world.evaluations.is_empty(), "%s creates no evaluation" % key)
+	world.apply(Effects.EvaluationChanged.new("e1", "evaluating"))
+	for key in ["eval:e1:1", "continue:j1"]:
+		world.apply(Effects.JobDispatched.new("w2", "e1", "", 1.0, 0, key))
+		equal(world.evaluations["e1"].electron.host, World.SERVER, key)
+	world.apply(Effects.JobDispatched.new("w1", "e1", "", 1.0, 0, "eval:e1"))
+	equal(world.evaluations["e1"].electron.host, World.worker_host("w1"))
+
+
 func shard_comets(world: World) -> Array:
 	return world.fx.filter(func(effect): return effect is RingComet)
 
