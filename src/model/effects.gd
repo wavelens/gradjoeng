@@ -154,6 +154,15 @@ class CacheStored:
 		cache_id = p_cache_id
 
 
+class PackageUploaded:
+	var evaluation_id: String
+	var cache_id: String
+
+	func _init(p_evaluation_id: String, p_cache_id: String) -> void:
+		evaluation_id = p_evaluation_id
+		cache_id = p_cache_id
+
+
 class CacheQueried:
 	pass
 

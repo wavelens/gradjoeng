@@ -49,7 +49,7 @@ With `--url`, Gradjöng reads:
 - `api/v1/metrics/events`: event stream
 - `api/v1/board/workers`: connected workers, their names and worker color by CPU load (green-blue-red, unstable at 90%+)
 - `api/v1/board/network`: average worker throughput (`UTIL`)
-- `api/v1/board/jobs/dispatched` and `api/v1/board/jobs/pending`: names of evaluations and exec jobs, the evaluation of a build job and the evaluations that are still active
+- `api/v1/board/jobs/dispatched` and `api/v1/board/jobs/pending`: names of evaluations and exec jobs, the evaluation of a build job or an upload and the evaluations that are still active
 - `api/v1/caches`: caches of the key owner, idle ones included
 
 ## API Key
