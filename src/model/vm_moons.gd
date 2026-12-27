@@ -65,13 +65,12 @@ static func exec_message(world: World, message: Effects.WorkerMessage, worker: B
 	if moon.synthetic and message.kind in SplitEvaluation.JOB_ENDS and moon.linger < 0.0:
 		moon.linger = World.EVAL_LINGER
 	var at_moon := func() -> Vector3: return moon.position
-	var at_worker := func() -> Vector3: return worker.position
-	var color := Palette.message(message.kind)
-	var size := Comet.size_from_byte_count(message.size)
-	if message.outbound:
-		_chain(world, World.server_position, at_worker, at_moon, color, size, func() -> void: moon.flash = 1.0)
-	else:
-		_chain(world, at_moon, at_worker, World.server_position, color, size, func() -> void: world.core_flash = maxf(world.core_flash, 0.35))
+	var points := ProxyAsteroids.message_route_points(world, worker) + [at_moon]
+	var arrive := func() -> void: moon.flash = 1.0
+	if not message.outbound:
+		points.reverse()
+		arrive = func() -> void: world.core_flash = maxf(world.core_flash, 0.35)
+	world.spawn_comet_along_points(points, Palette.message(message.kind), Comet.size_from_byte_count(message.size), randf_range(0.85, 1.35), randf_range(-0.3, 0.3), arrive)
 	return true
 
 
@@ -87,7 +86,7 @@ static func update(world: World, dt: float) -> void:
 			moon.linger -= dt
 			moon.fading = moon.fading or moon.linger < 0.0
 		if moon.fading:
-			moon.alpha -= dt / World.EVAL_FADE
+			moon.alpha = minf(moon.alpha - dt / World.EVAL_FADE, worker.attach_amount if worker else 0.0)
 		if moon.alpha <= 0.0:
 			world.vms.erase(id)
 	for job_id in world.exec_job_end_times.keys():
@@ -128,9 +127,6 @@ static func _light(world: World, moon: Bodies.Vm, job_id: String) -> void:
 	var evaluation: Bodies.Evaluation = world.evaluations.get(job.evaluation_id) if job else null
 	moon.color = Palette.state(evaluation.phase) if evaluation else Palette.state("evaluating")
 	if evaluation:
-		world.spawn([Comet.new(world.follow(evaluation.electron), func() -> Vector3: return moon.position, moon.color, 0.09, randf_range(1.0, 1.3), randf_range(-0.3, 0.3))])
-
-
-static func _chain(world: World, from: Callable, via: Callable, to: Callable, color: Color, size: float, arrive: Callable) -> void:
-	var second := func() -> void: world.spawn([Comet.new(via, to, color, size, randf_range(0.55, 0.9), randf_range(-0.3, 0.3), arrive)])
-	world.spawn([Comet.new(from, via, color, size, randf_range(0.3, 0.45), randf_range(-0.3, 0.3), second)])
+		var stops := ProxyAsteroids.message_route_points(world, world.worker_body(moon.worker_id)).slice(1, -1)
+		var points := [world.follow(evaluation.electron)] + stops + [func() -> Vector3: return moon.position]
+		world.spawn_comet_along_points(points, moon.color, 0.09, randf_range(1.0, 1.3), randf_range(-0.3, 0.3), Callable())

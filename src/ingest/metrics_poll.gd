@@ -33,10 +33,16 @@ static func workers_connected(answer: Variant) -> Array:
 	if not answer is Array:
 		return []
 	var cpu_loads := {}
+	var effects := []
 	for worker in rows(answer):
-		if worker.get("id") is String:
-			cpu_loads[worker["id"]] = EventParser.optional_number(worker, "cpu_usage_pct")
-	return [Effects.WorkersConnected.new(cpu_loads)]
+		if not worker.get("id") is String:
+			continue
+		cpu_loads[worker["id"]] = EventParser.optional_number(worker, "cpu_usage_pct")
+		if worker.has("manages_workers"):
+			var via: Variant = worker.get("via")
+			effects.append(Effects.WorkerProxyLink.new(worker["id"], worker["manages_workers"] == true, EventParser.text(via, "worker_id") if via is Dictionary else ""))
+	effects.append(Effects.WorkersConnected.new(cpu_loads))
+	return effects
 
 
 static func worker_networks(answer: Variant) -> Array:

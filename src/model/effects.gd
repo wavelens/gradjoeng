@@ -36,6 +36,17 @@ class WorkerLink:
 		connected = p_connected
 
 
+class WorkerProxyLink:
+	var worker_id: String
+	var is_proxy_worker: bool
+	var proxy_worker_id: String
+
+	func _init(p_worker_id: String, p_is_proxy_worker: bool, p_proxy_worker_id: String) -> void:
+		worker_id = p_worker_id
+		is_proxy_worker = p_is_proxy_worker
+		proxy_worker_id = p_proxy_worker_id
+
+
 class WorkerNetwork:
 	var worker_id: String
 	var mbps: Variant
