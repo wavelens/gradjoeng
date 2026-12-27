@@ -10,6 +10,7 @@ extends Node3D
 const GLOW_SHADER := preload("res://src/shaders/glow.gdshader")
 const BODY_SHADER := preload("res://src/shaders/body.gdshader")
 const PLANET_SHADER := preload("res://src/shaders/planet.gdshader")
+const ASTEROID_SHADER := preload("res://src/shaders/asteroid.gdshader")
 const RIBBON_SHADER := preload("res://src/shaders/ribbon.gdshader")
 const SUN_SHADER := preload("res://src/shaders/sun.gdshader")
 const CHROMOSPHERE_SHADER := preload("res://src/shaders/chromosphere.gdshader")
@@ -29,6 +30,8 @@ const ORBIT_SEGMENTS := 128
 const FLARE_SEGMENTS := 32
 const ORBIT_WIDTH := 0.035
 const WORKER_RADIUS := 1.2
+const PROXY_ASTEROID_RADIUS := 1.5
+const PROXY_ASTEROID_SPIN_SPEED := 0.25
 const EVALUATION_RADIUS := 0.36
 const BUILD_RADIUS := 0.17
 const SHARD_RADIUS := 0.26
@@ -56,6 +59,7 @@ const WORKER_TEXT := 1.6
 var glows := SpriteBatch.new(GLOW_SHADER)
 var bodies := SpriteBatch.new(BODY_SHADER)
 var planets := SpriteBatch.new(PLANET_SHADER)
+var asteroids := SpriteBatch.new(ASTEROID_SHADER, _sphere(1.0))
 var ribbons := RibbonBatch.new(RIBBON_SHADER)
 var links := RibbonBatch.new(LINK_SHADER)
 var comets := SpriteBatch.new(COMET_SHADER, SpriteBatch.strip(Comet.TRAIL_SEGMENTS))
@@ -73,7 +77,7 @@ var eye := Vector3.ZERO
 func _ready() -> void:
 	prominences.material_override.set_shader_parameter("radius", World.SUN_RADIUS)
 	links.material_override.set_shader_parameter("spacing", LINK_DOT_SPACING)
-	for child in [_environment(), _lens(), _sun(), _sunlight(), _chromosphere(), prominences, orbits, links, ribbons, comets, comet_heads, glows, bodies, planets, labels]:
+	for child in [_environment(), _lens(), _sun(), _sunlight(), _chromosphere(), prominences, orbits, links, ribbons, comets, comet_heads, glows, bodies, planets, asteroids, labels]:
 		add_child(child)
 
 
@@ -86,6 +90,7 @@ func draw(world: World, p_eye: Vector3) -> void:
 	glows.begin()
 	bodies.begin()
 	planets.begin()
+	asteroids.begin()
 	ribbons.begin()
 	links.begin()
 	comets.begin()
@@ -107,6 +112,7 @@ func draw(world: World, p_eye: Vector3) -> void:
 	glows.commit()
 	bodies.commit()
 	planets.commit()
+	asteroids.commit()
 	ribbons.commit()
 	links.commit()
 	comets.commit()
@@ -157,14 +163,18 @@ func _lens() -> CanvasLayer:
 
 
 func _sun() -> MeshInstance3D:
-	var sphere := SphereMesh.new()
-	sphere.radius = World.SUN_RADIUS
-	sphere.height = World.SUN_RADIUS * 2.0
-	sphere.radial_segments = 96
-	sphere.rings = 48
-	sun.mesh = sphere
+	sun.mesh = _sphere(World.SUN_RADIUS)
 	sun.material_override = _material(SUN_SHADER)
 	return sun
+
+
+static func _sphere(radius: float) -> SphereMesh:
+	var sphere := SphereMesh.new()
+	sphere.radius = radius
+	sphere.height = radius * 2.0
+	sphere.radial_segments = 96
+	sphere.rings = 48
+	return sphere
 
 
 func _sunlight() -> OmniLight3D:
@@ -194,6 +204,10 @@ func _material(shader: Shader) -> ShaderMaterial:
 func _links(world: World) -> void:
 	links.material_override.set_shader_parameter("offset", fmod(world.time * LINK_DOT_SPEED, LINK_DOT_SPACING))
 	for worker in world.workers.values():
+		var proxy := ProxyAsteroids.get_worker_proxy_body(world, worker)
+		if proxy:
+			_link(proxy.position, worker.position, (0.5 + worker.heat) * worker.attach_amount)
+			continue
 		if not worker.connected:
 			if worker.link > 0.0:
 				_broken_link(World.server_position(), worker.position, worker.link)
@@ -341,15 +355,30 @@ func _workers(world: World) -> void:
 			color = color.lerp(Color(luma, luma, luma), offline)
 			at += Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * OFFLINE_JITTER * offline
 			heat *= worker.link
-		var pulse := 0.5 + 0.5 * sin(world.time * 3.0 + at.x)
-		var behind := at + (at - eye).normalized() * WORKER_RADIUS
-		glows.add(behind, 1.9 + heat * 0.85 + pulse * 0.14, Palette.shade(color.lerp(Palette.ATMOSPHERE, 0.5), (0.7 + heat * 0.6) * 0.3))
-		planets.add(at, WORKER_RADIUS, color, Color(planet_seed(worker.id), heat, offline, -1.0 if worker.cpu == null else worker.smoothed_cpu))
 		var label := world.worker_label(worker)
 		if worker.cpu != null and worker.connected:
 			label += "  %d%%" % roundi(worker.cpu)
-		label = Detection.decoded(label, world.time - worker.born, hash(worker.id))
-		labels.show_text(garbled(label, OFFLINE_GARBLE * offline), at + Vector3.UP * (WORKER_RADIUS + 0.9), color, WORKER_TEXT)
+		label = garbled(Detection.decoded(label, world.time - worker.born, hash(worker.id)), OFFLINE_GARBLE * offline)
+		if worker.is_proxy_worker:
+			draw_proxy_rock(worker, at, heat, world.time)
+			labels.show_text(label, at + Vector3.DOWN * (PROXY_ASTEROID_RADIUS + 0.9), color, WORKER_TEXT)
+			continue
+		_draw_worker_planet_with_glow(worker, at, color, heat, world.time)
+		labels.show_text(label, at + Vector3.UP * (WORKER_RADIUS * worker.attach_amount + 0.9), Color(color, worker.attach_amount), WORKER_TEXT)
+
+
+func _draw_worker_planet_with_glow(worker: Bodies.Worker, at: Vector3, color: Color, heat: float, time: float) -> void:
+	var pulse := 0.5 + 0.5 * sin(time * 3.0 + at.x)
+	var radius := WORKER_RADIUS * worker.attach_amount
+	var behind := at + (at - eye).normalized() * radius
+	glows.add(behind, (1.9 + heat * 0.85 + pulse * 0.14) * worker.attach_amount, Palette.shade(color.lerp(Palette.ATMOSPHERE, 0.5), (0.7 + heat * 0.6) * 0.3))
+	planets.add(at, radius, color, Color(planet_seed(worker.id), heat, 1.0 - worker.link, -1.0 if worker.cpu == null else worker.smoothed_cpu))
+
+
+func draw_proxy_rock(proxy: Bodies.Worker, at: Vector3, heat: float, time: float) -> void:
+	var rock_seed := planet_seed(proxy.id)
+	var axis := Vector3(sin(rock_seed * TAU), 1.5, cos(rock_seed * TAU)).normalized()
+	asteroids.add_frame(Basis(axis, time * PROXY_ASTEROID_SPIN_SPEED).scaled(Vector3.ONE * PROXY_ASTEROID_RADIUS * 2.0), at, Color.WHITE, Color(rock_seed, heat, 1.0 - proxy.link, 0.0))
 
 
 static func garbled(text: String, odds: float) -> String:

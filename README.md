@@ -12,7 +12,7 @@
 
 https://github.com/user-attachments/assets/bd733d97-fd8b-4439-b880-04387ba1e073
 
-A Godot view of a [Gradient](https://github.com/wavelens/gradient) instance: the server as a sun, workers on a ring around the server, evaluations and builds orbiting as cel-shaded bodies, binary caches above and proto traffic as comets.
+A Godot view of a [Gradient](https://github.com/wavelens/gradient) instance: the server as a sun, workers on a ring around the server, proxies as asteroids close to their workers, evaluations and builds orbiting as cel-shaded bodies, binary caches above and proto traffic as comets.
 
 ## Usage
 
@@ -47,7 +47,7 @@ nix run .#gradjoeng -- --file events/1.log
 With `--url`, Gradjöng reads:
 
 - `api/v1/metrics/events`: event stream
-- `api/v1/board/workers`: connected workers, their names and worker color by CPU load (green-blue-red, unstable at 90%+)
+- `api/v1/board/workers`: connected workers, their names, the proxy that added them and worker color by CPU load (green-blue-red, unstable at 90%+)
 - `api/v1/board/network`: average worker throughput (`UTIL`)
 - `api/v1/board/jobs/dispatched` and `api/v1/board/jobs/pending`: names of evaluations and exec jobs, the evaluation of a build job or an upload and the evaluations that are still active
 - `api/v1/caches`: caches of the key owner, idle ones included

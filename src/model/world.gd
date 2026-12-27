@@ -50,6 +50,7 @@ var core_flash := 0.0
 var calm := 0.0
 var drought := 0.0
 var workers := {}
+var removed_worker_times := {}
 var evaluations := {}
 var caches := {}
 var vms := {}
@@ -85,6 +86,8 @@ static func evaluation_host(evaluation_id: String) -> String:
 
 
 func apply(effect: Variant) -> void:
+	if not effect is Effects.WorkerProxyLink and removed_worker_times.has(effect.get("worker_id")):
+		return
 	if effect is Effects.WorkerMessage:
 		if not effect.outbound and effect.kind in UPLOAD_FINISHED_MESSAGE_KINDS:
 			drought = 0.0
@@ -92,8 +95,11 @@ func apply(effect: Variant) -> void:
 		_pace(effect)
 	elif effect is Effects.WorkersConnected:
 		_workers_connected(effect.cpu_loads)
+	elif effect is Effects.WorkerProxyLink:
+		ProxyAsteroids.worker_proxy_changed(self, effect)
 	elif effect is Effects.WorkerLink:
-		worker_body(effect.worker_id).connected = effect.connected
+		if effect.connected or workers.has(effect.worker_id):
+			worker_body(effect.worker_id).connected = effect.connected
 	elif effect is Effects.WorkerNetwork:
 		if workers.has(effect.worker_id) and workers[effect.worker_id].connected:
 			workers[effect.worker_id].network = effect.mbps
@@ -155,7 +161,7 @@ func describe(line: Bodies.Headline) -> String:
 
 
 func worker_label(worker: Bodies.Worker) -> String:
-	return names.get(worker.id, "worker %s" % worker.id.substr(0, 8))
+	return names.get(worker.id, "%s %s" % ["proxy" if worker.is_proxy_worker else "worker", worker.id.substr(0, 8)])
 
 
 func cache_label(cache: Bodies.Cache) -> String:
@@ -211,6 +217,26 @@ func spawn(effects: Array) -> void:
 	fx.append_array(effects)
 
 
+func spawn_comet_along_points(points: Array, color: Color, size: float, duration: float, bend: float, arrive: Callable) -> void:
+	var rest := points.slice(1)
+	var leg_duration := duration / rest.size()
+	var next := arrive
+	if rest.size() > 1:
+		next = func() -> void: spawn_comet_along_points(rest, color, size, duration - leg_duration, bend, arrive)
+	spawn([Comet.new(points[0], rest[0], color, size, leg_duration, bend, next)])
+
+
+func spawn_shockwave_legs(points: Array, color: Color, duration: float, arrive: Callable = Callable(), strength: float = 1.0) -> void:
+	var rest := points.slice(1)
+	var leg_duration := duration / rest.size()
+	var next := arrive
+	if rest.size() > 1:
+		next = func() -> void: spawn_shockwave_legs(rest, color, duration - leg_duration, arrive, strength)
+	var start: Vector3 = points[0].call()
+	var toward: Callable = Callable() if start == server_position() else rest[0]
+	spawn([Shockwave.new(points[0], color, start.distance_to(rest[0].call()), leg_duration, next, toward, strength)])
+
+
 static func byte_size(size: int) -> String:
 	return "%.1f kB" % (size / 1024.0) if size >= 1024 else "%d B" % size
 
@@ -253,9 +279,9 @@ func _message(message: Effects.WorkerMessage) -> void:
 		return
 	if VmMoons.exec_message(self, message, worker):
 		return
-	var at_worker := func() -> Vector3: return worker.position
-	var source: Callable = server_position if message.outbound else at_worker
-	var target: Callable = at_worker if message.outbound else server_position
+	var points := ProxyAsteroids.message_route_points(self, worker)
+	if not message.outbound:
+		points.reverse()
 	var arrive := func() -> void:
 		if message.outbound:
 			worker.heat = 1.0
@@ -264,7 +290,7 @@ func _message(message: Effects.WorkerMessage) -> void:
 	var route := RandomNumberGenerator.new()
 	route.seed = hash("%s:%s:%s" % [message.worker_id, message.job_id, message.kind]) if message.job_id else randi()
 	var size := Comet.size_from_byte_count(message.size)
-	spawn([Comet.new(source, target, Palette.message(message.kind), size, route.randf_range(0.55, 0.9), route.randf_range(-0.3, 0.3), arrive)])
+	spawn_comet_along_points(points, Palette.message(message.kind), size, route.randf_range(0.55, 0.9), route.randf_range(-0.3, 0.3), arrive)
 
 
 func _workers_connected(cpu_loads: Dictionary) -> void:
@@ -490,7 +516,7 @@ func _offer(worker: Bodies.Worker) -> void:
 	var arrive := func() -> void:
 		offer.arrived = true
 		_reflect(worker)
-	spawn([Shockwave.new(server_position, Palette.PING, worker.position.distance_to(server_position()), SHOCK_TIME, arrive)])
+	spawn_shockwave_legs(ProxyAsteroids.message_route_points(self, worker), Palette.PING, SHOCK_TIME, arrive)
 
 
 func _answer(worker: Bodies.Worker) -> void:
@@ -504,14 +530,14 @@ func _reflect(worker: Bodies.Worker) -> void:
 	if not offer or not offer.arrived or not offer.answered:
 		return
 	offers.erase(worker.id)
-	var at_worker := func() -> Vector3: return worker.position
-	var distance := worker.position.distance_to(server_position())
+	var points := ProxyAsteroids.message_route_points(self, worker)
+	points.reverse()
 	if offer.score == null:
-		spawn([Shockwave.new(at_worker, Palette.PING, distance, SHOCK_TIME, Callable(), server_position, 0.3)])
+		spawn_shockwave_legs(points, Palette.PING, SHOCK_TIME, Callable(), 0.3)
 		return
 	var quality: float = maxf(offer.score, 0.0) / (maxf(offer.score, 0.0) + SCORE_HALF)
 	var color := Palette.ECHO_BAD.lerp(Palette.ECHO_GOOD, quality)
-	spawn([Shockwave.new(at_worker, color, distance, SHOCK_TIME, Callable(), server_position, 0.1 + 0.9 * quality)])
+	spawn_shockwave_legs(points, color, SHOCK_TIME, Callable(), 0.1 + 0.9 * quality)
 
 
 func _send_home(evaluation: Bodies.Evaluation) -> void:
@@ -585,16 +611,9 @@ func _place_caches() -> void:
 func worker_body(worker_id: String) -> Bodies.Worker:
 	if not workers.has(worker_id):
 		workers[worker_id] = Bodies.Worker.new(worker_id, randf() * TAU, time)
-		_distribute_workers_evenly()
+		ProxyAsteroids.assign_orbit_target_angles(self)
 		_place_worker(workers[worker_id])
 	return workers[worker_id]
-
-
-func _distribute_workers_evenly() -> void:
-	var ids := workers.keys()
-	ids.sort()
-	for index in ids.size():
-		workers[ids[index]].target = index * TAU / ids.size()
 
 
 func _remove_offline_worker(worker: Bodies.Worker) -> void:
@@ -611,11 +630,17 @@ func _remove_offline_worker(worker: Bodies.Worker) -> void:
 	for derivation_build in dispatched.keys():
 		if dispatched[derivation_build] == worker.id:
 			dispatched.erase(derivation_build)
+	backlog = backlog.filter(func(entry: Array): return entry[1].worker_id != worker.id)
 	pacing.erase(worker.id)
 	offers.erase(worker.id)
 	workers.erase(worker.id)
+	if worker.proxy_worker_id:
+		for id in removed_worker_times.keys():
+			if time - removed_worker_times[id] > OFFLINE_VISIBLE_SECONDS:
+				removed_worker_times.erase(id)
+		removed_worker_times[worker.id] = time
 	move_body_name_into_logs(worker.id)
-	_distribute_workers_evenly()
+	ProxyAsteroids.assign_orbit_target_angles(self)
 
 
 func _evaluation(evaluation_id: String, group: String = "") -> Bodies.Evaluation:
@@ -698,11 +723,14 @@ func _update_workers(dt: float) -> void:
 		worker.angle += wrapf(worker.target - worker.angle, -PI, PI) * minf(dt * 2.5, 1.0)
 		worker.heat *= pow(0.25, dt)
 		worker.smoothed_cpu = lerpf(0.0 if worker.cpu == null else worker.cpu / 100.0, worker.smoothed_cpu, pow(0.3, dt))
-		worker.link = move_toward(worker.link, 1.0 if worker.connected else 0.0, dt / LINK_FADE)
+		if worker.proxy_worker_id:
+			worker.attach_amount = move_toward(worker.attach_amount, 1.0 if worker.connected else 0.0, dt / ProxyAsteroids.WORKER_ATTACH_SECONDS)
+		else:
+			worker.link = move_toward(worker.link, 1.0 if worker.connected else 0.0, dt / LINK_FADE)
 		_place_worker(worker)
 		if not worker.connected:
 			worker.offline_seconds += dt
-			if worker.offline_seconds > OFFLINE_VISIBLE_SECONDS:
+			if worker.attach_amount <= 0.0 or worker.offline_seconds > OFFLINE_VISIBLE_SECONDS:
 				_remove_offline_worker(worker)
 		if worker.unstable and randf() < dt * UNSTABLE_SPARK_RATE:
 			spawn(Spark.burst(worker.position, Palette.cpu(worker.cpu), 8, 3.0, 0.6))
@@ -753,4 +781,7 @@ func _retire(evaluation: Bodies.Evaluation) -> void:
 
 func _place_worker(worker: Bodies.Worker) -> void:
 	var angle := worker.angle + time * WORKER_SPIN
-	worker.position = Vector3(cos(angle), 0.0, sin(angle)) * WORKER_RING
+	worker.position = Vector3(cos(angle), 0.0, sin(angle)) * (ProxyAsteroids.PROXY_RING if worker.is_proxy_worker else WORKER_RING)
+	var proxy := ProxyAsteroids.get_worker_proxy_body(self, worker)
+	if proxy:
+		worker.position = proxy.position.lerp(worker.position, Electron.ease_in_out(worker.attach_amount))

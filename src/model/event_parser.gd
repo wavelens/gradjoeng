@@ -151,7 +151,10 @@ static func _worker(name: String, content: Dictionary) -> Array:
 	match name:
 		"worker.connected", "worker.disconnected":
 			var connected := name == "worker.connected"
-			return [
+			var proxy_links := []
+			if content.has("manages_workers"):
+				proxy_links.append(Effects.WorkerProxyLink.new(worker, content["manages_workers"] == true, text(content, "proxy_worker_id")))
+			return proxy_links + [
 				Effects.WorkerLink.new(worker, connected),
 				Effects.Headline.new("worker     %s {0}" % ("online" if connected else "offline"), "good" if connected else "bad", worker, "worker %s" % short(worker)),
 			]

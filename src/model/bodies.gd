@@ -22,6 +22,9 @@ static func fit_name_to_screen(name: String) -> String:
 
 class Worker:
 	var id: String
+	var is_proxy_worker := false
+	var proxy_worker_id := ""
+	var attach_amount := 1.0
 	var target: float
 	var angle: float
 	var heat := 1.0

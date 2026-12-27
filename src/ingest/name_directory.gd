@@ -101,7 +101,7 @@ func find_unnamed_or_unevaluated_ids(event: Dictionary) -> Array:
 	if not event.get("event") is String or not event.get("content") is Dictionary:
 		return []
 	var content: Dictionary = event["content"]
-	var ids := [EventParser.text(content, "worker_id"), EventParser.text(content, "evaluation_id"), EventParser.text(content, "evaluation"), EventParser.text(content, "dispatched_job")]
+	var ids := [EventParser.text(content, "worker_id"), EventParser.text(content, "proxy_worker_id"), EventParser.text(content, "evaluation_id"), EventParser.text(content, "evaluation"), EventParser.text(content, "dispatched_job")]
 	if event["event"].begins_with("exec_job."):
 		ids.append(EventParser.exec_key(EventParser.text(content, "job")))
 	var job := EventParser.text(content, "job_id")
