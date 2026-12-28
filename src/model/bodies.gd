@@ -59,6 +59,8 @@ class Cache:
 	var id: String
 	var position := Vector3.ZERO
 	var flash := 1.0
+	## Paths stored here this session.
+	var stored := 0
 	var born: float
 
 	func _init(p_id: String, p_born: float) -> void:

@@ -6,9 +6,12 @@ extends Node3D
 
 const TITLE := "Gradjöng Live View"
 const MAX_STEP := 0.1
+## Pixels the pointer may travel between press and release for a click.
+const CLICK_SLACK := 6.0
 
 var world := World.new()
 var transmission := Transmission.new()
+var focus := Focus.new()
 var paused := false
 var file_source: FileSource
 var rig: CameraRig
@@ -17,6 +20,7 @@ var hud: Hud
 var metrics: MetricsPoll
 var directory: NameDirectory
 var hide_private_names := false
+var _press_at := Vector2.ZERO
 
 
 func _ready() -> void:
@@ -46,11 +50,22 @@ func _process(delta: float) -> void:
 	rig.follow(world.shake, delta)
 	view.draw(world, rig.global_position)
 	view.transmit(transmission)
+	_keep_focus()
+	hud.show_body(_card_of(focus.kind, focus.id))
 	hud.draw(world, transmission, rig)
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed:
+			_press_at = event.position
+		elif _press_at.distance_to(event.position) <= CLICK_SLACK:
+			_click(event.position)
+		return
 	if not event is InputEventKey or not event.pressed or event.echo:
+		return
+	if event.keycode == KEY_ESCAPE and focus.active():
+		focus.release()
 		return
 	match event.keycode:
 		KEY_SPACE:
@@ -145,3 +160,89 @@ func _on_effects(effects: Array) -> void:
 		world.apply(effect)
 		if effect is Effects.WorkerMessage:
 			transmission.receive(effect.size)
+
+
+## A click on the view: the body under the pointer (a worker, a cache, an evaluation or one of its
+## builds) is picked and its card shows; the same body again releases it.
+func _click(point: Vector2) -> void:
+	var spot := Focus.nearest(_spots(), point)
+	if not spot.is_empty():
+		focus.toggle(spot["kind"], spot["id"])
+
+
+## Every body on screen as {kind, id, center, radius} in screen pixels.
+func _spots() -> Array[Dictionary]:
+	var spots: Array[Dictionary] = []
+	for worker in world.workers.values():
+		_spot(spots, "worker", worker.id, worker.position, _radius_of("worker", worker.id))
+	for cache in world.caches.values():
+		_spot(spots, "cache", cache.id, cache.position, WorldView.CACHE_RADIUS)
+	for evaluation in world.evaluations.values():
+		_spot(spots, "evaluation", evaluation.id, evaluation.position, WorldView.EVALUATION_RADIUS)
+		for build in evaluation.visible_builds():
+			_spot(spots, "build", "%s/%s" % [evaluation.id, build.id], build.position, WorldView.BUILD_RADIUS)
+	return spots
+
+
+func _spot(spots: Array[Dictionary], kind: String, id: String, at: Vector3, radius: float) -> void:
+	if rig.is_position_behind(at):
+		return
+	var center := rig.unproject_position(at)
+	var edge := rig.unproject_position(at + rig.global_basis.x * radius)
+	spots.append({"kind": kind, "id": id, "center": center, "radius": maxf(center.distance_to(edge), 3.0)})
+
+
+## A body's radius in the world now.
+func _radius_of(kind: String, id: String) -> float:
+	match kind:
+		"worker":
+			var worker: Bodies.Worker = world.workers.get(id)
+			if worker and worker.is_proxy_worker:
+				return WorldView.PROXY_ASTEROID_RADIUS
+			return WorldView.WORKER_RADIUS * (worker.attach_amount if worker else 1.0)
+		"cache":
+			return WorldView.CACHE_RADIUS
+		"evaluation":
+			return WorldView.EVALUATION_RADIUS
+	return WorldView.BUILD_RADIUS
+
+
+## Whether a body is in the world now.
+func _has_body(kind: String, id: String) -> bool:
+	match kind:
+		"worker":
+			return world.workers.has(id)
+		"cache":
+			return world.caches.has(id)
+		"evaluation":
+			return world.evaluations.has(id)
+		"build":
+			var parts := id.split("/", true, 1)
+			return parts.size() == 2 and world.evaluations.has(parts[0]) and world.evaluations[parts[0]].builds.has(parts[1])
+	return false
+
+
+## A picked body that left the world hands the pick to its parent (a build's evaluation) when
+## that is still here, else releases it.
+func _keep_focus() -> void:
+	if not focus.active() or _has_body(focus.kind, focus.id):
+		return
+	var parent := Focus.parent_of(focus.kind, focus.id)
+	if parent[0] and _has_body(parent[0], parent[1]):
+		focus.fall_back(parent[0], parent[1])
+	else:
+		focus.release()
+
+
+## The card of a body ({} for none): its facts drawn as rows.
+func _card_of(kind: String, id: String) -> Dictionary:
+	match kind:
+		"worker":
+			return WorkerFacts.card(WorkerFacts.of(world, id))
+		"cache":
+			return CacheFacts.card(CacheFacts.of(world, id))
+		"evaluation":
+			return EvaluationFacts.card(EvaluationFacts.of(world, id))
+		"build":
+			return BuildFacts.card(BuildFacts.of(world, id))
+	return {}
