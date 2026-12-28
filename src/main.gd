@@ -12,6 +12,7 @@ const CLICK_SLACK := 6.0
 var world := World.new()
 var transmission := Transmission.new()
 var focus := Focus.new()
+var log_stream := BuildLogStream.new()
 var paused := false
 var file_source: FileSource
 var rig: CameraRig
@@ -37,6 +38,8 @@ func _ready() -> void:
 	hud = Hud.new(options.banner, options.dect)
 	for child in [rig, view, hud]:
 		add_child(child)
+	log_stream.updated.connect(_on_log)
+	add_child(log_stream)
 	if options.file:
 		_open_file(options)
 	else:
@@ -51,6 +54,7 @@ func _process(delta: float) -> void:
 	view.draw(world, rig.global_position)
 	view.transmit(transmission)
 	_keep_focus()
+	_sync_log()
 	hud.show_body(_card_of(focus.kind, focus.id))
 	hud.draw(world, transmission, rig)
 
@@ -66,6 +70,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event.keycode == KEY_ESCAPE and focus.active():
 		focus.release()
+		return
+	if hud.body_panel.output_key(event.keycode):
 		return
 	match event.keycode:
 		KEY_SPACE:
@@ -108,6 +114,8 @@ func _open_url(options: Cli) -> void:
 	permission_check.gradient_token_refused.connect(_fail)
 	add_child(permission_check)
 	hide_private_names = options.hide_private_names
+	log_stream.base = options.url
+	log_stream.token = options.token
 	metrics = MetricsPoll.new(options.url, options.token, options.poll)
 	directory = NameDirectory.new(options.url, options.token, hide_private_names, world)
 	for source: ApiSource in [metrics, directory]:
@@ -232,6 +240,31 @@ func _keep_focus() -> void:
 		focus.fall_back(parent[0], parent[1])
 	else:
 		focus.release()
+
+
+## The output pane follows the picked build's log straight from the API (a replay has none); any
+## other pick, or none, stops it.
+func _sync_log() -> void:
+	var wanted := BuildLogStream.uuid_of(focus.id) if focus.kind == "build" else ""
+	if wanted == "":
+		if log_stream.following():
+			log_stream.stop()
+			hud.body_panel.clear_output()
+		return
+	if log_stream.follows(wanted):
+		return
+	log_stream.follow(wanted)
+	if log_stream.following():
+		hud.body_panel.show_output(_log_caption(), "", "live", "waiting")
+
+
+func _log_caption() -> String:
+	return "log · %s" % BuildFacts.name_of(focus.id.get_slice("/", 1))
+
+
+func _on_log(state: Dictionary) -> void:
+	var error: String = state["error"]
+	hud.body_panel.show_output(_log_caption(), state["text"], "error" if error else ("done" if state["done"] else "live"), error)
 
 
 ## The card of a body ({} for none): its facts drawn as rows.
