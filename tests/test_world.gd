@@ -1071,3 +1071,18 @@ func test_resolved_names_label_evaluations() -> void:
 	world.apply(Effects.Names.new({"e2-abcdef1234": "other"}))
 	world.apply(Effects.JobDispatched.new("w1", "e2-abcdef1234", ""))
 	equal(world.evaluations["e2-abcdef1234"].label, "other")
+
+
+func test_a_building_evaluation_shows_an_indicator_instead_of_the_word() -> void:
+	var world := World.new()
+	world.apply(queued("e1"))
+	var evaluation: Bodies.Evaluation = world.evaluations["e1"]
+	check(not evaluation.animated(), "queued: the word")
+	world.apply(Effects.EvaluationChanged.new("e1", "building"))
+	check(evaluation.animated(), "building: the indicator")
+	world.apply(Effects.EvaluationChanged.new("e1", "completed"))
+	check(not evaluation.animated(), "completed: the word again")
+	var angles := WorldView.spark_angles(0.0, 3, 2.6)
+	equal(angles.size(), 3)
+	near(angles[1] - angles[0], TAU / 3.0, 1e-5, "spread evenly")
+	near(WorldView.spark_angles(1.0, 3, 2.6)[0], 2.6, 1e-5, "and spinning")

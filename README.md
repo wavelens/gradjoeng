@@ -12,7 +12,7 @@
 
 https://github.com/user-attachments/assets/bd733d97-fd8b-4439-b880-04387ba1e073
 
-A Godot view of a [Gradient](https://github.com/wavelens/gradient) instance: the server as a sun, workers on a ring around the server, proxies as asteroids close to their workers, evaluations and builds orbiting as cel-shaded bodies, binary caches above and proto traffic as comets.
+A Godot view of a [Gradient](https://github.com/wavelens/gradient) instance: the server as a sun, workers on a ring around the server, proxies as asteroids close to their workers, evaluations and builds orbiting as cel-shaded bodies (a building evaluation wears a breathing ring with sparks circling it instead of the word), binary caches above and proto traffic as comets.
 
 ## Usage
 
