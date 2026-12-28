@@ -65,4 +65,5 @@ func test_evaluation_card_rows_are_the_done_bar_the_states_shards_worker_uploads
 	equal(bare["rows"][0]["value"], "0/0")
 	equal(bare["caption"]["text"], "completed · 0 builds")
 	equal(EvaluationFacts.plural(1, "build"), "1 build")
+	equal(EvaluationFacts.card(EvaluationFacts.of(world(), "e1"), true)["caption"]["badge"], "SELECTED")
 	equal(EvaluationFacts.card({}), {})

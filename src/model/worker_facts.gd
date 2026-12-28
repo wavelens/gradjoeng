@@ -55,13 +55,14 @@ static func state_color(state: String) -> Color:
 ## The card: a caption (the name in the link's colour, the state, "proxy" for one), then the link
 ## as a dot, the cpu and network bars while connected, a pip per evaluation on it, a pip per build
 ## in its state's colour, a square per exec guest (lit ones bright), the proxy it speaks through
-## as a dot, or a pip per worker a proxy relays.
-static func card(data: Dictionary) -> Dictionary:
+## as a dot, or a pip per worker a proxy relays. SELECTED marks the held body's card (the pointer
+## previews the others).
+static func card(data: Dictionary, selected: bool = false) -> Dictionary:
 	if data.is_empty():
 		return {}
 	var state := str(data.get("state", "connected"))
 	var is_proxy := bool(data.get("is_proxy", false))
-	var caption := {"name": str(data.get("name", "")), "color": state_color(state), "text": "proxy · %s" % state if is_proxy else state, "badge": ""}
+	var caption := {"name": str(data.get("name", "")), "color": state_color(state), "text": "proxy · %s" % state if is_proxy else state, "badge": "SELECTED" if selected else ""}
 	var rows: Array[Dictionary] = []
 	var link_text := state
 	if state == "offline":

@@ -31,6 +31,12 @@ func test_a_vanished_body_hands_the_pick_to_its_parent_or_nothing() -> void:
 	check(not focus.active(), "nothing is the fallback of last resort")
 
 
+func test_the_pointer_highlights_ahead_of_the_held_body_and_there_is_one_highlight() -> void:
+	equal(Focus.highlighted({}, "", ""), {}, "nothing hovered, nothing held")
+	equal(Focus.highlighted({}, "worker", "w1"), {"kind": "worker", "id": "w1"}, "the held body")
+	equal(Focus.highlighted({"kind": "build", "id": "e1/b1", "center": Vector2.ZERO, "radius": 3.0}, "worker", "w1"), {"kind": "build", "id": "e1/b1"}, "the pointer's body first")
+
+
 func test_nearest_picks_the_body_under_the_pointer_and_prefers_the_smaller_one() -> void:
 	var spots: Array[Dictionary] = [
 		{"kind": "evaluation", "id": "e1", "center": Vector2(100, 100), "radius": 40.0},

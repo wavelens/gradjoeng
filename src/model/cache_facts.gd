@@ -24,13 +24,13 @@ static func of(world: World, id: String) -> Dictionary:
 
 ## The card: the caption (the cache's name in the cache colour, what it stored and who uploads),
 ## then its activity as a dot, a pip per path stored here this session, a pip per evaluation
-## uploading here.
-static func card(data: Dictionary) -> Dictionary:
+## uploading here. SELECTED marks the held body's card (the pointer previews the others).
+static func card(data: Dictionary, selected: bool = false) -> Dictionary:
 	if data.is_empty():
 		return {}
 	var stored := int(data.get("stored", 0))
 	var uploads := int(data.get("uploads", 0))
-	var caption := {"name": str(data.get("name", "")), "color": Palette.CACHE, "text": "%d stored · %d uploading" % [stored, uploads], "badge": ""}
+	var caption := {"name": str(data.get("name", "")), "color": Palette.CACHE, "text": "%d stored · %d uploading" % [stored, uploads], "badge": "SELECTED" if selected else ""}
 	var rows: Array[Dictionary] = []
 	var lit := bool(data.get("lit", false))
 	rows.append(CardRows.dot("state", Palette.STORE if lit else FactCard.DIM, "active" if lit else "quiet"))

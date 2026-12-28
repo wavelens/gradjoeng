@@ -28,6 +28,7 @@ var _banner: VBoxContainer
 var _contact: String
 var _telemetry := TelemetryPanel.new()
 var _detections := DetectionScreen.new()
+var selection := SelectionOverlay.new()
 var body_panel := BodyPanel.new()
 
 
@@ -106,6 +107,7 @@ func _ready() -> void:
 	sensor.add_child(traffic)
 
 	sensor.add_child(_telemetry)
+	add_child(selection)
 	add_child(body_panel)
 
 	if _banner:
@@ -144,9 +146,14 @@ func draw(world: World, transmission: Transmission, camera: Camera3D) -> void:
 		_banner.modulate.a = world.banner
 
 
-## The picked body's card ({} hides the panel).
+## The highlighted body's card ({} hides the panel).
 func show_body(card: Dictionary) -> void:
 	body_panel.show_card(card)
+
+
+## The marker on the highlighted body, located on screen as {center, radius} ({} for none).
+func show_selection(spot: Dictionary, now: float) -> void:
+	selection.show_selection(spot, now)
 
 
 func _fill(labels: Array[Label], lines: Array[Bodies.Headline], now: float, fade_time: float, color_of: Callable, describe: Callable) -> void:
