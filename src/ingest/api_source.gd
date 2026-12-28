@@ -7,17 +7,22 @@ extends Node
 
 signal effects_ready(effects: Array)
 
-const TIMEOUT := 20.0
+const WATCH_INTERVAL := 1.0
 
 var _base: String
 var _headers: PackedStringArray
-var _running := {}
+var _guard := PollGuard.new()
 var _failures := {}
+var _watch := Timer.new()
 
 
 func _init(base: String, token: String) -> void:
 	_base = base
 	_headers = Endpoints.bearer(token)
+	_watch.wait_time = WATCH_INTERVAL
+	_watch.autostart = true
+	_watch.timeout.connect(_reap)
+	add_child(_watch)
 
 
 static func message(body: String) -> Variant:
@@ -29,26 +34,51 @@ static func rows(list: Variant) -> Array:
 	return list.filter(func(row): return row is Dictionary) if list is Array else []
 
 
+static func now() -> float:
+	return Time.get_unix_time_from_system()
+
+
+## Seconds the API has failed to answer, 0 while it answers.
+func failing_for() -> float:
+	return _guard.failing_for(now())
+
+
+## Seconds until the next try of a failed request, 0 when none waits.
+func retry_in() -> float:
+	return _guard.retry_in(now())
+
+
 func _fetch(path: String, headers: PackedStringArray, on_message: Callable) -> void:
 	var key := [path, headers.is_empty()]
-	if _running.has(key):
+	if _guard.running(key) or _guard.held(key, now()):
 		return
 	var request := HTTPRequest.new()
-	request.timeout = TIMEOUT
+	request.timeout = PollGuard.LONGEST_REQUEST
 	request.max_redirects = 0
 	add_child(request)
+	_guard.begin(key, request, now())
 	request.request_completed.connect(func(result: int, code: int, _headers_received: PackedStringArray, body: PackedByteArray) -> void:
-		_running.erase(key)
-		request.queue_free()
-		_record_request_failure(key, "" if result == HTTPRequest.RESULT_SUCCESS and code == HTTPClient.RESPONSE_OK else "result %d, HTTP %d" % [result, code])
-		if not _failures.has(key):
-			on_message.call(message(body.get_string_from_utf8())))
-	_running[key] = true
+		_done(key, request, "" if result == HTTPRequest.RESULT_SUCCESS and code == HTTPClient.RESPONSE_OK else "result %d, HTTP %d" % [result, code], body, on_message))
 	var error := request.request(Endpoints.api_url(_base, path), headers)
 	if error != OK:
-		_running.erase(key)
-		request.queue_free()
-		_record_request_failure(key, error_string(error))
+		_done(key, request, error_string(error), PackedByteArray(), on_message)
+
+
+func _done(key: Array, request: HTTPRequest, failure: String, body: PackedByteArray, on_message: Callable) -> void:
+	if not _guard.owns(key, request):
+		return
+	_guard.finish(key, failure.is_empty(), now())
+	request.queue_free()
+	_record_request_failure(key, failure)
+	if not failure:
+		on_message.call(message(body.get_string_from_utf8()))
+
+
+## Drops the requests that stopped receiving, so a dead link never pins a path.
+func _reap() -> void:
+	for dropped in _guard.reap(now()):
+		dropped[1].queue_free()
+		_record_request_failure(dropped[0], dropped[2])
 
 
 func _record_request_failure(key: Array, failure: String) -> void:

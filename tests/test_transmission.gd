@@ -84,3 +84,13 @@ func test_messages_add_small_interference_that_stacks_and_decays() -> void:
 	for i in 60:
 		transmission.update(0.05)
 	check(transmission.glitch < 0.01, "decays when traffic stops")
+
+
+func test_failing_polls_are_reported_as_reconnecting() -> void:
+	var transmission := Transmission.new()
+	transmission.reconnecting = 12.4
+	check(transmission.link_degraded, "degraded while reconnecting")
+	equal(Array(transmission.telemetry(0.0, null).split("\n")).back().strip_edges(), "RECONNECTING 12s")
+	transmission.reconnecting = 0.0
+	transmission.glitch = 0.0
+	equal(Array(transmission.telemetry(0.0, null).split("\n")).back().strip_edges(), "LINK NOMINAL")
