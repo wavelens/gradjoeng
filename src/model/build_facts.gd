@@ -39,13 +39,13 @@ static func name_of(build_id: String) -> String:
 ## dot, its evaluation as a pip in the evaluation's phase colour, the worker it runs on as a dot
 ## in the worker's link colour with the time on it (or that it sits in its evaluation), and its
 ## output as a dot: built, fetched from a cache (or streaking in from one), lost to a failure, or
-## still to come.
-static func card(data: Dictionary) -> Dictionary:
+## still to come. SELECTED marks the held body's card (the pointer previews the others).
+static func card(data: Dictionary, selected: bool = false) -> Dictionary:
 	if data.is_empty():
 		return {}
 	var state := str(data.get("state", ""))
 	var color := Palette.state(state)
-	var caption := {"name": str(data.get("name", "")), "color": color, "text": state, "badge": ""}
+	var caption := {"name": str(data.get("name", "")), "color": color, "text": state, "badge": "SELECTED" if selected else ""}
 	var rows: Array[Dictionary] = []
 	rows.append(CardRows.dot("state", color, state))
 	rows.append(CardRows.pips("eval", 1, Palette.state(str(data.get("evaluation_phase", ""))), str(data.get("evaluation", ""))))

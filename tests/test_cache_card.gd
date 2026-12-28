@@ -46,4 +46,5 @@ func test_cache_card_rows_are_state_stored_and_uploads() -> void:
 	var quiet := world()
 	quiet.caches[CACHE].flash = 0.0
 	equal(CacheFacts.card(CacheFacts.of(quiet, CACHE))["rows"][0]["text"], "quiet")
+	equal(CacheFacts.card(CacheFacts.of(world(), CACHE), true)["caption"]["badge"], "SELECTED")
 	equal(CacheFacts.card({}), {})

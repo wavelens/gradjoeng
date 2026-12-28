@@ -8,6 +8,9 @@ const TITLE := "Gradjöng Live View"
 const MAX_STEP := 0.1
 ## Pixels the pointer may travel between press and release for a click.
 const CLICK_SLACK := 6.0
+## Builds the view may hold before the pointer stops previewing them (a pick test over a flood of
+## dots every frame is not worth it; a click still picks any build).
+const HOVER_BUILD_LIMIT := 2000
 
 var world := World.new()
 var transmission := Transmission.new()
@@ -22,6 +25,7 @@ var metrics: MetricsPoll
 var directory: NameDirectory
 var hide_private_names := false
 var _press_at := Vector2.ZERO
+var _hover := {}
 
 
 func _ready() -> void:
@@ -55,7 +59,13 @@ func _process(delta: float) -> void:
 	view.transmit(transmission)
 	_keep_focus()
 	_sync_log()
-	hud.show_body(_card_of(focus.kind, focus.id))
+	_hover = _hovered()
+	var shown := Focus.highlighted(_hover, focus.kind, focus.id)
+	var kind: String = shown.get("kind", "")
+	var id: String = shown.get("id", "")
+	hud.show_body(_card_of(kind, id, focus.is_on(kind, id)))
+	hud.body_panel.set_output_shown(_hover.is_empty() or focus.is_on(kind, id))
+	hud.show_selection(_locate(kind, id), world.time)
 	hud.draw(world, transmission, rig)
 
 
@@ -171,15 +181,32 @@ func _on_effects(effects: Array) -> void:
 
 
 ## A click on the view: the body under the pointer (a worker, a cache, an evaluation or one of its
-## builds) is picked and its card shows; the same body again releases it.
+## builds) is held and its card shows; the same body again releases it.
 func _click(point: Vector2) -> void:
 	var spot := Focus.nearest(_spots(), point)
 	if not spot.is_empty():
 		focus.toggle(spot["kind"], spot["id"])
 
 
+## The body under the pointer ({kind, id}, {} for none): not over the panel, and the builds only
+## while there are no more than HOVER_BUILD_LIMIT of them.
+func _hovered() -> Dictionary:
+	var mouse := get_viewport().get_mouse_position()
+	if not get_viewport().get_visible_rect().has_point(mouse) or (hud.body_panel.visible and hud.body_panel.get_global_rect().has_point(mouse)):
+		return {}
+	var spot := Focus.nearest(_spots(_build_count() <= HOVER_BUILD_LIMIT), mouse)
+	return {"kind": spot["kind"], "id": spot["id"]} if not spot.is_empty() else {}
+
+
+func _build_count() -> int:
+	var count := 0
+	for evaluation in world.evaluations.values():
+		count += evaluation.builds.size()
+	return count
+
+
 ## Every body on screen as {kind, id, center, radius} in screen pixels.
-func _spots() -> Array[Dictionary]:
+func _spots(with_builds: bool = true) -> Array[Dictionary]:
 	var spots: Array[Dictionary] = []
 	for worker in world.workers.values():
 		_spot(spots, "worker", worker.id, worker.position, _radius_of("worker", worker.id))
@@ -187,6 +214,8 @@ func _spots() -> Array[Dictionary]:
 		_spot(spots, "cache", cache.id, cache.position, WorldView.CACHE_RADIUS)
 	for evaluation in world.evaluations.values():
 		_spot(spots, "evaluation", evaluation.id, evaluation.position, WorldView.EVALUATION_RADIUS)
+		if not with_builds:
+			continue
 		for build in evaluation.visible_builds():
 			_spot(spots, "build", "%s/%s" % [evaluation.id, build.id], build.position, WorldView.BUILD_RADIUS)
 	return spots
@@ -217,17 +246,37 @@ func _radius_of(kind: String, id: String) -> float:
 
 ## Whether a body is in the world now.
 func _has_body(kind: String, id: String) -> bool:
+	return _position_of(kind, id) != null
+
+
+## Where a body is in the world now; null when it is not there.
+func _position_of(kind: String, id: String) -> Variant:
 	match kind:
 		"worker":
-			return world.workers.has(id)
+			if world.workers.has(id):
+				return world.workers[id].position
 		"cache":
-			return world.caches.has(id)
+			if world.caches.has(id):
+				return world.caches[id].position
 		"evaluation":
-			return world.evaluations.has(id)
+			if world.evaluations.has(id):
+				return world.evaluations[id].position
 		"build":
 			var parts := id.split("/", true, 1)
-			return parts.size() == 2 and world.evaluations.has(parts[0]) and world.evaluations[parts[0]].builds.has(parts[1])
-	return false
+			if parts.size() == 2 and world.evaluations.has(parts[0]) and world.evaluations[parts[0]].builds.has(parts[1]):
+				return world.evaluations[parts[0]].builds[parts[1]].position
+	return null
+
+
+## Where a body is on screen for the marker ({center, radius}); {} when it is gone or behind the
+## camera.
+func _locate(kind: String, id: String) -> Dictionary:
+	var at: Variant = _position_of(kind, id)
+	if at == null or rig.is_position_behind(at):
+		return {}
+	var center := rig.unproject_position(at)
+	var edge := rig.unproject_position(at + rig.global_basis.x * _radius_of(kind, id))
+	return {"center": center, "radius": center.distance_to(edge)}
 
 
 ## A picked body that left the world hands the pick to its parent (a build's evaluation) when
@@ -267,15 +316,15 @@ func _on_log(state: Dictionary) -> void:
 	hud.body_panel.show_output(_log_caption(), state["text"], "error" if error else ("done" if state["done"] else "live"), error)
 
 
-## The card of a body ({} for none): its facts drawn as rows.
-func _card_of(kind: String, id: String) -> Dictionary:
+## The card of a body ({} for none): its facts drawn as rows, SELECTED on the held body's.
+func _card_of(kind: String, id: String, selected: bool = false) -> Dictionary:
 	match kind:
 		"worker":
-			return WorkerFacts.card(WorkerFacts.of(world, id))
+			return WorkerFacts.card(WorkerFacts.of(world, id), selected)
 		"cache":
-			return CacheFacts.card(CacheFacts.of(world, id))
+			return CacheFacts.card(CacheFacts.of(world, id), selected)
 		"evaluation":
-			return EvaluationFacts.card(EvaluationFacts.of(world, id))
+			return EvaluationFacts.card(EvaluationFacts.of(world, id), selected)
 		"build":
-			return BuildFacts.card(BuildFacts.of(world, id))
+			return BuildFacts.card(BuildFacts.of(world, id), selected)
 	return {}

@@ -59,4 +59,5 @@ func test_build_card_rows_are_state_evaluation_worker_and_output() -> void:
 	equal([done["rows"][3]["text"], done["rows"][3]["color"]], ["built", Palette.STORE])
 	equal(BuildFacts.card(BuildFacts.of(world(), "e1/b3"))["rows"][3]["text"], "streaking in from a cache")
 	equal(BuildFacts.card(BuildFacts.of(world(), "e1/b4"))["rows"][3]["text"], "none · failed")
+	equal(BuildFacts.card(BuildFacts.of(world(), "e1/b2"), true)["caption"]["badge"], "SELECTED", "the held body's card wears the badge")
 	equal(BuildFacts.card({}), {})

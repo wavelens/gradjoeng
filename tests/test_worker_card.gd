@@ -67,4 +67,5 @@ func test_the_worker_card_draws_its_link_load_and_work() -> void:
 	var plain := WorkerFacts.card(WorkerFacts.of(world(), PLAIN))
 	equal(plain["rows"].map(func(row: Dictionary) -> String: return row["label"]), ["link", "builds"], "offline: no bars, nothing on it")
 	equal([plain["rows"][0]["text"], plain["caption"]["color"]], ["offline 12s", Palette.TONES["bad"]])
+	equal(WorkerFacts.card(WorkerFacts.of(world(), PLAIN), true)["caption"]["badge"], "SELECTED")
 	equal(WorkerFacts.card({}), {})

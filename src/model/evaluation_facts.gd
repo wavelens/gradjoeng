@@ -41,13 +41,14 @@ static func plural(count: int, word: String) -> String:
 ## count), then the finished share as a bar (red once a build failed), a pip per active, queued,
 ## good and bad build, a pip per shard with how many ended, the evaluating worker as a dot, a pip
 ## per cache uploaded to, and how long it has been quiet as a bar that fills towards its fade.
-static func card(data: Dictionary) -> Dictionary:
+## SELECTED marks the held body's card (the pointer previews the others).
+static func card(data: Dictionary, selected: bool = false) -> Dictionary:
 	if data.is_empty():
 		return {}
 	var phase := str(data.get("phase", ""))
 	var color := Palette.state(phase)
 	var total := int(data.get("total", 0))
-	var caption := {"name": str(data.get("name", "")), "color": color, "text": "%s · %s" % [phase, plural(total, "build")], "badge": ""}
+	var caption := {"name": str(data.get("name", "")), "color": color, "text": "%s · %s" % [phase, plural(total, "build")], "badge": "SELECTED" if selected else ""}
 	var counts: Dictionary = data.get("counts", {})
 	var active := sum(counts, ACTIVE)
 	var queued := sum(counts, QUEUED)

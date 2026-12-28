@@ -90,6 +90,12 @@ func show_output(caption: String, text: String, state_: String, note: String = "
 	hint.text = HINT_LOG
 
 
+## Whether the pane shows: the card of another body under the pointer hides it for the moment.
+func set_output_shown(shown: bool) -> void:
+	if output.state != "":
+		output.visible = shown
+
+
 func clear_output() -> void:
 	output.clear()
 	hint.text = HINT
