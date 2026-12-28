@@ -39,7 +39,8 @@ static func name_of(build_id: String) -> String:
 ## dot, its evaluation as a pip in the evaluation's phase colour, the worker it runs on as a dot
 ## in the worker's link colour with the time on it (or that it sits in its evaluation), and its
 ## output as a dot: built, fetched from a cache (or streaking in from one), lost to a failure, or
-## still to come. SELECTED marks the held body's card (the pointer previews the others).
+## still to come. SELECTED marks the held body's card (the pointer previews the others); the
+## clipboard glyph copies the build's id.
 static func card(data: Dictionary, selected: bool = false) -> Dictionary:
 	if data.is_empty():
 		return {}
@@ -48,7 +49,7 @@ static func card(data: Dictionary, selected: bool = false) -> Dictionary:
 	var caption := {"name": str(data.get("name", "")), "color": color, "text": state, "badge": "SELECTED" if selected else ""}
 	var rows: Array[Dictionary] = []
 	rows.append(CardRows.dot("state", color, state))
-	rows.append(CardRows.pips("eval", 1, Palette.state(str(data.get("evaluation_phase", ""))), str(data.get("evaluation", ""))))
+	rows.append(CardRows.pips("eval", 1, Palette.state(str(data.get("evaluation_phase", ""))), str(data.get("evaluation", "")), "dot", [PackedStringArray([str(data.get("evaluation", "")), str(data.get("evaluation_phase", ""))])]))
 	var worker := str(data.get("worker", ""))
 	if worker:
 		var on_worker := float(data.get("on_worker", -1.0))
@@ -68,4 +69,4 @@ static func card(data: Dictionary, selected: bool = false) -> Dictionary:
 		output = "none · %s" % state
 		output_color = color
 	rows.append(CardRows.dot("output", output_color, output))
-	return {"caption": caption, "rows": rows, "tooltip": ""}
+	return {"caption": caption, "rows": rows, "tooltip": "", "copy": {"what": "the build's id", "text": str(data.get("build_id", ""))}}

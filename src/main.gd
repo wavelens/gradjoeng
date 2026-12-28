@@ -85,6 +85,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if hud.body_panel.output_key(event.keycode):
 		return
+	if event.keycode == KEY_Y:
+		hud.body_panel.copy_shown()
+		return
 	match event.keycode:
 		KEY_SPACE:
 			_set_paused(not paused)
@@ -190,11 +193,11 @@ func _click(point: Vector2) -> void:
 		focus.toggle(spot["kind"], spot["id"])
 
 
-## The body under the pointer ({kind, id}, {} for none): not over the panel, and the builds only
-## while there are no more than HOVER_BUILD_LIMIT of them.
+## The body under the pointer ({kind, id}, {} for none): not over the panel or its hover box, and
+## the builds only while there are no more than HOVER_BUILD_LIMIT of them.
 func _hovered() -> Dictionary:
 	var mouse := get_viewport().get_mouse_position()
-	if not get_viewport().get_visible_rect().has_point(mouse) or (hud.body_panel.visible and hud.body_panel.get_global_rect().has_point(mouse)):
+	if not get_viewport().get_visible_rect().has_point(mouse) or hud.body_panel.covers(mouse):
 		return {}
 	var spot := Focus.nearest(_spots(_build_count() <= HOVER_BUILD_LIMIT), mouse)
 	return {"kind": spot["kind"], "id": spot["id"]} if not spot.is_empty() else {}

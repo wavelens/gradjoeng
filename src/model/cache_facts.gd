@@ -16,15 +16,18 @@ static func of(world: World, id: String) -> Dictionary:
 		return {}
 	var cache: Bodies.Cache = world.caches[id]
 	var uploads := 0
+	var upload_tips: Array = []
 	for evaluation in world.evaluations.values():
 		if evaluation.uploads.has(id):
 			uploads += 1
-	return {"id": id, "name": world.cache_label(cache), "stored": cache.stored, "uploads": uploads, "lit": cache.flash > LIT, "age": world.time - cache.born}
+			upload_tips.append(PackedStringArray([evaluation.label, evaluation.phase]))
+	return {"id": id, "name": world.cache_label(cache), "stored": cache.stored, "uploads": uploads, "lit": cache.flash > LIT, "age": world.time - cache.born, "upload_tips": upload_tips}
 
 
 ## The card: the caption (the cache's name in the cache colour, what it stored and who uploads),
 ## then its activity as a dot, a pip per path stored here this session, a pip per evaluation
-## uploading here. SELECTED marks the held body's card (the pointer previews the others).
+## uploading here. SELECTED marks the held body's card (the pointer previews the others); the
+## clipboard glyph copies the cache's id.
 static func card(data: Dictionary, selected: bool = false) -> Dictionary:
 	if data.is_empty():
 		return {}
@@ -35,5 +38,5 @@ static func card(data: Dictionary, selected: bool = false) -> Dictionary:
 	var lit := bool(data.get("lit", false))
 	rows.append(CardRows.dot("state", Palette.STORE if lit else FactCard.DIM, "active" if lit else "quiet"))
 	rows.append(CardRows.pips("stored", stored, Palette.STORE, str(stored)))
-	rows.append(CardRows.pips("uploads", uploads, Palette.state("evaluating"), str(uploads)))
-	return {"caption": caption, "rows": rows, "tooltip": ""}
+	rows.append(CardRows.pips("uploads", uploads, Palette.state("evaluating"), str(uploads), "dot", data.get("upload_tips", [])))
+	return {"caption": caption, "rows": rows, "tooltip": "", "copy": {"what": "the cache's id", "text": str(data.get("id", ""))}}

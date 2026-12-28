@@ -8,7 +8,10 @@ extends Control
 ## tile of it, a few words, a badge at the right), then a row per fact with a short label at the
 ## left and the value at the right: a bar, pips, tiles (with an accent tick and marks), badges, or
 ## a dot with a word. The rows come from CardRows; the fact models (BuildFacts, EvaluationFacts,
-## WorkerFacts, CacheFacts) build the card.
+## WorkerFacts, CacheFacts) build the card. Every drawn cell (the caption, a bar, a pip, a tile, a
+## badge, a dot) has a hover cell (cells_of, cell_at): the lines a hover box shows for it, the
+## item's own `tip` or the card's words. A card that names a `copy` ({what, text}) gets a clipboard
+## glyph in its caption's corner.
 
 const ROW := 15.0
 const LABEL_WIDTH := 34.0
@@ -25,19 +28,102 @@ const ACCENT := DetectionOverlay.ACCENT
 const BACK := Color(1, 1, 1, 0.1)
 
 var card := {}
+## The caption's copy button: shown when the card names a `copy` ({what, text}).
+var copy_button := CopyButton.new()
 
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_PASS
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	visible = false
+	copy_button.visible = false
+	copy_button.text_of = func() -> String: return str(card.get("copy", {}).get("text", ""))
+	add_child(copy_button)
+	resized.connect(_place_copy)
 
 
 func show_card(p_card: Dictionary) -> void:
 	card = p_card
 	custom_minimum_size = Vector2(0.0, height_of(card))
-	tooltip_text = str(card.get("tooltip", ""))
+	var copy: Dictionary = card.get("copy", {})
+	copy_button.what = str(copy.get("what", ""))
+	copy_button.visible = str(copy.get("text", "")) != ""
+	_place_copy()
 	queue_redraw()
+
+
+func _place_copy() -> void:
+	copy_button.position = Vector2(size.x - CopyButton.SIZE, 0.0)
+
+
+## The hover cells of a card laid out `width` wide: {key, rect, lines} per caption, bar, pip, tile,
+## badge and dot, in drawing order. The caption's lines carry the card's tooltip lines too.
+static func cells_of(p_card: Dictionary, width: float) -> Array[Dictionary]:
+	var cells: Array[Dictionary] = []
+	if p_card.is_empty():
+		return cells
+	var caption: Dictionary = p_card.get("caption", {})
+	var caption_lines := PackedStringArray([str(caption.get("name", "")), str(caption.get("text", ""))])
+	if caption.get("badge", ""):
+		caption_lines.append(str(caption["badge"]))
+	caption_lines.append_array(str(p_card.get("tooltip", "")).split("\n", false))
+	cells.append({"key": "caption", "rect": Rect2(0.0, 0.0, width, ROW), "lines": _tip(PackedStringArray(), caption_lines)})
+	var y := ROW
+	var rows: Array = p_card.get("rows", [])
+	var span := maxf(width - LABEL_WIDTH, 0.0)
+	for row_index in rows.size():
+		var row: Dictionary = rows[row_index]
+		var label := str(row.get("label", ""))
+		var value := str(row.get("value", ""))
+		var items: Array = row.get("items", [])
+		match str(row.get("kind", "")):
+			"bar":
+				cells.append({"key": str(row_index), "rect": Rect2(LABEL_WIDTH, y, span, ROW), "lines": _tip(row.get("tip", PackedStringArray()), [_words(label, value)])})
+			"pips":
+				var step := PIP * 2.0 + GAP
+				for index in mini(items.size(), MAX_CELLS):
+					var item: Dictionary = items[index]
+					cells.append({"key": "%d:%d" % [row_index, index], "rect": Rect2(LABEL_WIDTH + index * step, y + 2.0, step, ROW - 4.0),
+						"lines": _tip(item.get("tip", PackedStringArray()), ["%s %d of %d" % [label, index + 1, items.size()], value])})
+			"tiles":
+				for index in mini(items.size(), MAX_CELLS):
+					var item: Dictionary = items[index]
+					cells.append({"key": "%d:%d" % [row_index, index], "rect": Rect2(LABEL_WIDTH + index * (TILE + GAP), y + 2.0, TILE + GAP, TILE + 2.0),
+						"lines": _tip(item.get("tip", PackedStringArray()), ["%s %d of %d" % [label, index + 1, items.size()], value])})
+			"badges":
+				var x := LABEL_WIDTH
+				var tips: Array = row.get("tips", [])
+				for index in items.size():
+					var badge_width := _badge_width(str(items[index]))
+					cells.append({"key": "%d:%d" % [row_index, index], "rect": Rect2(x, y + 2.0, badge_width, 11.0),
+						"lines": _tip(PackedStringArray(tips[index]) if index < tips.size() else PackedStringArray(), [_words(label, str(items[index]))])})
+					x += badge_width + 6.0
+			"dot":
+				cells.append({"key": str(row_index), "rect": Rect2(LABEL_WIDTH, y, span, ROW), "lines": _tip(row.get("tip", PackedStringArray()), [_words(label, str(row.get("text", "")))])})
+		y += ROW
+	return cells
+
+
+## The cell under a point of this card ({} for none).
+func cell_at(point: Vector2) -> Dictionary:
+	for cell in cells_of(card, size.x):
+		if cell["rect"].has_point(point):
+			return cell
+	return {}
+
+
+static func _tip(tip: PackedStringArray, fallback: Array) -> PackedStringArray:
+	if not tip.is_empty():
+		return tip
+	var lines := PackedStringArray()
+	for line in fallback:
+		if str(line).strip_edges():
+			lines.append(str(line))
+	return lines
+
+
+static func _words(label: String, text: String) -> String:
+	return ("%s %s" % [label, text]).strip_edges()
 
 
 ## The caption and the rows ({} draws nothing).
@@ -66,9 +152,10 @@ func _draw() -> void:
 	var after := TILE + 5.0 + bold.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 6.0
 	var badge := str(caption.get("badge", ""))
 	var badge_width := _badge_width(badge) if badge else 0.0
-	draw_string(font, Vector2(after, y + 11.0), str(caption.get("text", "")), HORIZONTAL_ALIGNMENT_LEFT, int(width - after - badge_width - 4.0), FONT_SIZE, DIM)
+	var right := width - (CopyButton.SIZE + 3.0 if copy_button.visible else 0.0)
+	draw_string(font, Vector2(after, y + 11.0), str(caption.get("text", "")), HORIZONTAL_ALIGNMENT_LEFT, int(right - after - badge_width - 4.0), FONT_SIZE, DIM)
 	if badge:
-		_badge(Vector2(width - badge_width, y + 2.0), badge, caption.get("badge_color", ACCENT))
+		_badge(Vector2(right - badge_width, y + 2.0), badge, caption.get("badge_color", ACCENT))
 	y += ROW
 	for row in card.get("rows", []):
 		_label(y, str(row.get("label", "")))

@@ -66,4 +66,21 @@ func test_evaluation_card_rows_are_the_done_bar_the_states_shards_worker_uploads
 	equal(bare["caption"]["text"], "completed · 0 builds")
 	equal(EvaluationFacts.plural(1, "build"), "1 build")
 	equal(EvaluationFacts.card(EvaluationFacts.of(world(), "e1"), true)["caption"]["badge"], "SELECTED")
+	equal(card["copy"], {"what": "the evaluation's id", "text": "e1"}, "the clipboard glyph copies the evaluation's id")
 	equal(EvaluationFacts.card({}), {})
+
+
+func test_the_evaluation_pips_name_the_builds_shards_and_caches_behind_them() -> void:
+	var facts := EvaluationFacts.of(world(), "e1")
+	var tips: Dictionary = facts["tips"]
+	equal(tips["active"].map(func(tip: PackedStringArray) -> String: return tip[0]), ["build b1", "build b2"])
+	equal(Array(tips["queued"][0]), ["build b3", "queued"])
+	equal(Array(tips["good"][0]), ["build b4", "completed"])
+	equal(Array(tips["bad"][0]), ["build b5", "failed"])
+	equal(Array(tips["shards"][0]), ["shard on cccc3333", "ended"], "an unnamed shard worker by its id's head")
+	equal(Array(tips["uploads"][0]), ["c1", "uploading here"], "a cache the world has not met yet, by its id")
+	var card := EvaluationFacts.card(facts)
+	equal(Array(card["rows"][1]["items"][1]["tip"]), ["build b2", "building"], "the second active pip")
+	equal(Array(card["rows"][5]["items"][0]["tip"]), ["shard on cccc3333", "ended"])
+	equal(Array(card["rows"][7]["items"][0]["tip"]), ["c1", "uploading here"])
+	equal(Array(card["rows"][8]["tip"]), ["quiet for 15s", "fades after %s" % CardRows.age(World.EVAL_BUSY_STALE)], "the quiet bar's lines")

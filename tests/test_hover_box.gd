@@ -1,0 +1,102 @@
+# SPDX-FileCopyrightText: 2026 Wavelens GmbH <info@wavelens.io>
+#
+# SPDX-License-Identifier: MIT
+
+extends Suite
+## The hover boxes: a few lines beside the glyph under the pointer on the body panel, after a
+## dwell; every drawn cell of a card has lines, the fact models give the pips their own.
+
+
+func test_the_box_clips_its_lines_and_sits_beside_the_panel() -> void:
+	var lines := PackedStringArray(["", "a".repeat(60), "two", "", "three", "4", "5", "6", "7", "8", "9"])
+	var kept := HoverBox.clip(lines)
+	equal(kept.size(), HoverBox.MAX_LINES, "at most MAX_LINES lines, the empty ones dropped")
+	equal(kept[0].length(), HoverBox.MAX_CHARS, "a long line is cut to MAX_CHARS with an ellipsis")
+	check(kept[0].ends_with("…"))
+	var box := HoverBox.size_of(PackedStringArray(["abc", "a longer line"]))
+	check(box.x > 2.0 * HoverBox.PAD and box.y == 2.0 * HoverBox.LINE + 2.0 * HoverBox.PAD - 2.0)
+	var bounds := Rect2(0.0, 0.0, 1152.0, 648.0)
+	var panel := Rect2(846.0, 10.0, 296.0, 600.0)
+	var at := HoverBox.position_of(Vector2(100.0, 40.0), Rect2(900.0, 300.0, 8.0, 8.0), panel, bounds)
+	equal(at, Vector2(846.0 - HoverBox.GAP - 100.0, 304.0 - 20.0), "left of the panel, level with the glyph")
+	at = HoverBox.position_of(Vector2(100.0, 40.0), Rect2(900.0, 5.0, 8.0, 8.0), panel, bounds)
+	equal(at.y, 2.0, "kept inside the window at the top")
+	at = HoverBox.position_of(Vector2(100.0, 40.0), Rect2(900.0, 640.0, 8.0, 8.0), panel, bounds)
+	equal(at.y, 648.0 - 40.0 - 2.0, "and at the bottom")
+	at = HoverBox.position_of(Vector2(100.0, 40.0), Rect2(20.0, 300.0, 8.0, 8.0), Rect2(0.0, 10.0, 60.0, 600.0), bounds)
+	equal(at.x, 60.0 + HoverBox.GAP, "right of a panel at the left edge")
+	var hover := HoverBox.new()
+	hover.show_lines(PackedStringArray(["one", "two"]), Rect2(900.0, 300.0, 8.0, 8.0), panel, bounds)
+	check(hover.visible and hover.lines.size() == 2)
+	hover.show_lines(PackedStringArray(["", ""]), Rect2(900.0, 300.0, 8.0, 8.0), panel, bounds)
+	check(not hover.visible, "nothing to say: no box")
+	hover.free()
+
+
+func test_every_drawn_cell_of_a_card_has_hover_lines() -> void:
+	var rows: Array[Dictionary] = []
+	rows.append(CardRows.bar("cpu", 0.5, Color.WHITE, "4/8", PackedStringArray(["cpu 4 of 8 allocated"])))
+	rows.append(CardRows.pips("builds", 2, Color.WHITE, "2", "dot", [PackedStringArray(["build b1b1b1b1", "building"])]))
+	rows.append(CardRows.tiles("pool", [CardRows.tile(Color.WHITE, true, true, false, PackedStringArray(["n2", "4/16 cpus"])), CardRows.tile(Color.WHITE)], "2 hosts"))
+	rows.append(CardRows.badges("recent", ["zlib-1.3", "+2"] as Array[String], Color.WHITE, [PackedStringArray(["zlib-1.3", "fetched from mirror"])]))
+	rows.append(CardRows.dot("link", Color.WHITE, "a long word of trouble"))
+	var card := {"caption": {"name": "n2", "color": Color.WHITE, "text": "connected", "badge": "SELECTED"}, "rows": rows, "tooltip": "one more\nand another"}
+	var cells := FactCard.cells_of(card, 280.0)
+	var keys: Array = cells.map(func(cell: Dictionary) -> String: return cell["key"])
+	equal(keys, ["caption", "0", "1:0", "1:1", "2:0", "2:1", "3:0", "3:1", "4"], "a cell per caption, bar, pip, tile, badge and dot")
+	equal(Array(cells[0]["lines"]), ["n2", "connected", "SELECTED", "one more", "and another"], "the caption carries the card's tooltip lines")
+	equal(Array(cells[1]["lines"]), ["cpu 4 of 8 allocated"], "a row's own tip")
+	equal(Array(cells[2]["lines"]), ["build b1b1b1b1", "building"], "a pip's own tip")
+	equal(Array(cells[3]["lines"]), ["builds 2 of 2", "2"], "a pip without one gets the card's words")
+	equal(Array(cells[4]["lines"]), ["n2", "4/16 cpus"])
+	equal(Array(cells[5]["lines"]), ["pool 2 of 2", "2 hosts"])
+	equal(Array(cells[6]["lines"]), ["zlib-1.3", "fetched from mirror"])
+	equal(Array(cells[7]["lines"]), ["recent +2"], "a badge without a tip names itself")
+	equal(Array(cells[8]["lines"]), ["link a long word of trouble"], "a dot's whole text")
+	check(cells[2]["rect"].position.x == FactCard.LABEL_WIDTH and cells[3]["rect"].position.x > cells[2]["rect"].position.x, "pips sit left to right after the label")
+	equal(cells[0]["rect"], Rect2(0.0, 0.0, 280.0, FactCard.ROW))
+	var card_ := FactCard.new()
+	card_.show_card(card)
+	card_.size = Vector2(280.0, FactCard.height_of(card))
+	equal(card_.cell_at(Vector2(2.0, 2.0))["key"], "caption")
+	equal(card_.cell_at(Vector2(FactCard.LABEL_WIDTH + 1.0, FactCard.ROW * 2 + 5.0))["key"], "1:0", "the first builds pip")
+	equal(card_.cell_at(Vector2(2.0, FactCard.ROW * 2 + 5.0)), {}, "the label column is not a cell")
+	equal(FactCard.cells_of({}, 280.0).size(), 0)
+	card_.free()
+
+
+func test_the_panel_shows_the_box_after_a_dwell_and_takes_it_away() -> void:
+	var panel_ := BodyPanel.new()
+	var away := Vector2(-1.0, -1.0)
+	equal(panel_.hover_target(away), {}, "nothing shown: no target")
+	var rows: Array[Dictionary] = []
+	rows.append(CardRows.pips("builds", 2, Color.WHITE, "2", "dot", [PackedStringArray(["build b1b1b1b1", "building"])]))
+	panel_.show_card({"caption": {"name": "w1", "color": Color.WHITE, "text": "connected", "badge": ""}, "rows": rows, "tooltip": "", "copy": {"what": "the worker's id", "text": "w1"}})
+	panel_.card.size = Vector2(280.0, panel_.card.custom_minimum_size.y)
+	equal(panel_.hover_target(away), {}, "the pointer away from the card: no target")
+	var pip := panel_.card.global_position + Vector2(FactCard.LABEL_WIDTH + 1.0, FactCard.ROW + 5.0)
+	var target := panel_.hover_target(pip)
+	equal(target["key"], "cell:0:0")
+	equal(Array(target["lines"]), ["build b1b1b1b1", "building"], "the pip's lines")
+	panel_.track_hover(100.0, pip)
+	check(not panel_.hover_box.visible, "the first frame on a target: not yet")
+	panel_.track_hover(100.0 + 2.0 * HoverBox.DWELL, pip)
+	check(panel_.hover_box.visible, "after the dwell: the box")
+	equal(Array(panel_.hover_box.lines)[0], "build b1b1b1b1")
+	var caption := panel_.card.global_position + Vector2(2.0, 2.0)
+	panel_.track_hover(101.0, caption)
+	check(not panel_.hover_box.visible, "another cell: the box goes until the dwell passes again")
+	panel_.track_hover(101.0 + 2.0 * HoverBox.DWELL, caption)
+	equal(Array(panel_.hover_box.lines), ["w1", "connected"], "the caption's words")
+	var on_box := panel_.hover_box.global_position + Vector2(4.0, 4.0)
+	equal(panel_.hover_target(on_box)["key"], "cell:caption", "the pointer on the box keeps the target, so the box can be clicked")
+	check(panel_.covers(on_box), "no body is picked through the box")
+	panel_.track_hover(102.0, away)
+	check(not panel_.hover_box.visible, "the pointer away: the box goes")
+	panel_.track_hover(103.0, caption)
+	panel_.track_hover(103.0 + 2.0 * HoverBox.DWELL, caption)
+	check(panel_.hover_box.visible)
+	panel_.clear()
+	check(not panel_.hover_box.visible, "the panel hidden: the box with it")
+	equal(panel_.hover_target(caption), {})
+	panel_.free()
