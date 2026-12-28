@@ -582,6 +582,7 @@ func _erupt() -> void:
 
 func _store(cache_id: String) -> void:
 	var cache := _cache(cache_id)
+	cache.stored += 1
 	var arrive := func() -> void: cache.flash = 1.0
 	spawn([Comet.new(server_position, func() -> Vector3: return cache.position, Palette.STORE, 0.1, 1.3, randf_range(-0.2, 0.2), arrive)])
 
