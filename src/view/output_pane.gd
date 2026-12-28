@@ -5,9 +5,11 @@
 class_name OutputPane
 extends VBoxContainer
 ## The whole text of one thing in a scrolled box of its own under a body's card: a picked build's
-## log as it grows. The caption row is a state tile (live, done, error), the name and the line
-## count, and two clipboard glyphs that copy the whole text or the page in view; `[` and `]` page
-## the box, which follows the end while the text grows until paged up.
+## log as it grows. The caption row is a state tile (live, done, error), the name, the line count,
+## two clipboard glyphs that copy the whole text or the page in view, and the follow toggle
+## (FollowButton): lit, the box follows the end as the text grows; scrolling up (the wheel, `[`, a
+## page up) holds the view and switches it off, scrolling back to the bottom (the wheel, `]` to
+## the end) switches it on again, as does a click on it or its key.
 ## Escape codes are stripped; only the newest KEEP characters are laid out (the count says when
 ## the oldest were cut).
 
@@ -27,13 +29,16 @@ var body := Label.new()
 ## The header's copy buttons: the whole text, the visible page.
 var copy_all := CopyButton.new()
 var copy_page := CopyButton.new()
+var follow_button := FollowButton.new()
 var state := ""
 var _scroll := ScrollContainer.new()
 var _tile := ColorRect.new()
-## Whether the box follows the end of a growing text (until paged up).
-var _follow := true
+## Whether the box follows the end of a growing text (until scrolled up).
+var follow := true
 ## Frames left in which the box is pinned to the end (the layout lands a frame after the text).
 var _stick := 0
+## True while the pane itself moves the scroll (pinning), so the move is not read as the user's.
+var _pinning := false
 
 
 func _init() -> void:
@@ -63,6 +68,9 @@ func _init() -> void:
 	copy_page.text_of = page_text
 	copy_page.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(copy_page)
+	follow_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	follow_button.toggled.connect(set_follow)
+	row.add_child(follow_button)
 	add_child(row)
 	_scroll.custom_minimum_size = Vector2(0.0, HEIGHT)
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -72,13 +80,38 @@ func _init() -> void:
 	body.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_scroll.add_child(body)
+	_scroll.get_v_scroll_bar().value_changed.connect(scrolled)
 	visible = false
 
 
 func _process(_delta: float) -> void:
 	if _stick > 0:
 		_stick -= 1
+		_pinning = true
 		_scroll.scroll_vertical = int(_scroll.get_v_scroll_bar().max_value)
+		_pinning = false
+
+
+## Whether a scroll at `value` shows the end: within a pixel of the last page (or everything fits).
+static func at_end(value: float, max_value: float, page: float) -> bool:
+	return value >= max_value - page - 1.0
+
+
+## The scroll moved (the wheel, the bar, a key): the view follows while it shows the end and
+## holds once scrolled up; a move the pane made itself (pinning) is not read. The bar's own
+## range unless given.
+func scrolled(value: float, max_value: float = -1.0, page: float = -1.0) -> void:
+	if _pinning:
+		return
+	var bar := _scroll.get_v_scroll_bar()
+	set_follow(at_end(value, bar.max_value if max_value < 0.0 else max_value, bar.page if page < 0.0 else page), false)
+
+
+## Follows the end (pinning the box to it when `pin`) or holds the view; the toggle shows it.
+func set_follow(on: bool, pin: bool = true) -> void:
+	follow = on
+	_stick = 3 if on and pin else 0
+	follow_button.set_on(on)
 
 
 static func _style(label: Label, size: int, color: Color, bold: bool = false) -> void:
@@ -124,7 +157,7 @@ func show_text(caption: String, text: String, state_: String, note: String = "")
 		words.append("oldest cut")
 	count_label.text = " · ".join(words)
 	visible = true
-	if _follow:
+	if follow:
 		_stick = 3
 
 
@@ -133,7 +166,7 @@ func clear() -> void:
 	caption_label.text = ""
 	count_label.text = ""
 	state = ""
-	_follow = true
+	set_follow(true, false)
 	visible = false
 
 
@@ -169,7 +202,17 @@ func page(direction: int) -> bool:
 	var step := maxf(HEIGHT - PAGE_OVERLAP, PAGE_OVERLAP)
 	var bar := _scroll.get_v_scroll_bar()
 	var target := clampf(_scroll.scroll_vertical + direction * step, 0.0, maxf(0.0, bar.max_value - bar.page))
+	_pinning = true
 	_scroll.scroll_vertical = int(target)
-	_follow = direction > 0 and target >= bar.max_value - bar.page - 1.0
-	_stick = 0
+	_pinning = false
+	set_follow(direction > 0 and at_end(target, bar.max_value, bar.page), false)
+	return true
+
+
+## The follow key: follows the end again (pinned), or holds the view when it followed. True when
+## the pane shows.
+func toggle_follow() -> bool:
+	if not visible:
+		return false
+	set_follow(not follow)
 	return true

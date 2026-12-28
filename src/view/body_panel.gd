@@ -14,7 +14,7 @@ const MARGIN := Vector2(24.0, 160.0)
 const FILL := Color(0.03, 0.05, 0.08, 0.72)
 const EDGE := Color(1, 1, 1, 0.14)
 const HINT := "click a body · esc clears · y copies the id"
-const HINT_LOG := "click a body · esc clears · y copies the id · [ ] page the log"
+const HINT_LOG := "click a body · esc clears · y copies the id · [ ] page the log · \\ follows"
 
 var card := FactCard.new()
 var output := OutputPane.new()
@@ -119,13 +119,16 @@ func clear_output() -> void:
 	hint.text = HINT
 
 
-## `[` and `]` page the output pane; true when the key was taken.
+## `[` and `]` page the output pane, `\` follows its end again or holds the view; true when the
+## key was taken.
 func output_key(keycode: int) -> bool:
 	match keycode:
 		KEY_BRACKETLEFT:
 			return output.page(-1)
 		KEY_BRACKETRIGHT:
 			return output.page(1)
+		KEY_BACKSLASH:
+			return output.toggle_follow()
 	return false
 
 
@@ -163,6 +166,8 @@ func hover_target(mouse: Vector2, now: float = CopyButton.now_()) -> Dictionary:
 	for button in copy_buttons():
 		if _shown(button) and button.get_global_rect().has_point(mouse):
 			return {"key": "copy:%d" % button.get_instance_id(), "lines": button.tip(), "rect": button.get_global_rect()}
+	if _shown(output.follow_button) and output.follow_button.get_global_rect().has_point(mouse):
+		return {"key": "follow", "lines": output.follow_button.tip(), "rect": output.follow_button.get_global_rect()}
 	if card.visible and card.get_global_rect().has_point(mouse):
 		var cell: Dictionary = card.cell_at(mouse - card.global_position)
 		if not cell.is_empty():
