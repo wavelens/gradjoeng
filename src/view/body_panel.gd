@@ -5,15 +5,18 @@
 class_name BodyPanel
 extends PanelContainer
 ## The picked body's card: a FactCard in a dark box at the right edge under the telemetry readout,
-## with one dim line of keys under it. Hidden while nothing is picked.
+## a picked build's log in an OutputPane under the card, and one dim line of keys under them.
+## Hidden while nothing is picked.
 
 const WIDTH := 272.0
 const MARGIN := Vector2(24.0, 160.0)
 const FILL := Color(0.03, 0.05, 0.08, 0.72)
 const EDGE := Color(1, 1, 1, 0.14)
 const HINT := "click a body · esc clears"
+const HINT_LOG := "click a body · esc clears · [ ] page the log"
 
 var card := FactCard.new()
+var output := OutputPane.new()
 var hint := Label.new()
 
 
@@ -25,6 +28,7 @@ func _init() -> void:
 	column.add_theme_constant_override("separation", 4)
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.add_child(card)
+	column.add_child(output)
 	hint.text = HINT
 	hint.add_theme_font_override("font", Hud.monospace())
 	hint.add_theme_font_size_override("font_size", 8)
@@ -72,8 +76,30 @@ func show_card(p_card: Dictionary) -> void:
 func clear() -> void:
 	card.card = {}
 	card.visible = false
+	clear_output()
 	visible = false
 
 
 func shown() -> bool:
 	return visible and not card.card.is_empty()
+
+
+## A text under the card (a picked build's log): `state_` is live, done or error.
+func show_output(caption: String, text: String, state_: String, note: String = "") -> void:
+	output.show_text(caption, text, state_, note)
+	hint.text = HINT_LOG
+
+
+func clear_output() -> void:
+	output.clear()
+	hint.text = HINT
+
+
+## `[` and `]` page the output pane; true when the key was taken.
+func output_key(keycode: int) -> bool:
+	match keycode:
+		KEY_BRACKETLEFT:
+			return output.page(-1)
+		KEY_BRACKETRIGHT:
+			return output.page(1)
+	return false
