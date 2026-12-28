@@ -30,6 +30,8 @@ var hide_private_names := false
 var _stream_reset := false
 var _press_at := Vector2.ZERO
 var _hover := {}
+## The workers' ring the camera was last fitted to (_auto_fit).
+var _fit_ring := 0.0
 
 
 func _ready() -> void:
@@ -62,6 +64,7 @@ func _process(delta: float) -> void:
 	_keep_focus()
 	focus.update(delta, _focused_position())
 	rig.anchor = focus.centre
+	_auto_fit()
 	rig.follow(world.shake, delta)
 	view.draw(world, rig.global_position)
 	view.transmit(transmission)
@@ -202,6 +205,19 @@ func _on_effects(effects: Array) -> void:
 		world.apply(effect)
 		if effect is Effects.WorkerMessage:
 			transmission.receive(effect.size)
+
+
+## The camera slides out to hold the whole ring whenever the workers' ring takes a new size (a
+## crowd widens it, World.ring_for), never while a body is held; the resting ring keeps the
+## resting framing, and a wheel or pinch afterwards moves the camera as ever.
+func _auto_fit() -> void:
+	if focus.active():
+		return
+	var ring := World.ring_for(world.ring_workers())
+	if is_equal_approx(ring, _fit_ring):
+		return
+	_fit_ring = ring
+	rig.fit_ring(ring, World.WORKER_RING)
 
 
 ## A click on the view: the body under the pointer (a worker, a cache, an evaluation or one of its

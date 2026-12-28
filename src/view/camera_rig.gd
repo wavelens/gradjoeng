@@ -50,6 +50,21 @@ func look_point() -> Vector3:
 	return anchor
 
 
+## The distance that holds a workers' ring of `ring` the way DISTANCE holds the resting ring of
+## `resting`: the same framing, scaled with the ring, never closer than DISTANCE, inside the range.
+static func ring_distance(ring: float, resting: float) -> float:
+	return clampf(DISTANCE * maxf(ring / maxf(resting, 1e-6), 1.0), DISTANCE_RANGE.x, DISTANCE_RANGE.y)
+
+
+## Slides the camera (eased, by follow) to the distance that holds the workers' ring of `ring`
+## (ring_distance). A later wheel or pinch moves the goal as ever. The distance set, for a test
+## or a log.
+func fit_ring(ring: float, resting: float) -> float:
+	var goal := ring_distance(ring, resting)
+	zoom_to(goal)
+	return goal
+
+
 func follow(shake: float, delta: float) -> void:
 	_time += delta
 	distance = lerpf(distance, goal_distance, 1.0 - exp(-delta / ZOOM_SETTLE))

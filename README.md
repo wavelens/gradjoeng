@@ -12,7 +12,7 @@
 
 https://github.com/user-attachments/assets/bd733d97-fd8b-4439-b880-04387ba1e073
 
-A Godot view of a [Gradient](https://github.com/wavelens/gradient) instance: the server as a sun, workers on a ring around the server, proxies as asteroids close to their workers, evaluations and builds orbiting as cel-shaded bodies (a building evaluation wears a breathing ring with sparks circling it instead of the word), binary caches above and proto traffic as comets. A substituted build streaks in on a comet from a cache of the instance, or, when none can be credited, from a beacon at the rim labelled `substituter`.
+A Godot view of a [Gradient](https://github.com/wavelens/gradient) instance: the server as a sun, workers on a ring around the server (the ring widens as workers crowd it, and the camera slides out with it while no body is held), proxies as asteroids close to their workers, evaluations and builds orbiting as cel-shaded bodies (a building evaluation wears a breathing ring with sparks circling it instead of the word), binary caches above and proto traffic as comets. A substituted build streaks in on a comet from a cache of the instance, or, when none can be credited, from a beacon at the rim labelled `substituter`.
 
 ## Usage
 
