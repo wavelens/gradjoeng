@@ -8,9 +8,19 @@ extends Node3D
 
 const FONT_SIZE := 48
 const PIXEL_SIZE := 0.013
+## A label's size follows its distance from the eye, so text stays screen-sized through zooms:
+## the factor is 1 at the rig's resting distance and stays inside this range.
+const SCALE_RANGE := Vector2(0.12, 8.0)
 
+var eye := Vector3.ZERO
+var reference := CameraRig.DISTANCE
 var _labels: Array[Label3D] = []
 var _used := 0
+
+
+## The pixel-size factor for a label `distance` away from the eye.
+static func scale_for(distance: float, reference_distance: float) -> float:
+	return clampf(distance / maxf(reference_distance, 1e-3), SCALE_RANGE.x, SCALE_RANGE.y)
 
 
 func begin() -> void:
@@ -25,7 +35,7 @@ func show_text(text: String, at: Vector3, color: Color, scale_factor: float = 1.
 	label.position = at
 	label.modulate = color
 	label.outline_modulate = Color(0, 0, 0, color.a)
-	label.pixel_size = PIXEL_SIZE * scale_factor
+	label.pixel_size = PIXEL_SIZE * scale_factor * scale_for(at.distance_to(eye), reference)
 	label.visible = true
 	_used += 1
 
