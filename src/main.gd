@@ -15,7 +15,7 @@ const HOVER_BUILD_LIMIT := 2000
 var world := World.new()
 var transmission := Transmission.new()
 var focus := Focus.new()
-var log_stream := BuildLogStream.new()
+var log_stream: BuildLogStream
 var paused := false
 var file_source: FileSource
 var rig: CameraRig
@@ -42,6 +42,7 @@ func _ready() -> void:
 	hud = Hud.new(options.banner, options.dect)
 	for child in [rig, view, hud]:
 		add_child(child)
+	log_stream = BuildLogStream.new()
 	log_stream.updated.connect(_on_log)
 	add_child(log_stream)
 	if options.file:
