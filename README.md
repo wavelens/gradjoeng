@@ -55,6 +55,8 @@ With `--url`, Gradjöng reads:
 
 Every poll is watched: a request that receives nothing for 12 seconds is dropped, a failed path waits 1 second before its next try and doubles the wait up to 30 seconds, a path that answered slowly is polled less often, and the first success resets all of it. While the polls fail, the telemetry readout in the top right reads `RECONNECTING Ns` with a red dot, and after 30 seconds of that the event stream is dropped and reconnected so it comes back as soon as the link does. The animation never waits on the network.
 
+The headline feed at the bottom left names the newest events. When no headline has arrived yet, or the newest one is a minute old, its bottom line says `no headlines yet` or `quiet for 3m`, so a quiet instance never looks like a missing feed.
+
 ## API Key
 
 Set up live view with an API key. Create the key as a Gradient superuser in `Settings -> API Keys`. Set `readSuperuser` on the key and leave out any project or cache pin. Without this permission, Gradjöng can't read the event stream. All Gradjöng requests are read requests, so the key doesn't need `writeSuperuser`. To see the name of a cache, the key needs `viewCache` and the key owner needs membership in that cache. Gradjöng shows other caches by ID. API keys get a single check at startup. Rejected keys make Gradjöng exit and print the missing permissions.
