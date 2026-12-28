@@ -8,6 +8,11 @@ const DIRECTORY := "res://tests"
 
 
 func _initialize() -> void:
+	_run()
+
+
+## Runs every test; a test may await frames (it reaches the tree through Engine.get_main_loop()).
+func _run() -> void:
 	var failed := 0
 	var total := 0
 	for file in DirAccess.get_files_at(DIRECTORY):
@@ -23,7 +28,7 @@ func _initialize() -> void:
 				continue
 			total += 1
 			var suite: Suite = script.new()
-			suite.call(method.name)
+			await suite.call(method.name)
 			if not suite.failures.is_empty():
 				failed += 1
 				printerr("FAIL %s::%s\n  %s" % [file, method.name, "\n  ".join(suite.failures)])
