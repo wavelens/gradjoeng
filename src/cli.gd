@@ -88,8 +88,10 @@ func _read_positive_number(flag: String, value: String) -> float:
 
 
 func _validate() -> String:
-	if file.is_empty() == url.is_empty():
-		return "exactly one of --file or --url is required"
+	if not file and not url:
+		return "missing --url or --file"
+	if file and url:
+		return "--file and --url are exclusive"
 	if token and token_file:
 		return "--token and --token-file are exclusive"
 	if (token or token_file or hide_private_names) and not url:

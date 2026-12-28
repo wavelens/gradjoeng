@@ -18,8 +18,8 @@ func test_url_takes_base_and_poll_interval() -> void:
 
 
 func test_requires_exactly_one_source() -> void:
-	check(Cli.parse([]).error != "", "no source")
-	check(Cli.parse(["--file", "a", "--url", "b"]).error != "", "two sources")
+	check(Cli.parse([]).error.contains("missing"), "no source")
+	check(Cli.parse(["--file", "a", "--url", "b"]).error.contains("exclusive"), "two sources")
 
 
 func test_rejects_token_without_url_and_unknown_flags() -> void:
