@@ -14,7 +14,8 @@ const WORKER_ORBIT_MAX := 5.5
 const CACHE_ARC_CENTER := Vector3(0.0, 17.0, 0.0)
 const CACHE_ARC := 18.0
 const CACHE_SPACING := 14.0
-const SKY := 60.0
+## Where the external substituter's beacon sits: at the rim, beyond the worker ring.
+const SUBSTITUTER_RING := 54.0
 const EVAL_LINGER := 10.0
 const EVAL_FADE := 3.0
 const EVAL_STALE := 30.0
@@ -46,6 +47,10 @@ const SCORE_HALF := 600.0
 
 var time := 0.0
 var shake := 0.0
+## The substituter beacon's pulse (1 when a streak leaves it) and how many substitutions came from
+## it or from a cache.
+var substituter_flash := 0.0
+var substitutions := {"external": 0, "cache": 0}
 var core_flash := 0.0
 var calm := 0.0
 var drought := 0.0
@@ -71,6 +76,10 @@ var messages: Array[Bodies.Headline] = []
 var banner: float:
 	get:
 		return clampf(maxf(calm - CALM_DELAY, drought - PUSH_DROUGHT) / CALM_FADE, 0.0, 1.0)
+
+
+static func substituter_position() -> Vector3:
+	return Vector3(-SUBSTITUTER_RING * 0.82, 3.0, -SUBSTITUTER_RING * 0.57)
 
 
 static func server_position() -> Vector3:
@@ -138,6 +147,7 @@ func update(dt: float) -> void:
 	_release()
 	shake *= pow(0.02, dt)
 	core_flash *= pow(0.08, dt)
+	substituter_flash *= pow(0.1, dt)
 	calm = 0.0 if _workers_busy() else calm + dt
 	drought += dt
 	_update_workers(dt)
@@ -392,24 +402,45 @@ func _build_changed(change: Effects.BuildChanged) -> void:
 		spawn([Ripple.new(func() -> Vector3: return build.position, color, 1.3, 0.8, 0.05)])
 
 
+## A substituted build streaks in on a comet: from a cache of the instance when the evaluation
+## uploads to one (any cache known, else), in the state's colour; otherwise from the external
+## substituter's beacon at the rim, in the substituter's own colour, and the beacon pulses. The API
+## reports only the transition to substituted, not the substitution in flight nor its source.
 func _substitute(evaluation: Bodies.Evaluation, build: Bodies.Build, color: Color) -> void:
+	var external := substitution_external(evaluation)
+	var tint := Palette.SUBSTITUTER if external else color
+	if external:
+		substituter_flash = 1.0
+		substitutions["external"] += 1
+	else:
+		substitutions["cache"] += 1
 	build.incoming = true
 	var arrive := func() -> void:
 		build.incoming = false
 		build.flash = 1.0
-		spawn(Spark.burst(build.position, color, 18, 3.8, 0.9))
-	spawn([Comet.new(_substitution_source(evaluation, build), func() -> Vector3: return build.position, color, 0.085, randf_range(1.0, 1.4), randf_range(-0.3, 0.3), arrive)])
+		spawn(Spark.burst(build.position, tint, 18, 3.8, 0.9))
+	spawn([Comet.new(_substitution_source(evaluation), func() -> Vector3: return build.position, tint, 0.085, randf_range(1.0, 1.4), randf_range(-0.3, 0.3), arrive)])
 
 
-func _substitution_source(evaluation: Bodies.Evaluation, build: Bodies.Build) -> Callable:
+## The caches a substitution for the evaluation may come from: the ones it uploads to, else every
+## cache known.
+func _substitution_caches(evaluation: Bodies.Evaluation) -> Array:
 	var sources: Array = evaluation.uploads.keys().filter(func(id: String): return caches.has(id)).map(func(id: String): return caches[id])
-	if sources.is_empty():
-		sources = caches.values()
+	return sources if not sources.is_empty() else caches.values()
+
+
+## Whether a substitution for the evaluation comes from outside the instance (no cache to credit).
+func substitution_external(evaluation: Bodies.Evaluation) -> bool:
+	return _substitution_caches(evaluation).is_empty()
+
+
+func _substitution_source(evaluation: Bodies.Evaluation) -> Callable:
+	var sources := _substitution_caches(evaluation)
 	if not sources.is_empty():
 		var cache: Bodies.Cache = sources.pick_random()
 		return func() -> Vector3: return cache.position
-	var sky := Vector3(build.position.x + randf_range(-3.4, 3.4), SKY, build.position.z)
-	return func() -> Vector3: return sky
+	var beacon := substituter_position()
+	return func() -> Vector3: return beacon
 
 
 func _dispatch(dispatch: Effects.JobDispatched) -> void:
