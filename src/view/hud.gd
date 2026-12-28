@@ -109,6 +109,7 @@ func _ready() -> void:
 	sensor.add_child(_telemetry)
 	add_child(selection)
 	add_child(body_panel)
+	add_child(body_panel.hover_box)
 
 	if _banner:
 		_build_banner()

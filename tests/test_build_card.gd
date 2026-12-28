@@ -59,5 +59,7 @@ func test_build_card_rows_are_state_evaluation_worker_and_output() -> void:
 	equal([done["rows"][3]["text"], done["rows"][3]["color"]], ["built", Palette.STORE])
 	equal(BuildFacts.card(BuildFacts.of(world(), "e1/b3"))["rows"][3]["text"], "streaking in from a cache")
 	equal(BuildFacts.card(BuildFacts.of(world(), "e1/b4"))["rows"][3]["text"], "none · failed")
+	equal(Array(card["rows"][1]["items"][0]["tip"]), ["hello-eval", "building"], "the eval pip's hover lines")
+	equal(card["copy"], {"what": "the build's id", "text": "b1b1b1b1-0000"}, "the clipboard glyph copies the build's id")
 	equal(BuildFacts.card(BuildFacts.of(world(), "e1/b2"), true)["caption"]["badge"], "SELECTED", "the held body's card wears the badge")
 	equal(BuildFacts.card({}), {})

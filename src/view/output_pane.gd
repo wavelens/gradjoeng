@@ -6,7 +6,8 @@ class_name OutputPane
 extends VBoxContainer
 ## The whole text of one thing in a scrolled box of its own under a body's card: a picked build's
 ## log as it grows. The caption row is a state tile (live, done, error), the name and the line
-## count; `[` and `]` page the box, which follows the end while the text grows until paged up.
+## count, and two clipboard glyphs that copy the whole text or the page in view; `[` and `]` page
+## the box, which follows the end while the text grows until paged up.
 ## Escape codes are stripped; only the newest KEEP characters are laid out (the count says when
 ## the oldest were cut).
 
@@ -23,6 +24,9 @@ const ANSI := "\\x1b\\[[0-9;?]*[ -/]*[@-~]"
 var caption_label := Label.new()
 var count_label := Label.new()
 var body := Label.new()
+## The header's copy buttons: the whole text, the visible page.
+var copy_all := CopyButton.new()
+var copy_page := CopyButton.new()
 var state := ""
 var _scroll := ScrollContainer.new()
 var _tile := ColorRect.new()
@@ -51,6 +55,14 @@ func _init() -> void:
 	count_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	count_label.custom_minimum_size = Vector2(COUNT_WIDTH, 0.0)
 	row.add_child(count_label)
+	copy_all.what = "the whole output"
+	copy_all.text_of = func() -> String: return body.text
+	copy_all.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(copy_all)
+	copy_page.what = "the visible page"
+	copy_page.text_of = page_text
+	copy_page.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(copy_page)
 	add_child(row)
 	_scroll.custom_minimum_size = Vector2(0.0, HEIGHT)
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -123,6 +135,30 @@ func clear() -> void:
 	state = ""
 	_follow = true
 	visible = false
+
+
+## The lines in view: those whose wrapped height meets the box's window from `top` (the
+## scroll's place when negative) down HEIGHT; the end of a followed log is its tail.
+func page_text(top: float = -1.0) -> String:
+	var text := body.text
+	if text.is_empty():
+		return ""
+	if top < 0.0:
+		top = float(_scroll.scroll_vertical)
+	var font := Hud.monospace()
+	var line_height := maxf(float(body.get_line_height()), 1.0)
+	var avail := maxf(body.size.x, 1.0)
+	var bottom := top + HEIGHT
+	var y := 0.0
+	var kept := PackedStringArray()
+	for line in text.split("\n"):
+		var height := maxf(1.0, ceilf(font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x / avail)) * line_height
+		if y + height > top and y < bottom:
+			kept.append(line)
+		y += height
+		if y >= bottom:
+			break
+	return "\n".join(kept)
 
 
 ## Pages the box (`[` up, `]` down); paging up stops the box following the end, paging to the end
