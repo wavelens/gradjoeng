@@ -51,6 +51,7 @@ With `--url`, Gradjöng reads:
 - `api/v1/board/network`: average worker throughput (`UTIL`)
 - `api/v1/board/jobs/dispatched` and `api/v1/board/jobs/pending`: names of evaluations and exec jobs, the evaluation of a build job or an upload and the evaluations that are still active
 - `api/v1/caches`: caches of the key owner, idle ones included
+- `api/v1/builds/{build}/log` (`POST`): the held build's log, streamed as NDJSON while it runs
 
 ## API Key
 
@@ -60,13 +61,19 @@ Gradjöng can display cache and protocol traffic only for the connected instance
 
 ## Controls
 
+A click on a body holds it: the camera locks on it, a marker turns around it, and a card at the right edge draws its facts as rows: a build's state, evaluation, worker and output; an evaluation's done bar, builds by state, shards, worker, uploads and quiet time; a worker's link, CPU and network, evaluations, builds, exec guests and proxy; a cache's activity, stored paths and uploads. The held body's card wears `SELECTED`; the pointer over another body previews that body's card. A held build's log streams into a pane under the card, live until the build ends. Every drawn cell of the card gets a hover box beside the panel after a short dwell, with the facts behind it. A clipboard glyph on the card copies the body's id, two on the log pane copy the whole log or the page in view, and a click on a hover box copies its lines.
+
 | Key | Action |
 |---|---|
+| Click | Hold the body under the pointer; a second click releases it |
+| `esc` | Release the held body; with none held, quit |
+| `y` | Copy the shown card's id |
+| `[` / `]` | Page the held build's log |
 | `space` | Pause; afterwards a live view skips to the current state |
 | `+` / `-` | Replay speed |
 | `F11` | Fullscreen |
-| Drag / wheel | Orbit / zoom camera |
-| `q` / `esc` | Quit |
+| Drag / wheel | Orbit the camera / zoom towards the pointer (a pinch zooms too); a held body stays centred |
+| `q` | Quit |
 
 ## Development
 
