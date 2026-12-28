@@ -31,6 +31,37 @@ func test_a_vanished_body_hands_the_pick_to_its_parent_or_nothing() -> void:
 	check(not focus.active(), "nothing is the fallback of last resort")
 
 
+func test_the_centre_eases_to_the_held_body_and_keeps_following_it() -> void:
+	var focus := Focus.new()
+	focus.toggle("build", "e1/b1")
+	focus.update(0.1, Vector3(10, 0, 0))
+	check(focus.centre.x > 0.0 and focus.centre.x < 10.0, "part of the way after a short step")
+	for i in 60:
+		focus.update(0.1, Vector3(10, 0, 0))
+	near(focus.centre.x, 10.0, 0.01)
+	for i in 60:
+		focus.update(0.1, Vector3(0, 0, 12))
+	near(focus.centre.z, 12.0, 0.01, "the centre follows the body as it orbits")
+	focus.release()
+	for i in 60:
+		focus.update(0.1, Vector3(99, 99, 99))
+	near(focus.centre.length(), 0.0, 0.01, "released, the centre returns to the server and ignores the body")
+
+
+func test_a_vanished_body_glides_the_centre_over_to_its_parent() -> void:
+	var focus := Focus.new()
+	focus.toggle("build", "e1/b1")
+	for i in 60:
+		focus.update(0.1, Vector3(10, 0, 0))
+	focus.fall_back("evaluation", "e1")
+	var before := focus.centre
+	focus.update(0.016, Vector3(-10, 0, 0))
+	check(before.distance_to(focus.centre) < 1.0, "the centre glides over, it does not jump")
+	for i in 60:
+		focus.update(0.1, Vector3(-10, 0, 0))
+	near(focus.centre.x, -10.0, 0.01, "and settles on the parent")
+
+
 func test_the_pointer_highlights_ahead_of_the_held_body_and_there_is_one_highlight() -> void:
 	equal(Focus.highlighted({}, "", ""), {}, "nothing hovered, nothing held")
 	equal(Focus.highlighted({}, "worker", "w1"), {"kind": "worker", "id": "w1"}, "the held body")

@@ -54,10 +54,12 @@ func _process(delta: float) -> void:
 	if not paused:
 		world.update(minf(delta, MAX_STEP))
 	transmission.update(delta)
+	_keep_focus()
+	focus.update(delta, _focused_position())
+	rig.anchor = focus.centre
 	rig.follow(world.shake, delta)
 	view.draw(world, rig.global_position)
 	view.transmit(transmission)
-	_keep_focus()
 	_sync_log()
 	_hover = _hovered()
 	var shown := Focus.highlighted(_hover, focus.kind, focus.id)
@@ -247,6 +249,15 @@ func _radius_of(kind: String, id: String) -> float:
 ## Whether a body is in the world now.
 func _has_body(kind: String, id: String) -> bool:
 	return _position_of(kind, id) != null
+
+
+## Where the held body is now (the server when none is held); a body gone this very frame keeps
+## the place it was last seen.
+func _focused_position() -> Vector3:
+	if not focus.active():
+		return World.server_position()
+	var at: Variant = _position_of(focus.kind, focus.id)
+	return at if at != null else focus.anchor
 
 
 ## Where a body is in the world now; null when it is not there.

@@ -87,6 +87,7 @@ func transmit(transmission: Transmission) -> void:
 
 func draw(world: World, p_eye: Vector3) -> void:
 	eye = p_eye
+	labels.eye = p_eye
 	glows.begin()
 	bodies.begin()
 	planets.begin()

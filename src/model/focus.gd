@@ -8,13 +8,20 @@ extends RefCounted
 ## on another body moves the hold, a second click on the same body or a release clears it; a body
 ## that leaves the world hands the hold to its parent (a build's evaluation) or clears it. The
 ## body under the pointer is highlighted ahead of the held one (a preview); there is one
-## highlight at a time. Pure.
+## highlight at a time. The camera's centre eases toward the held body and keeps following it
+## while it orbits; a release eases back to the server; a body that leaves hands the lock to its
+## parent easing from where it was, so the camera is never on empty space. Pure.
 
+## Seconds for the centre to close most of the gap to the body.
+const SETTLE := 0.45
 ## Pixels past a body's screen radius that still count as a click on it.
 const REACH := 6.0
 
 var kind := ""
 var id := ""
+## Where the held body was last seen, and the camera's eased centre.
+var anchor := Vector3.ZERO
+var centre := Vector3.ZERO
 
 
 func active() -> bool:
@@ -40,10 +47,19 @@ func release() -> void:
 	id = ""
 
 
-## Hands the pick to another body (none for kind "").
+## Hands the pick to another body (none for kind ""); the centre keeps easing from where it is, so
+## the camera glides over instead of jumping.
 func fall_back(p_kind: String, p_id: String) -> void:
 	kind = p_kind
 	id = p_id
+
+
+## Eases the centre toward the held body's position now (the server when nothing is held).
+func update(delta: float, body_at: Vector3) -> void:
+	if active():
+		anchor = body_at
+	var goal := anchor if active() else Vector3.ZERO
+	centre = centre.lerp(goal, 1.0 - exp(-delta / SETTLE))
 
 
 ## The body the pick falls back to when a picked body leaves the world: a build's evaluation, else
