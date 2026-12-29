@@ -1389,3 +1389,35 @@ func test_a_lagged_stream_opens_the_initial_state_again() -> void:
 	check(not world.initial_state())
 	world.stream_opened()
 	check(world.initial_state(), "a reconnect or a catch-up is initial state again until the next sweep and settle")
+
+
+func test_a_thousand_substitutions_at_once_fly_a_bounded_sky() -> void:
+	var world := World.new()
+	world.apply(Effects.WorkersConnected.new({"w1": 5.0}))
+	world.apply(queued("e1"))
+	for i in 1000:
+		world.apply(Effects.BuildChanged.new("b%d" % i, "e1", "queued", "d%d" % i))
+	for i in 1000:
+		world.apply(Effects.BuildChanged.new("b%d" % i, "e1", "substituted", "d%d" % i))
+	equal([fx_of(world, Comet).size(), world.streaks], [World.MAX_STREAKS, World.MAX_STREAKS], "no more streaks in flight than the cap")
+	var incoming: int = world.evaluations["e1"].builds.values().filter(func(build: Bodies.Build) -> bool: return build.incoming).size()
+	equal(incoming, World.MAX_STREAKS, "the rest landed at once")
+	equal(int(world.substitutions.values().reduce(func(total: int, count: int) -> int: return total + count, 0)), 1000, "every substitution is counted")
+	var most := 0
+	for i in 240:
+		world.update(1.0 / 60.0)
+		most = maxi(most, fx_of(world, Spark).size())
+		check(world.fx.size() <= World.MAX_SPARKS + World.MAX_STREAKS + 8, "the effects stay bounded: %d" % world.fx.size())
+	check(most > 0 and most <= World.MAX_SPARKS, "sparks fly, never more than the cap: %d" % most)
+	equal([world.streaks, world.sparks, fx_of(world, Spark).size()], [0, 0, 0], "and the counters settle with them")
+
+
+func test_a_burst_past_the_spark_cap_is_cut_to_the_room_left() -> void:
+	var world := World.new()
+	world.spawn(Spark.burst(Vector3.ZERO, Color.WHITE, World.MAX_SPARKS - 10, 1.0))
+	world.spawn(Spark.burst(Vector3.ZERO, Color.WHITE, 50, 1.0))
+	equal([world.sparks, fx_of(world, Spark).size()], [World.MAX_SPARKS, World.MAX_SPARKS])
+	world.spawn(Spark.burst(Vector3.ZERO, Color.WHITE, 50, 1.0))
+	equal(world.fx.size(), World.MAX_SPARKS, "a full sky takes no more")
+	world.spawn([Ripple.new(func() -> Vector3: return Vector3.ZERO, Color.WHITE, 1.0, 1.0, 0.05)])
+	equal(world.fx.size(), World.MAX_SPARKS + 1, "other effects are not sparks")

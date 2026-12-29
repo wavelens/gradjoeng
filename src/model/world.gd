@@ -51,6 +51,12 @@ const CALM_DELAY := 30.0
 const CALM_FADE := 1.5
 const PUSH_DROUGHT := 600.0
 const MAX_FX := 2500
+## The most sparks in the air at once (a burst that would pass it is cut to the room left: a
+## thousand builds landing together light the sky once, not a thousand times) and the most
+## substitution streaks in flight at once (a substitution past it lands at once, counted and lit
+## but with no comet of its own).
+const MAX_SPARKS := 600
+const MAX_STREAKS := 48
 ## Comets in flight for one worker at most: a chatty worker's traffic thins to this, so a big
 ## fleet's messages never bury the system.
 const WORKER_FX := 24
@@ -137,6 +143,9 @@ var offers := {}
 var pacing := {}
 var backlog := []
 var fx := []
+## The sparks among the effects, and the substitution streaks in flight (see MAX_SPARKS, MAX_STREAKS).
+var sparks := 0
+var streaks := 0
 ## Worker id -> its comets in flight (WORKER_FX at most).
 var fx_by_worker := {}
 var headlines: Array[Bodies.Headline] = []
@@ -250,6 +259,8 @@ func update(dt: float) -> void:
 	for effect in current:
 		if effect.update(dt):
 			alive.append(effect)
+		elif effect is Spark:
+			sparks = maxi(sparks - 1, 0)
 		elif effect is Comet and effect.owner:
 			fx_by_worker[effect.owner] = maxi(comets_of(effect.owner) - 1, 0)
 	fx = alive + fx
@@ -352,6 +363,13 @@ func _list_caches(listed: Dictionary) -> void:
 
 
 func spawn(effects: Array) -> void:
+	if not effects.is_empty() and effects[0] is Spark:
+		var room := MAX_SPARKS - sparks
+		if room <= 0:
+			return
+		if effects.size() > room:
+			effects = effects.slice(0, room)
+		sparks += effects.size()
 	fx.append_array(effects)
 
 
@@ -834,31 +852,36 @@ func _streak(evaluation: Bodies.Evaluation, build: Bodies.Build, color: Color, r
 	substitutions[kind] = int(substitutions.get(kind, 0)) + 1
 	var landing := SubstitutionLanding.resolve(row, evaluation, workers, moons, links)
 	var target: Callable
-	var arrive: Callable
+	var land: Callable
 	match landing["kind"]:
 		"moon":
 			var moon: FleetMoons.Moon = moons.moons[landing["id"]]
 			target = func() -> Vector3: return moon.position
-			arrive = func() -> void:
+			land = func() -> void:
 				build.incoming = false
 				build.flash = 1.0
 				moon.flash = 1.0
 				moon.landed += 1
-				spawn(Spark.burst(moon.position, tint, 18, 3.8, 0.9))
 		"worker":
 			var worker: Bodies.Worker = workers[landing["id"]]
 			target = func() -> Vector3: return worker.position
-			arrive = func() -> void:
+			land = func() -> void:
 				build.incoming = false
 				build.flash = 1.0
 				worker.heat = 1.0
-				spawn(Spark.burst(worker.position, tint, 18, 3.8, 0.9))
 		_:
 			target = func() -> Vector3: return build.position
-			arrive = func() -> void:
+			land = func() -> void:
 				build.incoming = false
 				build.flash = 1.0
-				spawn(Spark.burst(build.position, tint, 18, 3.8, 0.9))
+	if streaks >= MAX_STREAKS:
+		land.call()  # the sky is full of streaks: this one lands at once, counted and lit
+		return
+	streaks += 1
+	var arrive := func() -> void:
+		streaks = maxi(streaks - 1, 0)
+		land.call()
+		spawn(Spark.burst(target.call(), tint, 18, 3.8, 0.9))
 	spawn([Comet.new(from, target, tint, 0.085, randf_range(1.0, 1.4), randf_range(-0.3, 0.3), arrive)])
 
 
