@@ -162,19 +162,23 @@ static func link_text(transmission: Transmission) -> Dictionary:
 
 ## The box's rows under the title: the ops row (while ARMED, a hold or an alert is on), the fleet per
 ## pool, the evaluations, what the control server adds (merge queue, worst disk), the link, the clock.
-static func rows(clock: String, fleet: Fleet, world: World, transmission: Transmission, control: Dictionary) -> Array[Dictionary]:
+## `feed_state` (FeedGate) says whether the connection has a fleet feed: the fleet rows show only
+## while its layers do (a feed wanted or live), and a `feed` row says the state in one word (none,
+## probing, waiting, live, or the feed's own staleness).
+static func rows(clock: String, fleet: Fleet, world: World, transmission: Transmission, control: Dictionary, feed_state: String = FeedGate.LIVE) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	var ops := ops_segments(control)
 	if not ops.is_empty():
 		result.append(row("ops", ops))
-	var pools := pool_counts(fleet) if fleet else {}
-	var states := pool_states(fleet) if fleet else {}
-	if pools.is_empty():
+	var shown := feed_state in [FeedGate.WAITING, FeedGate.LIVE]
+	var pools := pool_counts(fleet) if fleet and shown else {}
+	var states := pool_states(fleet) if fleet and shown else {}
+	if pools.is_empty() and shown:
 		result.append(row("fleet", [segment(empty_fleet_text(fleet), "dim")]))
 	for pool in pools:
 		result.append(row(pool if pool else "?", [segment(short_count_text(pools[pool]), "text", {"kind": "tiles", "items": states.get(pool, [])})]))
-	if fleet and fleet.stale:
-		result.append(row("feed", [segment(FleetHealth.marker(fleet), "warn")]))
+	var stale := shown and fleet != null and fleet.stale
+	result.append(row("feed", [segment(FeedGate.text_of(feed_state, fleet if shown else null), "warn" if stale else ("text" if feed_state == FeedGate.LIVE else "dim"))]))
 	result.append_array(evaluation_rows(world))
 	var depth := int(control.get("mq_depth", -1))
 	if depth >= 0:
@@ -190,20 +194,35 @@ static func rows(clock: String, fleet: Fleet, world: World, transmission: Transm
 	return result
 
 
-## The keys the legend names.
+## The keys the legend names (keys_hint drops the fleet's and the controls' when there is none).
 const KEYS_HINT := "keys: c controls · l list · f tree · g log (tree) · b fleet · m moons · , . systems · space pause · esc closes · q quit"
+const FLEET_KEYS := "b fleet · m moons · "
+const CONTROLS_KEYS := "c controls · "
+## What a moon and a link mean; said only while a fleet feed shows them.
+const MOON_LEGEND := "moon = fleet host (size cpus, lit building, phase allocated share, dark drained, cracked down, mote = running job) · link = evaluation building on that host"
+const BARE_LEGEND := "dot = build (orbiting its evaluation) · comet = traffic"
+
+
+## The keys for a console with or without a fleet feed and a control server.
+static func keys_hint(feed_shown: bool = true, controls_shown: bool = true) -> String:
+	var text := KEYS_HINT
+	if not feed_shown:
+		text = text.replace(FLEET_KEYS, "")
+	if not controls_shown:
+		text = text.replace(CONTROLS_KEYS, "")
+	return text
 ## What the legend says first while the tree view is on.
 const FLAT_LEGEND := "tree view: every body in its row, f returns"
 
 
 ## The legend behind the box: what a dot and a moon mean, the substituters seen so far, the keys;
 ## in the tree view it says so first.
-static func legend(world: World, flat: bool = false) -> String:
-	var text := "moon = fleet host (size cpus, lit building, phase allocated share, dark drained, cracked down, mote = running job) · link = evaluation building on that host"
+static func legend(world: World, flat: bool = false, feed_shown: bool = true, controls_shown: bool = true) -> String:
+	var text := MOON_LEGEND if feed_shown else BARE_LEGEND
 	if flat:
 		text = FLAT_LEGEND + " · " + text
 	var sources := world.substituters.legend_text()
-	return (text + " · " + sources if sources else text) + " · " + KEYS_HINT
+	return (text + " · " + sources if sources else text) + " · " + keys_hint(feed_shown, controls_shown)
 
 
 static func join(line: Array[Dictionary]) -> String:

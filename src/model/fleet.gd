@@ -160,6 +160,21 @@ var _groups: Array[Dictionary] = []
 var _groups_for := -1
 
 
+## The keys a feed's document carries (any one of them): what tells a feed from another page at
+## the same path (a Gradient server's own pages are no feed).
+const FEED_KEYS := ["polled_at", "nodes", "jobs", "label", "project", "merge_queues", "substitutions", "cached", "evaluations", "topology", "autoscale"]
+
+
+## Whether a document answers as a fleet feed.
+static func is_feed(document: Variant) -> bool:
+	if not document is Dictionary:
+		return false
+	for key in FEED_KEYS:
+		if document.has(key):
+			return true
+	return false
+
+
 static func parse(snapshot: Variant) -> Fleet:
 	var fleet := Fleet.new()
 	if not snapshot is Dictionary:

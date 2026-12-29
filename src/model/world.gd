@@ -9,10 +9,12 @@ extends RefCounted
 const SUN_RADIUS := 6.25
 const FLARE_COLOR := Color("ff5a1e")
 const WORKER_RING := 40.0
-## The workers' ring widens past WORKER_RING when they crowd it: neighbours keep WORKER_PITCH
-## apart (room for a family of fleet moons on each side), so the ring grows with the count
-## (ring_for) and `worker_ring` eases to it.
+## The workers' ring widens past WORKER_RING when they crowd it: neighbours keep a pitch apart,
+## so the ring grows with the count (ring_for) and `worker_ring` eases to it. The pitch is
+## BARE_PITCH without a fleet feed and WORKER_PITCH with one (room for a family of fleet moons on
+## each side of every worker); `worker_pitch` is the one in force.
 const WORKER_PITCH := 26.0
+const BARE_PITCH := 14.0
 const WORKER_SPIN := 0.04
 ## The evaluations' orbits around the server: EVAL_ORBIT for the first lane, EVAL_LANE more per
 ## lane, four lanes (inside the fleet's pool rings, see FleetMoons.RING_BASE).
@@ -109,6 +111,7 @@ var removed_worker_times := {}
 var evaluations := {}
 ## The radius of the workers' ring now (ring_for the goal, eased in _update_workers).
 var worker_ring := WORKER_RING
+var worker_pitch := BARE_PITCH
 var caches := {}
 var vms := {}
 var exec_jobs := {}
@@ -138,11 +141,16 @@ static func server_position() -> Vector3:
 
 
 ## The radius of the ring `count` workers share: WORKER_RING, or wider so that neighbours stay
-## WORKER_PITCH apart (the chord between them).
-static func ring_for(count: int) -> float:
+## `pitch` apart (the chord between them).
+static func ring_for(count: int, pitch: float = WORKER_PITCH) -> float:
 	if count < 2:
 		return WORKER_RING
-	return maxf(WORKER_RING, WORKER_PITCH / (2.0 * sin(PI / count)))
+	return maxf(WORKER_RING, pitch / (2.0 * sin(PI / count)))
+
+
+## The ring the workers ease to now.
+func ring_goal() -> float:
+	return ring_for(ring_workers(), worker_pitch)
 
 
 static func worker_host(worker_id: String) -> String:
@@ -1106,7 +1114,7 @@ func _worker_orbit(worker_id: String) -> Orbit:
 
 
 func _update_workers(dt: float) -> void:
-	worker_ring = lerpf(worker_ring, ring_for(ring_workers()), minf(dt * 2.5, 1.0))
+	worker_ring = lerpf(worker_ring, ring_goal(), minf(dt * 2.5, 1.0))
 	for worker in workers.values():
 		worker.angle += wrapf(worker.target - worker.angle, -PI, PI) * minf(dt * 2.5, 1.0)
 		worker.heat *= pow(0.25, dt)

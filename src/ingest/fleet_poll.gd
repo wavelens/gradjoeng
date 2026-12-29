@@ -12,13 +12,22 @@ class_name FleetPoll
 extends Node
 
 signal fleet_ready(fleet: Fleet)
+## A probe (a feed URL derived from the server's) answered definitively that there is no feed
+## there: a 404 (or the like), or a page that is no feed document; the polling has stopped.
+signal feed_absent(reason: String)
 ## The rows of a lean feed's routes: `kind` is "substitutions" (Fleet.Substitution) or "cached" (Fleet.Cached).
 signal rows_ready(kind: String, rows: Array)
 
 const KEY := "fleet"
 const ROUTES := ["substitutions", "cached"]
+## The answers that settle a probe: nothing is served at the path.
+const GONE_CODES := [HTTPClient.RESPONSE_NOT_FOUND, HTTPClient.RESPONSE_METHOD_NOT_ALLOWED, HTTPClient.RESPONSE_GONE, HTTPClient.RESPONSE_NOT_IMPLEMENTED]
+const NOT_A_FEED := "not a fleet feed"
 
 var _url: String
+## Whether the URL is a probe (derived, not given): a definitive no ends the polling (`absent`).
+var probe := false
+var absent := false
 var _timer := Timer.new()
 var _watch := Timer.new()
 var _guard := PollGuard.new()
@@ -29,8 +38,9 @@ var since := {"substitutions": "", "cached": ""}
 var missing := {}
 
 
-func _init(url: String, interval: float) -> void:
+func _init(url: String, interval: float, p_probe: bool = false) -> void:
 	_url = url
+	probe = p_probe
 	_timer.wait_time = interval
 	_watch.wait_time = ApiSource.WATCH_INTERVAL
 	_watch.autostart = true
@@ -81,12 +91,17 @@ func _done(key: String, request: HTTPRequest, failure: String, body: PackedByteA
 	var gone := key != KEY and code == HTTPClient.RESPONSE_NOT_FOUND
 	if gone:
 		missing[key] = true
+	var document: Variant = EventDecoder.decode(body.get_string_from_utf8()) if failure.is_empty() else null
+	if key == KEY and failure.is_empty() and not Fleet.is_feed(document):
+		failure = NOT_A_FEED
 	_guard.finish(key, failure.is_empty() or gone, ApiSource.now())
 	request.queue_free()
 	_record_failure(key, "" if gone else failure)
+	if key == KEY and probe and not absent and (code in GONE_CODES or failure == NOT_A_FEED):
+		_give_up(failure if failure == NOT_A_FEED else "HTTP %d" % code)
+		return
 	if failure:
 		return
-	var document: Variant = EventDecoder.decode(body.get_string_from_utf8())
 	if key == KEY:
 		var fleet := Fleet.parse(document)
 		fleet_ready.emit(fleet)
@@ -99,6 +114,13 @@ func _done(key: String, request: HTTPRequest, failure: String, body: PackedByteA
 		if newest:
 			since[key] = newest
 		rows_ready.emit(key, Fleet.substitutions_of(document.get("rows")) if key == "substitutions" else Fleet.cached_of(document.get("rows")))
+
+
+## A probe's definitive no: the polling stops and the owner hears of it once.
+func _give_up(reason: String) -> void:
+	absent = true
+	_timer.stop()
+	feed_absent.emit(reason)
 
 
 func _reap() -> void:

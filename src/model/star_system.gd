@@ -31,6 +31,8 @@ var world := World.new()
 var transmission := Transmission.new()
 var queue_bodies := QueueBodies.new()
 var fleet := Fleet.new()
+## Whether the connection has a fleet feed, and so whether its fleet layers show (FeedGate).
+var feed := FeedGate.new()
 var fleet_health := FleetHealth.new()
 var fleet_moons: FleetMoons:
 	set(value):

@@ -56,6 +56,10 @@ class Connection:
 	var control_url := ""
 	var control_poll := 5.0
 	var events_url := ""
+	## Whether each feed was given by flag (else derived from the server's URL: a probe, see FeedGate).
+	var fleet_given := false
+	var control_given := false
+	var events_given := false
 
 	func validate() -> String:
 		if token and token_file:
@@ -182,14 +186,17 @@ func _assign(flag: String, value: String, pair: Connection) -> void:
 			dect = value
 		"--fleet-url":
 			pair.fleet_url = value
+			pair.fleet_given = true
 		"--fleet-poll":
 			pair.fleet_poll = _read_positive_number(flag, value)
 		"--control-url":
 			pair.control_url = value
+			pair.control_given = true
 		"--control-poll":
 			pair.control_poll = _read_positive_number(flag, value)
 		"--events-url":
 			pair.events_url = value
+			pair.events_given = true
 		"--size":
 			size = Vector2i(value.get_slice("x", 0).to_int(), value.get_slice("x", 1).to_int())
 			if "%dx%d" % [size.x, size.y] != value or size.x < 1 or size.y < 1:
