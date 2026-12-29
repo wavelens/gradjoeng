@@ -88,3 +88,71 @@ func test_the_line_takes_the_larger_size_only_when_everything_fits() -> void:
 	var font := Hud.monospace()
 	equal(DetectionFacts.size_for(PackedStringArray(["cpu 42%"]), font, DetectionOverlay.FACT_SIZES, WIDTH), DetectionOverlay.FACT_SIZES[0])
 	equal(DetectionFacts.size_for(PackedStringArray(["one fact far too long for any pill to hold on a single line of small text"]), font, DetectionOverlay.FACT_SIZES, WIDTH), DetectionOverlay.FACT_SIZES[-1])
+
+
+const SCREEN := 1152.0
+const NAMES := {
+	"WORKER": ["build-01", "builder-aarch64-large-pool-007", "builder-x86-64-extra-large-memory-pool-eu-central-1a-node-0042"],
+	"EVALUATION": ["ci-smoke", "ci-portal-e2e · ci-web-image +3", "packages.x86_64-linux.a-rather-long-package-name-with-a-suffix · checks.*"],
+	"CACHE": ["main-bin", "artifacts-of-the-nightly-builds", "a-binary-cache-with-a-very-long-display-name-given-by-its-owner-team"],
+}
+
+
+func test_the_pill_never_cuts_the_name() -> void:
+	var mono := Hud.monospace()
+	for kind in NAMES:
+		for name in NAMES[kind]:
+			var plan := DetectionOverlay.layout(kind, "connected", name, PackedStringArray(["x86_64-linux", "3/16 jobs", "cpu 42%"]), SCREEN)
+			var lines: PackedStringArray = plan["name"]
+			equal(" ".join(lines).replace(" ", ""), name.replace(" ", ""), "every character of %s is on the pill" % name)
+			var room: float = plan["size"].x - DetectionOverlay.PILL_PADDING * 2.0
+			for line in lines:
+				check(mono.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, plan["name_size"]).x <= room, "'%s' fits the pill's %d px" % [line, room])
+			check(plan["size"].x >= DetectionOverlay.PILL_WIDTH and plan["size"].x <= maxf(DetectionOverlay.PILL_WIDTH, minf(DetectionOverlay.PILL_MAX, SCREEN * DetectionOverlay.PILL_SHARE)), "the pill of %s is %d px wide" % [name, plan["size"].x])
+			equal(plan["size"].y, DetectionOverlay.PILL_HEIGHT + (lines.size() - 1) * DetectionOverlay.NAME_PITCH, "a line more, a pitch taller")
+			check(mono.get_string_size(plan["facts"], HORIZONTAL_ALIGNMENT_LEFT, -1, plan["facts_size"]).x <= room, "the facts fit under %s" % name)
+
+
+func test_the_pill_widens_for_a_long_name_and_wraps_past_its_widest() -> void:
+	var short := DetectionOverlay.layout("WORKER", "connected", NAMES["WORKER"][0], PackedStringArray(), SCREEN)
+	equal([short["size"], Array(short["name"])], [Vector2(DetectionOverlay.PILL_WIDTH, DetectionOverlay.PILL_HEIGHT), [NAMES["WORKER"][0]]], "a short name keeps the pill's own size")
+	var long := DetectionOverlay.layout("WORKER", "connected", NAMES["WORKER"][2], PackedStringArray(), SCREEN)
+	check(long["size"].x > DetectionOverlay.PILL_WIDTH and long["name"].size() == 1 and long["size"].y == DetectionOverlay.PILL_HEIGHT, "a long name widens the pill on one line: %s" % long)
+	var held := DetectionOverlay.layout("WORKER", "connected", NAMES["WORKER"][2], PackedStringArray(), 600.0)
+	check(held["name"].size() >= 2 and held["size"].y > DetectionOverlay.PILL_HEIGHT and held["size"].x <= 270.0, "past the pill's share of the screen it wraps: %s" % held)
+	var narrow := DetectionOverlay.layout("EVALUATION", "building", NAMES["EVALUATION"][2], PackedStringArray(), 400.0)
+	equal(narrow["size"].x, 180.0, "a narrow screen holds the pill to its share")
+	equal(" ".join(narrow["name"]).replace(" ", ""), NAMES["EVALUATION"][2].replace(" ", ""), "and the name still shows whole: %s" % narrow["name"])
+
+
+func test_wrapping_breaks_at_spaces_and_runs_a_long_word_on() -> void:
+	var mono := Hud.monospace()
+	equal(Array(DetectionOverlay.wrapped("short", mono, 10, 152.0)), ["short"])
+	equal(Array(DetectionOverlay.wrapped("", mono, 10, 152.0)), [""])
+	var words := DetectionOverlay.wrapped("alpha beta gamma delta epsilon zeta eta theta iota kappa", mono, 10, 152.0)
+	check(words.size() >= 2 and " ".join(words) == "alpha beta gamma delta epsilon zeta eta theta iota kappa", "breaks at spaces only: %s" % words)
+	var word := DetectionOverlay.wrapped("a".repeat(90), mono, 10, 152.0)
+	check(word.size() >= 2 and "".join(word) == "a".repeat(90), "a long word runs on: %d lines" % word.size())
+
+
+func test_the_pill_stays_on_the_screen() -> void:
+	var screen := Vector2(1152.0, 648.0)
+	var size := Vector2(300.0, 54.0)
+	equal(DetectionOverlay.place(Vector2(400.0, 300.0), 1.0, size, screen), Rect2(400.0, 273.0, 300.0, 54.0), "to the right of the leader, centred on it")
+	equal(DetectionOverlay.place(Vector2(400.0, 300.0), -1.0, size, screen), Rect2(100.0, 273.0, 300.0, 54.0), "to its left on the other side")
+	equal(DetectionOverlay.place(Vector2(1000.0, 5.0), 1.0, size, screen).position, Vector2(1152.0 - 16.0 - 300.0, 16.0), "held inside the right and top edges")
+	equal(DetectionOverlay.place(Vector2(100.0, 640.0), -1.0, size, screen).position, Vector2(16.0, 648.0 - 16.0 - 54.0), "and the left and bottom ones")
+
+
+func test_the_world_keeps_a_name_whole_beside_the_cut_one() -> void:
+	var world := World.new()
+	world.apply(Effects.WorkerMessage.new("w1", true, "assign_job", 1))
+	var long: String = NAMES["WORKER"][2]
+	world.apply(Effects.Names.new({"w1": long}))
+	var shown := world.worker_label(world.workers["w1"])
+	check(shown.ends_with("…") and shown.length() == Bodies.MAX_NAME_LENGTH, "the label is cut: %s" % shown)
+	equal(world.whole_name("w1", shown), long, "the pill gets it whole")
+	equal(world.whole_name("w1", "another name"), "another name", "a body shown under another name keeps that one")
+	equal(world.whole_name("w2", "worker w2"), "worker w2")
+	world.move_body_name_into_logs("w1")
+	equal(world.whole_name("w1", shown), shown, "forgotten with the name")

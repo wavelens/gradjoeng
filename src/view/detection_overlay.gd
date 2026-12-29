@@ -17,6 +17,16 @@ const COLUMN_ROWS := 4
 const PILL_PADDING := 10.0
 const FACT_SIZES: PackedInt32Array = [7, 6]
 const FACT_DELAY := 0.15
+## The pill is PILL_WIDTH wide unless its name needs more; it grows with the name up to PILL_SHARE
+## of the screen's width (never over PILL_MAX), past which the name wraps (NAME_PITCH a line).
+const PILL_MAX := 380.0
+const PILL_SHARE := 0.45
+const KIND_SIZE := 7
+const KIND_GAP := 12.0
+const NAME_SIZE := 10
+const NAME_PITCH := 12.0
+## The room a pill keeps to the screen's edges.
+const MARGIN := 16.0
 
 var _targets: Array[Dictionary] = []
 var _pill := StyleBoxFlat.new()
@@ -36,11 +46,11 @@ func track(world: World, camera: Camera3D) -> void:
 	_targets.clear()
 	for worker in world.workers.values():
 		var radius: float = WorldView.PROXY_ASTEROID_RADIUS if worker.is_proxy_worker else WorldView.WORKER_RADIUS * worker.attach_amount
-		_add(camera, world, worker, radius, "PROXY" if worker.is_proxy_worker else "WORKER", world.worker_label(worker))
+		_add(camera, world, worker, radius, "PROXY" if worker.is_proxy_worker else "WORKER", world.whole_name(worker.id, world.worker_label(worker)))
 	for evaluation in world.evaluations.values():
-		_add(camera, world, evaluation, WorldView.EVALUATION_RADIUS, "EVALUATION", evaluation.label)
+		_add(camera, world, evaluation, WorldView.EVALUATION_RADIUS, "EVALUATION", world.whole_name(evaluation.id, evaluation.label))
 	for cache in world.caches.values():
-		_add(camera, world, cache, WorldView.CACHE_RADIUS, "CACHE", world.cache_label(cache))
+		_add(camera, world, cache, WorldView.CACHE_RADIUS, "CACHE", world.whole_name(cache.id, world.cache_label(cache)))
 	queue_redraw()
 
 
@@ -119,36 +129,98 @@ func _reticle(target: Dictionary) -> void:
 	var leader := Detection.beat(age, "leader")
 	if leader <= 0.0:
 		return
-	var side := -1.0 if center.x + half + LEADER.x + PILL_WIDTH > get_viewport_rect().size.x - 16.0 else 1.0
+	var screen_size := get_viewport_rect().size
+	var plan := layout(target.kind, target.state, target.name, target.facts, screen_size.x)
+	var full: Vector2 = plan["size"]
+	var side := -1.0 if center.x + half + LEADER.x + full.x > screen_size.x - MARGIN else 1.0
 	var anchor := center + Vector2(side, -1.0) * half
-	var elbow := anchor + LEADER * Vector2(side, 1.0)
+	var home := place(anchor + LEADER * Vector2(side, 1.0), side, full, screen_size)
+	var elbow := Vector2(home.position.x if side > 0.0 else home.end.x, home.get_center().y)
 	draw_line(anchor, anchor.lerp(elbow, _expo(leader)), Color(INK, 0.5 * fade), 1.0)
-	var width := PILL_WIDTH * _expo(Detection.beat(age, "pill")) * (1.0 - _expo(leaving))
+	var width := full.x * _expo(Detection.beat(age, "pill")) * (1.0 - _expo(leaving))
 	if width < 12.0:
 		return
-	var left := elbow.x if side > 0.0 else elbow.x - width
-	var rect := Rect2(Vector2(left, elbow.y - PILL_HEIGHT / 2.0), Vector2(width, PILL_HEIGHT))
+	var rect := Rect2(Vector2(home.position.x if side > 0.0 else home.end.x - width, home.position.y), Vector2(width, full.y))
 	var style := _pill.duplicate()
 	style.bg_color = Color(PANEL, PANEL.a * fade)
 	style.border_color = Color(INK, 0.18 * fade)
 	draw_style_box(style, rect)
 	var text_left := rect.position.x + PILL_PADDING
+	var room := width - PILL_PADDING * 2.0
 	var kind := Detection.beat(age, "kind")
 	if kind >= 1.0 or (kind > 0.0 and int(age * 60.0) % 2 == 0):
-		draw_string(Hud.sans(true), Vector2(text_left, rect.position.y + 12.0), target.kind, HORIZONTAL_ALIGNMENT_LEFT, width - 20.0, 7, Color(ACCENT, fade))
+		draw_string(Hud.sans(true), Vector2(text_left, rect.position.y + 12.0), target.kind, HORIZONTAL_ALIGNMENT_LEFT, room, KIND_SIZE, Color(ACCENT, fade))
 	if kind >= 1.0 and target.state:
-		draw_string(Hud.sans(), Vector2(text_left, rect.position.y + 12.0), target.state, HORIZONTAL_ALIGNMENT_RIGHT, width - 20.0, 7, Color(target.tone, 0.7 * fade))
+		draw_string(Hud.sans(), Vector2(text_left, rect.position.y + 12.0), target.state, HORIZONTAL_ALIGNMENT_RIGHT, room, KIND_SIZE, Color(target.tone, 0.7 * fade))
 	var solved := Detection.solving(age) >= 1.0
-	draw_string(Hud.monospace(), Vector2(text_left, rect.position.y + 25.0), Detection.decoded(target.name, age, target.seed), HORIZONTAL_ALIGNMENT_LEFT, width - 20.0, 10, Color(INK if solved else ACCENT, 0.95 * fade))
-	var room := PILL_WIDTH - PILL_PADDING * 2.0
-	var fact_size := DetectionFacts.size_for(target.facts, Hud.monospace(), FACT_SIZES, room)
-	var fact_line := DetectionFacts.fit(target.facts, Hud.monospace(), fact_size, room)
-	if fact_line:
-		draw_string(Hud.monospace(), Vector2(text_left, rect.position.y + 36.0), Detection.decoded(fact_line, age - FACT_DELAY, target.seed + 1), HORIZONTAL_ALIGNMENT_LEFT, width - 20.0, fact_size, Color(INK, 0.8 * fade))
+	var names: PackedStringArray = plan["name"]
+	for row in names.size():
+		draw_string(Hud.monospace(), Vector2(text_left, rect.position.y + 25.0 + row * NAME_PITCH), Detection.decoded(names[row], age, target.seed + row * 7), HORIZONTAL_ALIGNMENT_LEFT, room, plan["name_size"], Color(INK if solved else ACCENT, 0.95 * fade))
+	if plan["facts"]:
+		draw_string(Hud.monospace(), Vector2(text_left, rect.position.y + 36.0 + (names.size() - 1) * NAME_PITCH), Detection.decoded(plan["facts"], age - FACT_DELAY, target.seed + 1), HORIZONTAL_ALIGNMENT_LEFT, room, plan["facts_size"], Color(INK, 0.8 * fade))
 	var column_x := rect.end.x + 6.0 if side > 0.0 else rect.position.x - 38.0
 	for row in COLUMN_ROWS:
 		var line := Detection.stream(target.seed * 31 + row, age, 8, Detection.IDENTIFY + row * 0.04)
 		draw_string(Hud.monospace(), Vector2(column_x, rect.position.y + 8.0 + row * 8.0), line, HORIZONTAL_ALIGNMENT_LEFT, -1, 6, Color(ACCENT, 0.45))
+
+
+## What a pill holds and how large it is: {size, name (the name's lines), name_size, facts,
+## facts_size}. The name is never cut: the pill widens for it, from PILL_WIDTH up to its share of
+## the screen, and past that the name wraps onto more lines (at spaces, a word wider than a line
+## across lines). The kind and the state word always fit, and the pill widens for the facts line
+## too; only that line gives way (whole facts leave from its end) when the widest pill is too
+## narrow for it.
+static func layout(kind: String, state: String, name: String, facts: PackedStringArray, screen_width: float) -> Dictionary:
+	var most := maxf(PILL_WIDTH, minf(PILL_MAX, screen_width * PILL_SHARE)) - PILL_PADDING * 2.0
+	var mono := Hud.monospace()
+	var head := Hud.sans(true).get_string_size(kind, HORIZONTAL_ALIGNMENT_LEFT, -1, KIND_SIZE).x
+	if state:
+		head += KIND_GAP + Hud.sans().get_string_size(state, HORIZONTAL_ALIGNMENT_LEFT, -1, KIND_SIZE).x
+	var lines := wrapped(name, mono, NAME_SIZE, most)
+	var room := maxf(PILL_WIDTH - PILL_PADDING * 2.0, head)
+	for line in lines:
+		room = maxf(room, mono.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, NAME_SIZE).x)
+	room = maxf(room, _wide(DetectionFacts.JOIN.join(facts), mono, FACT_SIZES[0]))
+	room = ceilf(minf(maxf(room, head), maxf(most, head)))
+	var facts_size := DetectionFacts.size_for(facts, mono, FACT_SIZES, room)
+	return {"size": Vector2(room + PILL_PADDING * 2.0, PILL_HEIGHT + (lines.size() - 1) * NAME_PITCH), "name": lines, "name_size": NAME_SIZE,
+		"facts": DetectionFacts.fit(facts, mono, facts_size, room), "facts_size": facts_size}
+
+
+## The text on as many lines as `width` asks for, every character kept: lines break at spaces
+## (the space leaves), and a word wider than a line runs on across lines.
+static func wrapped(text: String, font: Font, size: int, width: float) -> PackedStringArray:
+	var lines := PackedStringArray()
+	var line := ""
+	for word in text.split(" "):
+		var joined := word if line.is_empty() else "%s %s" % [line, word]
+		if _wide(joined, font, size) <= width:
+			line = joined
+			continue
+		if not line.is_empty():
+			lines.append(line)
+		line = word
+		while _wide(line, font, size) > width and line.length() > 1:
+			var cut := line.length() - 1
+			while cut > 1 and _wide(line.left(cut), font, size) > width:
+				cut -= 1
+			lines.append(line.left(cut))
+			line = line.substr(cut)
+	lines.append(line)
+	return lines
+
+
+static func _wide(text: String, font: Font, size: int) -> float:
+	return font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+
+
+## Where a pill of `size` sits: beside the leader's end (to its right when `side` is 1, to its
+## left when -1), centred on it, moved as little as it takes to stay MARGIN inside the screen.
+static func place(elbow: Vector2, side: float, size: Vector2, screen: Vector2) -> Rect2:
+	var left := elbow.x if side > 0.0 else elbow.x - size.x
+	left = clampf(left, MARGIN, maxf(MARGIN, screen.x - MARGIN - size.x))
+	var top := clampf(elbow.y - size.y / 2.0, MARGIN, maxf(MARGIN, screen.y - MARGIN - size.y))
+	return Rect2(Vector2(left, top), size)
 
 
 static func _expo(t: float) -> float:

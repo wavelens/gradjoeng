@@ -7,6 +7,8 @@ class_name Bodies
 const UNSTABLE_CPU := 90.0
 const TERMINAL_PHASES := ["completed", "failed", "aborted"]
 const MAX_NAME_LENGTH := 48
+## The most a body's whole name keeps (where a name shows uncut: the detection's pill).
+const WHOLE_NAME_LENGTH := 160
 ## The band above the server where the caches sit: the instance's caches (satellites) on its far
 ## half, the binary caches substituted from (stacks) on its near half, on the same circle, which
 ## widens as either half fills so neighbours stay CACHE_BAND_SPACING apart.
@@ -29,10 +31,16 @@ static func repository_label(repository: String) -> String:
 
 
 static func fit_name_to_screen(name: String) -> String:
-	var printable := ""
-	for character in name.left(MAX_NAME_LENGTH + 1):
-		printable += character if character.unicode_at(0) >= 32 and character.unicode_at(0) != 127 else " "
+	var printable := printable_name(name, MAX_NAME_LENGTH + 1)
 	return printable if printable.length() <= MAX_NAME_LENGTH else printable.left(MAX_NAME_LENGTH - 1) + "…"
+
+
+## The name's first `limit` characters with every control character as a space.
+static func printable_name(name: String, limit: int) -> String:
+	var printable := ""
+	for character in name.left(limit):
+		printable += character if character.unicode_at(0) >= 32 and character.unicode_at(0) != 127 else " "
+	return printable
 
 
 class Worker:

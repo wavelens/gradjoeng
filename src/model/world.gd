@@ -131,6 +131,8 @@ var derivations := {}
 var dispatched := {}
 var assigned_evaluation := {}
 var names := {}
+## The same names uncut (Bodies.WHOLE_NAME_LENGTH at most), for the places that show one whole.
+var whole_names := {}
 var offers := {}
 var pacing := {}
 var backlog := []
@@ -277,6 +279,12 @@ func worker_label(worker: Bodies.Worker) -> String:
 	return names.get(worker.id, "%s %s" % ["proxy" if worker.is_proxy_worker else "worker", worker.id.substr(0, 8)])
 
 
+## A body's name uncut where `shown` is the cut name the view shows for it; `shown` itself for a
+## body named otherwise.
+func whole_name(id: String, shown: String) -> String:
+	return whole_names[id] if whole_names.has(id) and names.get(id) == shown else shown
+
+
 func cache_label(cache: Bodies.Cache) -> String:
 	return names.get(cache.id, "cache %s" % cache.id.substr(0, 8))
 
@@ -304,6 +312,7 @@ func _resolve(resolved: Dictionary) -> void:
 		if not name or names.get(id) == name:
 			continue
 		names[id] = name
+		whole_names[id] = Bodies.printable_name(resolved[id], Bodies.WHOLE_NAME_LENGTH)
 		for bodies in [workers, caches]:
 			if bodies.has(id):
 				bodies[id].born = time
@@ -333,6 +342,7 @@ func move_body_name_into_logs(id: String) -> void:
 		if line.subject == id:
 			line.fallback = names[id]
 	names.erase(id)
+	whole_names.erase(id)
 
 
 func _list_caches(listed: Dictionary) -> void:
