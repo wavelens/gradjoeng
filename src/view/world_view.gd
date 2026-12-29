@@ -58,6 +58,9 @@ const EVALUATION_TEXT := 1.5
 const BUILDING_SPARKS := 3
 const BUILDING_SPIN := 2.6
 const BUILDING_RING := 2.3
+## The external substituter's beacon at the rim: its body and its label.
+const SUBSTITUTER_RADIUS := 0.45
+const SUBSTITUTER_TEXT := 1.0
 const WORKER_TEXT := 1.6
 
 var glows := SpriteBatch.new(GLOW_SHADER)
@@ -110,6 +113,7 @@ func draw(world: World, p_eye: Vector3) -> void:
 	_echoes(world)
 	_server(world)
 	_caches(world)
+	_substituter(world)
 	_workers(world)
 	_evaluations(world)
 	_vms(world)
@@ -393,6 +397,16 @@ static func garbled(text: String, odds: float) -> String:
 	for character in text:
 		result += Detection.GLYPHS[randi() % Detection.GLYPHS.length()] if character != " " and randf() < odds else character
 	return result
+
+
+## The external substituter's beacon at the rim: a small body in its own colour that pulses as a
+## streak leaves it, labelled beneath.
+func _substituter(world: World) -> void:
+	var at := World.substituter_position()
+	var flash: float = world.substituter_flash
+	glows.add(at, 1.2 + flash * 1.8, Palette.shade(Palette.SUBSTITUTER, 0.25 + flash * 0.7))
+	bodies.add(at, SUBSTITUTER_RADIUS, Color(Palette.SUBSTITUTER, 0.55 + flash * 0.45), Color(0.3, 0, 0, 0))
+	labels.show_text("substituter", at + Vector3.DOWN * 1.1, Color(Palette.SUBSTITUTER, 0.45 + flash * 0.55), SUBSTITUTER_TEXT)
 
 
 func _evaluations(world: World) -> void:
