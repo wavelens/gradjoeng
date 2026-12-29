@@ -78,6 +78,8 @@ var flat := false
 signal feeds_requested
 const FOLD_SECONDS := 0.45
 const FEEDS_TAB_SIZE := Vector2(72.0, 20.0)
+## The gap between the tab and the headline feed resting above it.
+const FEEDS_TAB_CLEAR := 6.0
 const FEEDS_TAB_FOLDED := "▸ g log"
 const FEEDS_TAB_OPEN := "▾ g log"
 var feeds_folded := false
@@ -85,8 +87,13 @@ var feeds_tab := false
 var fold := 0.0
 var _feeds_tab: Button
 ## Unfolded over the tree the feeds are a log to read: each on a dark box (LOG_PAD around it), every
-## line at full strength (no fading by age, no glow), the tree's rows reflowing above the boxes.
+## line at full strength (no fading by age, no glow). A box takes at most LOG_SHARE of the room under
+## the header (feed_room, traffic_room), the tree keeps the rest, and the tree is laid out against
+## where the boxes settle (`_log_top`, their resting top edge as place_feeds sets it, before the
+## fold's slide), so its rows reflow once as the boxes unfold rather than every frame they slide.
 const LOG_PAD := 6.0
+const LOG_SHARE := 0.5
+var _log_top := INF
 var _feed_back: Panel
 var _traffic_back: Panel
 ## The log scrolls: a box keeps `log_scroll` lines above the newest out of sight below it (0 follows
@@ -320,17 +327,16 @@ func occupied() -> Array[Rect2]:
 
 
 ## The room the tree view lays its rows in: from FEED_TOP_GAP under the header box to FEED_MARGIN
-## above the fleet band (or the window's bottom), between the list and the controls panel.
+## above the fleet band (or the window's bottom), between the list and the controls panel; with the
+## log over the tree, to FEED_MARGIN above the higher box's settled top edge (not its edge of the
+## moment while it slides in).
 func tree_room() -> Rect2:
-	var header_bottom := _header.position.y + _header.size.y if _header else HEADER_AT.y
-	var top := header_bottom + FEED_TOP_GAP
+	var top := _header_bottom() + FEED_TOP_GAP
 	var width := get_viewport().get_visible_rect().size.x if get_viewport() else 1152.0
 	var left := FEED_MARGIN + _left_inset
 	var bottom := _window_height() - _inset - FEED_MARGIN
-	if log_over_tree():
-		for feed: Control in [_feed, _traffic]:
-			if feed.visible:
-				bottom = minf(bottom, feed.global_position.y - LOG_PAD - FEED_MARGIN)
+	if log_over_tree() and _log_top < INF:
+		bottom = minf(bottom, _log_top - LOG_PAD - FEED_MARGIN)
 	return Rect2(left, top, maxf(width - left - FEED_MARGIN - _right_inset, 1.0), maxf(bottom - top, 1.0))
 
 
@@ -456,8 +462,14 @@ func place_feeds() -> void:
 	var bottom := -FEED_MARGIN - _inset
 	_show_rows(_headlines, mini(fit_rows(_heights(_headlines), feed_room()), _said(_headlines)))
 	_show_rows(_messages, mini(fit_rows(_heights(_messages), traffic_room()), _said(_messages)))
-	_fit(_feed, Control.PRESET_BOTTOM_LEFT, bottom_offsets(_feed.get_combined_minimum_size(), bottom, FEED_MARGIN + _left_inset, false))
-	_fit(_traffic, Control.PRESET_BOTTOM_RIGHT, bottom_offsets(_traffic.get_combined_minimum_size(), bottom, -FEED_MARGIN - _right_inset, true))
+	var feed_minimum := _feed.get_combined_minimum_size()
+	var traffic_minimum := _traffic.get_combined_minimum_size()
+	_fit(_feed, Control.PRESET_BOTTOM_LEFT, bottom_offsets(feed_minimum, bottom, FEED_MARGIN + _left_inset, false))
+	_fit(_traffic, Control.PRESET_BOTTOM_RIGHT, bottom_offsets(traffic_minimum, bottom, -FEED_MARGIN - _right_inset, true))
+	_log_top = INF
+	if log_over_tree():
+		var edge := _window_height() + bottom
+		_log_top = minf(edge - feed_minimum.y - FEEDS_TAB_SIZE.y - FEEDS_TAB_CLEAR, edge - traffic_minimum.y)
 
 
 ## A feed's four offsets about its bottom anchor, for its minimum size: `bottom` is its bottom edge
@@ -487,7 +499,7 @@ func _fold_feeds(delta: float) -> void:
 		if eased > 0.0:
 			feed.position.y += eased * (feed.size.y + FEED_MARGIN + _inset)
 	if feeds_tab and eased < 1.0:
-		_feed.position.y -= (FEEDS_TAB_SIZE.y + 6.0) * (1.0 - eased)  # the headline feed sits above the tab
+		_feed.position.y -= (FEEDS_TAB_SIZE.y + FEEDS_TAB_CLEAR) * (1.0 - eased)  # the headline feed sits above the tab
 	if _feeds_tab == null:
 		return
 	_feeds_tab.visible = feeds_tab or eased > 0.0
@@ -507,15 +519,23 @@ func _fold_feeds(delta: float) -> void:
 			back.modulate.a = feed.modulate.a
 
 
-## The height the headline feed may take: from FEED_TOP_GAP under the header box to its bottom edge.
+## The height the headline feed may take: from FEED_TOP_GAP under the header box to its bottom edge;
+## as a box over the tree, LOG_SHARE of that.
 func feed_room() -> float:
-	var header_bottom := _header.position.y + _header.size.y if _header else HEADER_AT.y
-	return _window_height() - _inset - FEED_MARGIN - header_bottom - FEED_TOP_GAP
+	var room := _window_height() - _inset - FEED_MARGIN - _header_bottom() - FEED_TOP_GAP
+	return room * LOG_SHARE if log_over_tree() else room
 
 
-## The height the traffic feed may take: from FEED_MARGIN under the window's top to its bottom edge.
+## The height the traffic feed may take: from FEED_MARGIN under the window's top to its bottom edge;
+## as a box over the tree, the headline box's share, so the tree keeps its room on both sides.
 func traffic_room() -> float:
+	if log_over_tree():
+		return feed_room()
 	return _window_height() - _inset - 2.0 * FEED_MARGIN
+
+
+func _header_bottom() -> float:
+	return _header.position.y + _header.size.y if _header else HEADER_AT.y
 
 
 func _window_height() -> float:

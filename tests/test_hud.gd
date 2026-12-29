@@ -124,10 +124,13 @@ func test_the_log_over_the_tree_reads_plain_and_the_tree_stops_above_it() -> voi
 	var whole := hud.tree_room()
 	hud.set_feeds(false, true)
 	equal(hud.log_over_tree(), true, "unfolded over the tree")
-	hud._feed.position = Vector2(14.0, 400.0)
-	hud._traffic.position = Vector2(600.0, 380.0)
+	hud._headlines[0].text = "a headline"
+	for index in 6:
+		hud._messages[index].text = "a message"
+	hud.place_feeds()
 	var room := hud.tree_room()
-	near(room.end.y, 380.0 - Hud.LOG_PAD - Hud.FEED_MARGIN, 0.01, "the tree stops above the higher feed's box")
+	var traffic_top: float = hud._window_height() - Hud.FEED_MARGIN - hud._traffic.get_combined_minimum_size().y
+	near(room.end.y, traffic_top - Hud.LOG_PAD - Hud.FEED_MARGIN, 0.01, "the tree stops above the higher feed's box (six lines of traffic against one headline over the tab)")
 	equal(room.end.y < whole.end.y, true, "less room than with the feeds folded")
 	var label := Label.new()
 	var labels: Array[Label] = [label]
@@ -158,6 +161,42 @@ func test_the_log_over_the_tree_reads_plain_and_the_tree_stops_above_it() -> voi
 	near(Hud.text_rect(box).end.y, rows[3].get_global_rect().end.y, 0.01, "and ends under the last")
 	check(Hud.text_rect(box).position.y > box.position.y, "the empty rows above take no box")
 	box.free()
+	hud.free()
+
+
+## The feeds unfold over the tree by sliding in over FOLD_SECONDS: the tree is laid out against
+## where the boxes settle from the first frame on (one reflow, not one per frame of the slide), and
+## each box keeps to LOG_SHARE of the room under the header so the tree keeps the rest.
+func test_the_log_boxes_leave_the_tree_its_room_and_it_reflows_once_as_they_unfold() -> void:
+	var hud := Hud.new(false, "")
+	(Engine.get_main_loop() as SceneTree).root.add_child(hud)
+	for label in hud._headlines:
+		label.text = "a headline that never ends"
+	for label in hud._messages:
+		label.text = "a message"
+	hud.set_feeds(true, true)
+	hud.place_feeds()
+	hud._fold_feeds(1.0)
+	var whole := hud.tree_room()
+	var under_header: float = hud._window_height() - Hud.FEED_MARGIN - hud._header_bottom() - Hud.FEED_TOP_GAP
+	hud.set_feeds(false, true)
+	near(hud.feed_room(), under_header * Hud.LOG_SHARE, 0.01, "a box over the tree takes at most its share of the room under the header")
+	near(hud.traffic_room(), hud.feed_room(), 0.01, "both boxes stop at the same height")
+	var rooms: Array[Rect2] = []
+	for frame in 12:
+		hud.place_feeds()
+		hud._fold_feeds(0.05)
+		rooms.append(hud.tree_room())
+	check(rooms.all(func(room: Rect2) -> bool: return room.is_equal_approx(rooms[0])), "the tree's room holds still while the boxes slide in: %s" % [rooms])
+	near(hud.fold, 0.0, 1e-4, "the boxes have settled")
+	var higher := minf(hud._feed.position.y, hud._traffic.position.y)
+	near(rooms[0].end.y, higher - Hud.LOG_PAD - Hud.FEED_MARGIN, 0.01, "and the tree stops where the higher box settled")
+	check(hud._feed.get_combined_minimum_size().y <= hud.feed_room() + 0.01, "the headline box keeps to its share")
+	var least := whole.size.y * (1.0 - Hud.LOG_SHARE) - Hud.FEEDS_TAB_SIZE.y - Hud.FEEDS_TAB_CLEAR - Hud.LOG_PAD - Hud.FEED_MARGIN
+	check(rooms[0].size.y >= least - 0.01, "the tree keeps its share of the room: %.0f of %.0f px" % [rooms[0].size.y, whole.size.y])
+	hud.set_feeds(true, true)
+	hud.place_feeds()
+	equal(hud.tree_room(), whole, "folded again: the whole room at once")
 	hud.free()
 
 
