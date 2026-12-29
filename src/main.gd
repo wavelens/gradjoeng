@@ -591,8 +591,8 @@ func _home_camera() -> void:
 
 
 ## Esc closes what is open, topmost first: a pending arm's confirm box, then the panel opened last
-## (the list, the controls panel, the fleet panel). With nothing open it does nothing; it never
-## quits (`q` does).
+## (the list, the controls panel, the fleet band's details, folded back to the strip). With nothing open it does
+## nothing; it never quits (`q` does).
 func _escape() -> void:
 	if controls_panel.visible and controls_panel.desk.pending:
 		controls_panel.desk.cancel(ApiSource.now())
@@ -603,7 +603,7 @@ func _escape() -> void:
 		"controls":
 			controls_panel.toggle()
 		"fleet":
-			_show_fleet_panel(false)
+			_set_fleet_details(false)
 
 
 func _panel_showing(name: String) -> bool:
@@ -613,7 +613,7 @@ func _panel_showing(name: String) -> bool:
 		"controls":
 			return controls_panel.visible
 		"fleet":
-			return fleet_panel != null and fleet_panel.visible
+			return fleet_panel != null and fleet_panel.visible and fleet_panel.details
 	return false
 
 
@@ -754,7 +754,9 @@ func _tree_step(delta: float) -> void:
 	tree_overlay.show_tree(_tree_placed, TreeLayout.eased())
 
 
-## `b`, the band's toggle or its tab cycles the band: the strip, the strip with the host tiles, hidden.
+## `b`, the band's toggle or its tab toggles the band between its two states: the one-line
+## strip and the strip with the host tiles (details); the band never hides while the connection
+## has a fleet feed (a band the feed left is brought back as the strip).
 func _on_fleet_requested() -> void:
 	if fleet_panel and system.feed.shown():
 		_cycle_fleet_panel()
@@ -762,23 +764,31 @@ func _on_fleet_requested() -> void:
 
 func _cycle_fleet_panel() -> void:
 	if not fleet_panel.visible:
-		fleet_panel.details = false
 		_show_fleet_panel(true)
+		_set_fleet_details(false)
 		hud.flash("b: fleet strip")
 	elif not fleet_panel.details:
-		fleet_panel.details = true
+		_set_fleet_details(true)
 		hud.flash("b: fleet details")
 	else:
-		_show_fleet_panel(false)
-		hud.flash("b: fleet hidden")
+		_set_fleet_details(false)
+		hud.flash("b: fleet strip")
+
+
+## The band's details (the host tiles) on or off: with them on the band counts as an open panel
+## (Esc folds it back to the strip, topmost first); as the strip it is no panel to close.
+func _set_fleet_details(on: bool) -> void:
+	fleet_panel.details = on
+	if on:
+		panels.opened("fleet")
+	else:
+		panels.closed("fleet")
 
 
 func _show_fleet_panel(on: bool) -> void:
 	_band_open = on
 	fleet_panel.visible = on
-	if on:
-		panels.opened("fleet")
-	else:
+	if not on:
 		panels.closed("fleet")
 
 

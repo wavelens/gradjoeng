@@ -179,7 +179,7 @@ With `--events-url` (or `--url` through a bridge that serves `/events`; a server
 | `+` / `-` | Replay speed |
 | `f` | The tree view on or off, with a glide between the two; see [Tree view](#tree-view) |
 | `g` | Fold the headline and traffic feeds away, or show them again: over the tree, or in their corners of the solar system (the `▸ g log` tab at the bottom left does the same; the tree opens with them folded, the solar system with them shown) |
-| `b` | Cycle the fleet band (with a fleet feed): the one-line strip, the strip with the host tiles (details), hidden; the strip's toggle (`▸ b details`, then `▾ b hide`) names the key and does the same on a click, and while the band is hidden a `▸ b fleet` tab at the bottom centre brings it back; a click on a host tile selects that host like a click on its moon |
+| `b` | Toggle the fleet band (with a fleet feed) between the one-line strip and the strip with the host tiles (details); the strip's toggle (`▸ b details`, then `▾ b strip`) names the key and does the same on a click; the band never hides while the feed is there (`Esc` folds the details back to the strip); a click on a host tile selects that host like a click on its moon |
 | `m` | Show or hide the fleet moons (with a fleet feed) |
 | `c` | Show or hide the controls panel (with a control server) |
 | `l` | Show or hide the list: every selectable body with a filter box; `↑`/`↓` (`j`/`k` outside the box) move, `Enter` locks the camera on the row, `Tab` leaves the box, `Esc` closes |
@@ -187,7 +187,7 @@ With `--events-url` (or `--url` through a bridge that serves `/events`; a server
 | `d` `u` `i` `x` `k` `h` … | The controls' own keys (controls panel open): arm on the first press, fire on the second within the window. A control the server spells with a key of this table's own (`a` `b` `c` `f` `g` `l` `m` `q` `y`) yields: the key keeps its meaning, the control keeps its button and loses its key |
 | `Home` or `0` | The resting framing again: the camera lets go of a followed body, eases back to the front of the system at its gentle tilt and slides out to hold the whole system (the framing a connection with a fleet feed opens with) |
 | `F11` | Fullscreen |
-| `Esc` | Close what is open, topmost first: a pending arm's confirm box, then the panel opened last (the list, the controls panel, the fleet panel); with nothing open it does nothing, and it never quits |
+| `Esc` | Close what is open, topmost first: a pending arm's confirm box, then the panel opened last (the list, the controls panel, the fleet band's details, folded back to the strip); with nothing open it does nothing, and it never quits |
 | Drag / wheel | Orbit the camera around the body it is locked on / zoom toward it; the camera is always centred on a body (the server when none is followed) and never pans into empty space. At rest it looks at the system from the front, tilted gently above its plane, so the rings read as rings and the gates face it; `Home` brings that back after a drag |
 | Click | Follow the body under the pointer (the server, a worker, a cache, an evaluation, a build, a fleet moon); the same body again returns to the server. A followed body that leaves hands the camera to its parent (a build's evaluation) or the server, with a short glide |
 | `q` | Quit |

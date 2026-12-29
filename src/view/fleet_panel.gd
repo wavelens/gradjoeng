@@ -21,7 +21,7 @@ extends Control
 ## ring's legend when the window has room, and a heartbeat dot for the feed.
 
 signal host_selected(name: String)
-## The strip's toggle was clicked: the band moves on as `b` would (details, then hidden).
+## The strip's toggle was clicked: the band moves on as `b` would (details, then the strip again).
 signal cycle_requested
 
 const MARGIN := Vector2(14, 8)
@@ -170,7 +170,7 @@ static func meter_short(started: int, finished: int) -> String:
 
 ## The strip's toggle names the key and what it does next: the host tiles, then hiding the band.
 static func toggle_text(open: bool) -> String:
-	return "▾ b hide" if open else "▸ b details"
+	return "▾ b strip" if open else "▸ b details"
 
 
 ## Whether the feed is answering on time with something to show (then the strip shows the dot alone).
