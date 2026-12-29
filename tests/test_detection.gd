@@ -10,6 +10,7 @@ func test_every_beat_is_snappy() -> void:
 		var beat: Vector2 = Detection.BEATS[name]
 		check(beat.y <= 0.2 + 1e-5, "%s lasts %.2fs" % [name, beat.y])
 		check(beat.x + beat.y <= Detection.DURATION + 1e-5, "%s ends inside the detection" % name)
+		check(name == "exit" or beat.x + beat.y <= Detection.IDENTIFY + Detection.SOLVE, "%s is over before the hold" % name)
 
 
 func test_beats_progress_from_zero_to_one() -> void:
@@ -41,23 +42,27 @@ func test_name_decodes_out_of_noise_and_settles() -> void:
 	equal(Detection.decoded(name, 0.0, 5), "")
 
 
-func test_solver_narrows_candidates_to_one() -> void:
-	check(Detection.candidates(Detection.IDENTIFY) > 500, "wide search first")
-	equal(Detection.candidates(Detection.IDENTIFY + Detection.SOLVE), 1)
+func test_the_pill_holds_long_enough_to_read() -> void:
+	var exit: Vector2 = Detection.BEATS["exit"]
+	var decoded := Detection.IDENTIFY + Detection.SOLVE
+	check(exit.x - decoded >= 5.0, "the decoded pill holds for %.2fs" % (exit.x - decoded))
+	check(Detection.DURATION - (exit.x + exit.y) >= 0.0 and Detection.DURATION - (exit.x + exit.y) < 0.05, "the detection ends with its exit")
+	check(decoded <= 1.2, "the name still decodes within %.2fs" % decoded)
+	check(not Detection.holding(decoded - 0.01) and Detection.holding(decoded) and Detection.holding(exit.x) and not Detection.holding(exit.x + 0.01), "the hold runs from the decode to the exit")
 
 
-func test_confidence_climbs_to_near_certainty() -> void:
-	check(Detection.confidence(0.0) < 30.0, "starts uncertain")
-	check(Detection.confidence(Detection.IDENTIFY + Detection.SOLVE) > 97.0, "certain when solved")
-	check(Detection.confidence(Detection.IDENTIFY + Detection.SOLVE) <= 100.0, "bounded")
-
-
-func test_bits_are_binary_stable_per_slot_and_flicker_between_slots() -> void:
-	var bits := Detection.bits(7, 3, 12)
-	equal(bits.length(), 12)
-	check(Array(bits.split("")).all(func(c): return c == "0" or c == "1"), "binary only: %s" % bits)
-	equal(Detection.bits(7, 3, 12), bits)
-	check(Detection.bits(7, 4, 12) != bits, "changes with the next slot")
+func test_nothing_tears_or_flickers_during_the_hold() -> void:
+	var from := Detection.IDENTIFY + Detection.SOLVE
+	var exit: Vector2 = Detection.BEATS["exit"]
+	var steady := Detection.stream(3, from + 0.3, 16)
+	equal(steady.length(), 16)
+	for step in 200:
+		var age := lerpf(from, exit.x, step / 199.0)
+		for seed in 5:
+			equal(Detection.distortion(age, seed), 0.0, "no distortion at %.2fs" % age)
+		if age >= from + 0.3 and age <= Detection.DURATION - 0.3:
+			equal(Detection.stream(3, age, 16), steady, "the stream is steady at %.2fs" % age)
+	check(Detection.stream(3, 0.3, 16) != Detection.stream(3, 0.3 + 5.0 / Detection.FLICKER, 16) or Detection.stream(3, 0.4, 16) != Detection.stream(3, 0.4 + 7.0 / Detection.FLICKER, 16), "the stream flickers while it decodes")
 
 
 func test_streams_calculate_quickly_then_uncalculate() -> void:

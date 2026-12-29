@@ -22,9 +22,13 @@ class WorkerMessage:
 
 class WorkersConnected:
 	var cpu_loads: Dictionary
+	## What each listed worker offers, by id: {systems: PackedStringArray, assigned: int, slots: int}
+	## (only the parts the list carries).
+	var offers: Dictionary
 
-	func _init(p_cpu_loads: Dictionary) -> void:
+	func _init(p_cpu_loads: Dictionary, p_offers: Dictionary = {}) -> void:
 		cpu_loads = p_cpu_loads
+		offers = p_offers
 
 
 class WorkerLink:
@@ -210,6 +214,10 @@ class EvaluationDescribed:
 
 class CachesListed:
 	var caches: Dictionary
+	## What the list says about each cache beyond its name, by id: {priority: int, public: bool,
+	## storage_gb: int} (only the parts the list carries).
+	var facts: Dictionary
 
-	func _init(p_caches: Dictionary) -> void:
+	func _init(p_caches: Dictionary, p_facts: Dictionary = {}) -> void:
 		caches = p_caches
+		facts = p_facts

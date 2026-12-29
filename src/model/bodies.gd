@@ -65,6 +65,11 @@ class Worker:
 	var offline_seconds := 0.0
 	var link := 1.0
 	var born: float
+	## What the worker list says the worker offers: the systems it builds for, the jobs assigned
+	## to it and how many it takes at once (-1 while the list has not said).
+	var systems: PackedStringArray = []
+	var assigned := -1
+	var slots := -1
 
 	var unstable: bool:
 		get:
@@ -88,6 +93,11 @@ class Cache:
 	## Builds whose dot landed here this session.
 	var landed := 0
 	var born: float
+	## What the cache list says about the cache: its priority and whether it is public (null
+	## while the list has not said), its storage limit in GB (0 for none or unknown).
+	var priority: Variant = null
+	var public: Variant = null
+	var storage_gb := 0
 
 	func _init(p_id: String, p_born: float) -> void:
 		id = p_id

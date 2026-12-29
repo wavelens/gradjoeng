@@ -22,6 +22,17 @@ func test_cache_names_from_cache_list() -> void:
 	equal(NameDirectory.cache_names(null, false), {})
 
 
+func test_cache_facts_from_cache_list() -> void:
+	var answer := {"items": [{"id": "c1", "name": "main", "public": true, "priority": 40.0, "max_storage_gb": 500.0}, {"id": "c2", "name": "x", "public": false, "max_storage_gb": 0.0}, {"id": "c3", "name": "y"}, {"name": "z", "priority": 1.0}], "total": 4.0}
+	equal(NameDirectory.cache_facts(answer), {"c1": {"priority": 40, "public": true, "storage_gb": 500}, "c2": {"public": false}})
+	equal(NameDirectory.cache_facts(null), {})
+	var world := World.new()
+	world.apply(Effects.CachesListed.new(NameDirectory.cache_names(answer, false), NameDirectory.cache_facts(answer)))
+	equal([world.caches["c1"].priority, world.caches["c1"].public, world.caches["c1"].storage_gb], [40, true, 500])
+	equal([world.caches["c2"].priority, world.caches["c2"].public, world.caches["c2"].storage_gb], [null, false, 0])
+	equal([world.caches["c3"].priority, world.caches["c3"].public], [null, null])
+
+
 func test_worker_names_from_board_workers() -> void:
 	equal(NameDirectory.worker_names([{"id": "w1", "name": "builder-01"}, {"id": "w2"}, {"id": null, "name": "x"}]), {"w1": "builder-01"})
 	equal(NameDirectory.worker_names("garbage"), {})

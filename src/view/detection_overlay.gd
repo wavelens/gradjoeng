@@ -14,6 +14,9 @@ const PILL_WIDTH := 172.0
 const PILL_HEIGHT := 42.0
 const STREAMS := 4
 const COLUMN_ROWS := 4
+const PILL_PADDING := 10.0
+const FACT_SIZES: PackedInt32Array = [7, 6]
+const FACT_DELAY := 0.15
 
 var _targets: Array[Dictionary] = []
 var _pill := StyleBoxFlat.new()
@@ -33,11 +36,11 @@ func track(world: World, camera: Camera3D) -> void:
 	_targets.clear()
 	for worker in world.workers.values():
 		var radius: float = WorldView.PROXY_ASTEROID_RADIUS if worker.is_proxy_worker else WorldView.WORKER_RADIUS * worker.attach_amount
-		_add(camera, worker.position, radius, world.time - worker.born, "PROXY" if worker.is_proxy_worker else "WORKER", world.worker_label(worker))
+		_add(camera, world, worker, radius, "PROXY" if worker.is_proxy_worker else "WORKER", world.worker_label(worker))
 	for evaluation in world.evaluations.values():
-		_add(camera, evaluation.position, WorldView.EVALUATION_RADIUS, world.time - evaluation.born, "EVALUATION", evaluation.label)
+		_add(camera, world, evaluation, WorldView.EVALUATION_RADIUS, "EVALUATION", evaluation.label)
 	for cache in world.caches.values():
-		_add(camera, cache.position, WorldView.CACHE_RADIUS, world.time - cache.born, "CACHE", world.cache_label(cache))
+		_add(camera, world, cache, WorldView.CACHE_RADIUS, "CACHE", world.cache_label(cache))
 	queue_redraw()
 
 
@@ -45,13 +48,19 @@ func track(world: World, camera: Camera3D) -> void:
 var shift := Vector3.ZERO
 
 
-func _add(camera: Camera3D, p_at: Vector3, radius: float, age: float, kind: String, name: String) -> void:
-	var at := p_at + shift
-	if not Detection.active(age) or camera.is_position_behind(at):
+## A body (a worker, an evaluation or a cache) the camera still identifies gets a reticle, with
+## what the model knows about it for the pill (DetectionFacts).
+func _add(camera: Camera3D, world: World, body: Variant, radius: float, kind: String, name: String) -> void:
+	var age: float = world.time - body.born
+	if not Detection.active(age):
+		return
+	var at: Vector3 = body.position + shift
+	if camera.is_position_behind(at):
 		return
 	var center := camera.unproject_position(at)
 	var edge := camera.unproject_position(at + camera.global_basis.x * radius)
-	_targets.append({"center": center, "radius": maxf(center.distance_to(edge) * 1.8, 12.0), "age": age, "kind": kind, "name": name, "seed": hash(name)})
+	_targets.append({"center": center, "radius": maxf(center.distance_to(edge) * 1.8, 12.0), "age": age, "kind": kind, "name": name, "seed": hash(name),
+		"state": DetectionFacts.state_of(world, body), "tone": DetectionFacts.tone_of(body, INK), "facts": DetectionFacts.facts(world, body)})
 
 
 func tracking() -> bool:
@@ -123,14 +132,19 @@ func _reticle(target: Dictionary) -> void:
 	style.bg_color = Color(PANEL, PANEL.a * fade)
 	style.border_color = Color(INK, 0.18 * fade)
 	draw_style_box(style, rect)
-	var text_left := rect.position.x + 10.0
+	var text_left := rect.position.x + PILL_PADDING
 	var kind := Detection.beat(age, "kind")
 	if kind >= 1.0 or (kind > 0.0 and int(age * 60.0) % 2 == 0):
 		draw_string(Hud.sans(true), Vector2(text_left, rect.position.y + 12.0), target.kind, HORIZONTAL_ALIGNMENT_LEFT, width - 20.0, 7, Color(ACCENT, fade))
-	draw_string(Hud.sans(), Vector2(text_left, rect.position.y + 12.0), "%.1f%%" % Detection.confidence(age), HORIZONTAL_ALIGNMENT_RIGHT, width - 20.0, 7, Color(INK, 0.55 * fade))
+	if kind >= 1.0 and target.state:
+		draw_string(Hud.sans(), Vector2(text_left, rect.position.y + 12.0), target.state, HORIZONTAL_ALIGNMENT_RIGHT, width - 20.0, 7, Color(target.tone, 0.7 * fade))
 	var solved := Detection.solving(age) >= 1.0
 	draw_string(Hud.monospace(), Vector2(text_left, rect.position.y + 25.0), Detection.decoded(target.name, age, target.seed), HORIZONTAL_ALIGNMENT_LEFT, width - 20.0, 10, Color(INK if solved else ACCENT, 0.95 * fade))
-	draw_string(Hud.monospace(), Vector2(text_left, rect.position.y + 36.0), _solver_line(target, age), HORIZONTAL_ALIGNMENT_LEFT, width - 20.0, 6, Color(INK, 0.45 * fade))
+	var room := PILL_WIDTH - PILL_PADDING * 2.0
+	var fact_size := DetectionFacts.size_for(target.facts, Hud.monospace(), FACT_SIZES, room)
+	var fact_line := DetectionFacts.fit(target.facts, Hud.monospace(), fact_size, room)
+	if fact_line:
+		draw_string(Hud.monospace(), Vector2(text_left, rect.position.y + 36.0), Detection.decoded(fact_line, age - FACT_DELAY, target.seed + 1), HORIZONTAL_ALIGNMENT_LEFT, width - 20.0, fact_size, Color(INK, 0.8 * fade))
 	var column_x := rect.end.x + 6.0 if side > 0.0 else rect.position.x - 38.0
 	for row in COLUMN_ROWS:
 		var line := Detection.stream(target.seed * 31 + row, age, 8, Detection.IDENTIFY + row * 0.04)
@@ -144,13 +158,6 @@ static func _expo(t: float) -> float:
 static func _back(t: float) -> float:
 	var overshoot := 1.70158
 	return 1.0 + (overshoot + 1.0) * pow(t - 1.0, 3.0) + overshoot * pow(t - 1.0, 2.0)
-
-
-func _solver_line(target: Dictionary, age: float) -> String:
-	var progress := Detection.solving(age)
-	var digest: int = Detection.bits(target.seed, int(age * Detection.FLICKER), 32).bin_to_int() if progress < 1.0 else target.seed & 0xFFFFFFFF
-	var residual := 0.5 * pow(1.0 - progress, 2.0) + 0.0004
-	return "H %08x  M %d/%d  ε %.4f" % [digest, Detection.candidates(age), Detection.SEARCH, residual]
 
 
 func _fragments(target: Dictionary, center: Vector2, radius: float, fade: float) -> void:

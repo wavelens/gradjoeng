@@ -181,6 +181,7 @@ func apply(effect: Variant) -> void:
 		_pace(effect)
 	elif effect is Effects.WorkersConnected:
 		_workers_connected(effect.cpu_loads)
+		_workers_offer(effect.offers)
 	elif effect is Effects.WorkerProxyLink:
 		ProxyAsteroids.worker_proxy_changed(self, effect)
 	elif effect is Effects.WorkerLink:
@@ -216,6 +217,7 @@ func apply(effect: Variant) -> void:
 		_describe(effect)
 	elif effect is Effects.CachesListed:
 		_list_caches(effect.caches)
+		_note_caches(effect.facts)
 	elif effect is Effects.Headline:
 		var line := Bodies.Headline.new(effect.text, effect.tone, time, effect.subject, effect.fallback)
 		line.indent = maxi(effect.text.find("{0}"), 0)
@@ -440,6 +442,33 @@ func _workers_connected(cpu_loads: Dictionary) -> void:
 		worker.worker_absent_list_count += 1
 		if worker.worker_absent_list_count > 1:
 			worker.connected = false
+
+
+## What the worker list says each worker offers (its systems, assigned jobs and slots), kept on
+## the bodies the view has.
+func _workers_offer(offers: Dictionary) -> void:
+	for id in offers:
+		var worker: Bodies.Worker = workers.get(id)
+		if worker == null:
+			continue
+		var offer: Dictionary = offers[id]
+		if offer.has("systems"):
+			worker.systems = offer["systems"]
+		worker.assigned = int(offer.get("assigned", worker.assigned))
+		worker.slots = int(offer.get("slots", worker.slots))
+
+
+## What the cache list says about each cache (priority, public, storage limit), kept on the
+## bodies the view has.
+func _note_caches(facts: Dictionary) -> void:
+	for id in facts:
+		var cache: Bodies.Cache = caches.get(id)
+		if cache == null:
+			continue
+		var fact: Dictionary = facts[id]
+		cache.priority = fact.get("priority", cache.priority)
+		cache.public = fact.get("public", cache.public)
+		cache.storage_gb = int(fact.get("storage_gb", cache.storage_gb))
 
 
 func _active_evaluations(active: Effects.ActiveEvaluations) -> void:

@@ -49,6 +49,27 @@ static func cache_names(answer: Variant, only_public: bool) -> Dictionary:
 	return names
 
 
+## What the cache list says about each cache beyond its name: its priority, whether it is public
+## and its storage limit in GB, by id; only the parts a row carries.
+static func cache_facts(answer: Variant) -> Dictionary:
+	var facts := {}
+	for cache in rows(answer.get("items") if answer is Dictionary else answer):
+		if not cache.get("id") is String:
+			continue
+		var fact := {}
+		var priority: Variant = EventParser.optional_number(cache, "priority")
+		if priority != null:
+			fact["priority"] = int(priority)
+		if cache.get("public") is bool:
+			fact["public"] = cache["public"]
+		var storage: Variant = EventParser.optional_number(cache, "max_storage_gb")
+		if storage != null and storage > 0.0:
+			fact["storage_gb"] = int(storage)
+		if not fact.is_empty():
+			facts[cache["id"]] = fact
+	return facts
+
+
 static func worker_names(answer: Variant) -> Dictionary:
 	var names := {}
 	for worker in rows(answer):
@@ -174,7 +195,7 @@ func _refresh() -> void:
 func _fetch_caches(page: int) -> void:
 	_fetch("%s?per_page=%d&page=%d" % [CACHES_PATH, PAGE_SIZE, page], _headers, func(answer: Variant) -> void:
 		var caches := cache_names(answer, _hide_private_names)
-		effects_ready.emit([Effects.CachesListed.new(caches)])
+		effects_ready.emit([Effects.CachesListed.new(caches, cache_facts(answer))])
 		if not caches.is_empty() and answer is Dictionary and page * PAGE_SIZE < EventParser.number(answer, "total"):
 			_fetch_caches(page + 1))
 

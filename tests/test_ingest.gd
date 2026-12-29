@@ -101,6 +101,22 @@ func test_board_workers_become_the_connected_workers() -> void:
 	equal(MetricsPoll.workers_connected(null), [])
 
 
+func test_board_workers_say_what_each_worker_offers() -> void:
+	var effects := MetricsPoll.workers_connected([
+		{"id": "w1", "cpu_usage_pct": 42.5, "architectures": ["x86_64-linux", "i686-linux", 3.0, ""], "assigned_jobs": 3.0, "max_concurrent_builds": 16.0},
+		{"id": "w2", "cpu_usage_pct": null, "architectures": [], "max_concurrent_builds": 4.0},
+		{"id": "w3", "cpu_usage_pct": 1.0},
+	])
+	equal(effects[0].offers, {"w1": {"systems": PackedStringArray(["x86_64-linux", "i686-linux"]), "assigned": 3, "slots": 16}, "w2": {"slots": 4}})
+	var world := World.new()
+	world.apply(effects[0])
+	equal([Array(world.workers["w1"].systems), world.workers["w1"].assigned, world.workers["w1"].slots], [["x86_64-linux", "i686-linux"], 3, 16])
+	equal([Array(world.workers["w2"].systems), world.workers["w2"].assigned, world.workers["w2"].slots], [[], -1, 4])
+	equal([Array(world.workers["w3"].systems), world.workers["w3"].assigned, world.workers["w3"].slots], [[], -1, -1])
+	world.apply(Effects.WorkersConnected.new({"w1": 10.0}))
+	equal([Array(world.workers["w1"].systems), world.workers["w1"].slots], [["x86_64-linux", "i686-linux"], 16], "a list without the offer keeps what was known")
+
+
 func test_worker_network_is_upload_plus_download() -> void:
 	var effects := MetricsPoll.worker_networks({"workers": [
 		{"worker_id": "w1", "upload_speed_mbps": 80.5, "download_speed_mbps": 8.0, "disk_speed_mbps": 3.0},
