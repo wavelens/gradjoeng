@@ -13,6 +13,9 @@ const TITLE_COLOR := Color("c8beff")
 const SUBTITLE_COLOR := Color("8c96be")
 const BANNER_COLOR := Color("e6dcff")
 const HEADLINE_FADE := 20.0
+## Fades after which the feed calls the stream quiet, and the alpha of that line.
+const QUIET_AFTER := 3.0
+const QUIET_ALPHA := 0.3
 const LOG_GLOW := Color(1, 1, 1, 0.3)
 const MESSAGE_FADE := 6.0
 
@@ -141,6 +144,7 @@ func draw(world: World, transmission: Transmission, camera: Camera3D) -> void:
 	_detections.track(world, camera)
 	_telemetry.show_readout(transmission.telemetry(Time.get_unix_time_from_system(), world.average_network()), transmission.link_degraded)
 	_fill(_headlines, world.headlines, world.time, HEADLINE_FADE, Palette.tone, world.describe)
+	_show_quiet(world)
 	_fill(_messages, world.messages, world.time, MESSAGE_FADE, Palette.message, world.describe)
 	if _banner:
 		_banner.visible = world.banner > 0.0
@@ -167,6 +171,30 @@ func _fill(labels: Array[Label], lines: Array[Bodies.Headline], now: float, fade
 		label.text = describe.call(line)
 		var fade := maxf(1.0 - (now - line.born) / fade_time, 0.15) * (1.0 - row * 0.05)
 		label.modulate = Color(color_of.call(line.tone), fade)
+
+
+## The bottom line of the feed says so when no headline has come yet or every one has long faded,
+## so a quiet stream never looks like a missing feed.
+func _show_quiet(world: World) -> void:
+	if _headlines.is_empty():
+		return
+	var label := _headlines[0]
+	if world.headlines.is_empty():
+		label.text = "no headlines yet"
+	elif world.time - world.headlines[0].born > HEADLINE_FADE * QUIET_AFTER:
+		label.text = "quiet for " + quiet_text(world.time - world.headlines[0].born)
+	else:
+		return
+	label.modulate = Color(1, 1, 1, QUIET_ALPHA)
+
+
+static func quiet_text(seconds: float) -> String:
+	var whole := int(seconds)
+	if whole < 60:
+		return "%ds" % whole
+	if whole < 3600:
+		return "%dm" % (whole / 60)
+	return "%dh%02dm" % [whole / 3600, (whole % 3600) / 60]
 
 
 func _backdrop() -> StyleBoxFlat:
