@@ -25,6 +25,9 @@ const STATUS_COLOR := Color("ff5d5d")
 const DIM_MAX := 0.75
 const DIM_SETTLE := 0.6
 
+## Seconds between two steps of the cost ledger.
+const COST_STEP := 1.0
+
 var index := 0
 var options: Cli.Connection
 var world := World.new()
@@ -34,6 +37,9 @@ var fleet := Fleet.new()
 ## Whether the connection has a fleet feed, and so whether its fleet layers show (FeedGate).
 var feed := FeedGate.new()
 var fleet_health := FleetHealth.new()
+## Who the fleet's machines spent their price on while the console ran (the cost view).
+var cost_ledger := CostLedger.new()
+var _cost_seconds := 0.0
 var fleet_moons: FleetMoons:
 	set(value):
 		fleet_moons = value
@@ -170,6 +176,11 @@ func tick(delta: float, step: float, paused: bool, parents_every: int) -> void:
 			fleet_moons.set_parents(fleet.topology.parents(world))
 		fleet_moons.worker_ring = world.worker_ring
 		fleet_moons.update(step, worker_anchors())
+	_cost_seconds += delta
+	if _cost_seconds >= COST_STEP:
+		if not fleet.stale:
+			cost_ledger.step(fleet.cost, fleet, _cost_seconds)
+		_cost_seconds = 0.0
 	build_links.update(step)
 	pr_links.observe(queue_bodies, fleet, world, build_links, world.time)
 	pr_links.update(step)

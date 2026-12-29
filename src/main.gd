@@ -14,6 +14,12 @@ const STREAM_RESET_AFTER := 30.0
 ## from it, so the console's keys, panels and hit tests work on the current system.
 ## The galaxy, the tree overlay and the ships' hover box are nodes made on first use (never
 ## before _ready), so a console freed without starting leaves no orphan node.
+## The cost view's key (`$`, by the character typed), how often its tags are made again (frames)
+## and how far under each kind of body its tag hangs (pixels, clear of the body's own labels).
+const COST_KEY := 36
+const COST_EVERY := 20
+const COST_DROPS := {"worker": 6.0, "moon": 6.0, "evaluation": 22.0, "cache": 26.0, "ship": 8.0, "build": 6.0}
+
 var galaxy: Node3D:
 	get:
 		if galaxy == null:
@@ -72,6 +78,9 @@ var build_links: BuildLinks:
 var moon_overlay: MoonOverlay
 ## The labels on the activity rings of the moons in focus (RingLabelOverlay, under the tooltip).
 var ring_labels: RingLabelOverlay
+## The cost view (`$`): what every body costs, worn as tags (CostOverlay).
+var cost_overlay: CostOverlay
+var _cost_tick := 0
 var fleet: Fleet:
 	get:
 		return system.fleet
@@ -198,6 +207,9 @@ func _ready() -> void:
 	ring_labels = RingLabelOverlay.new()
 	ring_labels.shields = moon_overlay.shields
 	hud.attach_overlay(ring_labels)
+	cost_overlay = CostOverlay.new()
+	cost_overlay.shields = moon_overlay.shields
+	hud.attach_overlay(cost_overlay)
 	controls_panel = ControlsPanel.new()
 	controls_panel.visible = false
 	controls_panel.configured = options.control_url != ""
@@ -317,6 +329,7 @@ func _apply_system_ui() -> void:
 		fleet_panel.show_fleet(fleet)
 	moon_overlay.band = fleet_panel
 	ring_labels.band = fleet_panel
+	cost_overlay.band = fleet_panel
 	_highlight_key = ""
 	TreeLayout.clear()
 	_tree_placed = {}
@@ -373,6 +386,7 @@ func _process(delta: float) -> void:
 	_track_link_hover()
 	ring_labels.shift = _shift()
 	ring_labels.track(fleet_moons, rig, _focused_moons() if moon_overlay.visible else [], delta)
+	_track_costs()
 	_watch_link()
 	if control_poll:
 		control_state = controls.header(ApiSource.now())
@@ -545,6 +559,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		_escape()
 		get_viewport().set_input_as_handled()
 		return
+	if event.unicode == COST_KEY and not celestial_list.visible:
+		_toggle_costs()
+		get_viewport().set_input_as_handled()
+		return
 	if hud.log_key(event.keycode, get_viewport().get_mouse_position()) or _list_key(event.keycode) or _control_key(event.keycode):
 		get_viewport().set_input_as_handled()
 		return
@@ -577,6 +595,86 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_window().mode = Window.MODE_WINDOWED if fullscreen else Window.MODE_FULLSCREEN
 		KEY_Q:
 			get_tree().quit()
+
+
+## `$` shows or hides the cost view; without a feed that carries costs it says so.
+func _toggle_costs() -> void:
+	cost_overlay.visible = not cost_overlay.visible
+	_cost_tick = 0
+	if not cost_overlay.visible:
+		hud.flash("$: cost view off")
+	elif fleet.cost.any():
+		hud.flash("$: cost view (estimates at %s, not a bill)" % fleet.cost.basis)
+	else:
+		hud.flash("$: cost view on, but this system's feed carries no costs")
+
+
+## The cost view's frame: the tags made again every COST_EVERY frames (what each body costs
+## now, the picked body's larger), their places every frame.
+func _track_costs() -> void:
+	if not cost_overlay.visible:
+		return
+	if _cost_tick % COST_EVERY == 0:
+		cost_overlay.show_tags(_cost_tags())
+	_cost_tick += 1
+	cost_overlay.tree = TreeLayout.blend > 0.5
+	cost_overlay.track(rig, _shift(), _cost_place)
+
+
+func _cost_tags() -> Array[Dictionary]:
+	var rows: Array[Dictionary] = []
+	var cost := fleet.cost
+	if not cost.any():
+		return rows
+	var now := ApiSource.now()
+	var zone: Dictionary = Time.get_time_zone_from_system()
+	var day_from := Cost.day_start(now, float(zone.get("bias", 0)) * 60.0)
+	var bodies: Array = [["sun", "", ""]]
+	for id in world.workers:
+		bodies.append(["worker", id, ""])
+	if fleet_moons and moon_overlay.visible:
+		for name in fleet_moons.moons:
+			bodies.append(["moon", name, ""])
+	for id in world.evaluations:
+		bodies.append(["evaluation", id, ""])
+	for id in world.caches:
+		bodies.append(["cache", id, ""])
+	for entry in queue_bodies.ships():
+		bodies.append(["ship", entry["id"], str(entry["ship"].evaluation)])
+	if focus.active() and focus.kind == "build":
+		bodies.append(["build", focus.id, ""])
+	for body in bodies:
+		var facts := CostFacts.of(body[0], body[1], cost, system.cost_ledger, world, fleet, now, day_from, body[2])
+		if facts.is_empty():
+			continue
+		facts["kind"] = body[0]
+		facts["id"] = body[1]
+		facts["picked"] = focus.active() and focus.is_on(body[0], body[1])
+		facts["drop"] = COST_DROPS.get(body[0], 12.0)
+		rows.append(facts)
+	return rows
+
+
+## Where a tag's body is and how large ({} when it is not there).
+func _cost_place(kind: String, id: String) -> Dictionary:
+	var at: Variant = _position_of(kind, id)
+	if at == null:
+		return {}
+	var radius := 1.0
+	match kind:
+		"sun":
+			radius = World.SUN_RADIUS
+		"worker":
+			radius = WorldView.WORKER_RADIUS
+		"cache":
+			radius = WorldView.CACHE_RADIUS
+		"evaluation":
+			radius = WorldView.EVALUATION_RADIUS
+		"moon":
+			radius = fleet_moons.moons[id].size if fleet_moons and fleet_moons.moons.has(id) else 1.0
+		"build", "ship":
+			radius = 0.3
+	return {"at": at, "radius": radius, "alpha": TreeLayout.alpha(kind, id)}
 
 
 ## Home (or 0) brings the camera back to the resting framing: the lock back on the server (a

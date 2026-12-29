@@ -148,6 +148,8 @@ var evaluations: Array[EvaluationStatus] = []
 var lean := false
 ## The dispatchers, exec hosts and autoscale numbers the feed serves (empty without them).
 var topology := Topology.new()
+## What the fleet's machines cost (the feed's `cost` object; unknown without one).
+var cost := Cost.new()
 var polled_at := ""
 var label := ""
 ## The project this instance builds, as the feed names it (`project`, else its `label`): the
@@ -198,6 +200,7 @@ static func parse(snapshot: Variant) -> Fleet:
 	fleet.stale_since = str(snapshot.get("stale_since", ""))
 	fleet.last_error = str(snapshot.get("last_error", ""))
 	fleet.topology = Topology.parse(snapshot)
+	fleet.cost = Cost.parse(snapshot.get("cost"))
 	for row in _rows(snapshot.get("nodes")):
 		var host := Host.new()
 		host.name = str(row.get("name", ""))
