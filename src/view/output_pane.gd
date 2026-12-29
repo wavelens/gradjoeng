@@ -11,7 +11,9 @@ extends VBoxContainer
 ## page up) holds the view and switches it off, scrolling back to the bottom (the wheel, `]` to
 ## the end) switches it on again, as does a click on it or its key.
 ## Escape codes are stripped; only the newest KEEP characters are laid out (the count says when
-## the oldest were cut).
+## the oldest were cut). A held view stays put as lines come in: when the oldest are cut above
+## it, the box moves up by exactly their height (a hidden label styled like the body measures
+## them at its width), so the line being read does not slide.
 
 const HEIGHT := 170.0
 const PAGE_OVERLAP := 12.0
@@ -31,7 +33,11 @@ var copy_all := CopyButton.new()
 var copy_page := CopyButton.new()
 var follow_button := FollowButton.new()
 var state := ""
+## Characters of the whole text before the shown one (what `newest` cut), for the held view.
+var _from := 0
 var _scroll := ScrollContainer.new()
+## A hidden label styled like the body, for the height of a text at the body's width.
+var _ruler := Label.new()
 var _tile := ColorRect.new()
 ## Whether the box follows the end of a growing text (until scrolled up).
 var follow := true
@@ -81,6 +87,10 @@ func _init() -> void:
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_scroll.add_child(body)
 	_scroll.get_v_scroll_bar().value_changed.connect(scrolled)
+	_style(_ruler, 9, FactCard.TEXT)
+	_ruler.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	_ruler.visible = false
+	add_child(_ruler)
 	visible = false
 
 
@@ -141,14 +151,56 @@ static func newest(text: String) -> Array:
 	return [kept.substr(line + 1) if line >= 0 else kept, true]
 
 
-## Shows a text under a caption: `state_` is live, done or error; `note` joins the count.
+## The text cut from the top of the shown text between two showings of a growing text: the old
+## shown text began `old_from` characters into the whole, the new one `new_from`; "" when
+## nothing was cut, or when the new text does not carry the old one on (another text, or one
+## that started over), so a held view has nothing to move over.
+static func cut_between(old_body: String, old_from: int, new_body: String, new_from: int) -> String:
+	var cut := new_from - old_from
+	if cut <= 0 or cut > old_body.length() or not new_body.begins_with(old_body.substr(cut)):
+		return ""
+	return old_body.substr(0, cut)
+
+
+## The height the body gives a text's wrapped lines at its width (a trailing newline ends the
+## last line, it is not one more): the ruler lays the text out with one more line and measures.
+func text_height(text: String) -> float:
+	if text.is_empty():
+		return 0.0
+	var measured := text.substr(0, text.length() - 1) if text.ends_with("\n") else text
+	return _ruler_height(measured + "\nz") - _ruler_height("z")
+
+
+func _ruler_height(text: String) -> float:
+	_ruler.size = Vector2(maxf(body.size.x, 1.0), 0.0)
+	_ruler.text = text
+	return _ruler.get_minimum_size().y
+
+
+## Moves a held view up by `pixels` (the height of the lines cut above it), so that what it
+## shows stays put; the move is the pane's own, not read as a scroll.
+func hold_over(pixels: float) -> void:
+	if pixels <= 0.0:
+		return
+	_pinning = true
+	_scroll.scroll_vertical = maxi(_scroll.scroll_vertical - int(roundf(pixels)), 0)
+	_pinning = false
+
+
+## Shows a text under a caption: `state_` is live, done or error; `note` joins the count. A held
+## view moves up by what `newest` cut above it since the last showing.
 func show_text(caption: String, text: String, state_: String, note: String = "") -> void:
 	caption_label.text = caption
 	caption_label.tooltip_text = caption
 	state = state_
 	_tile.color = STATES.get(state_, FactCard.TEXT)
-	var shown: Array = newest(plain(text))
-	body.text = shown[0]
+	var whole := plain(text)
+	var shown: Array = newest(whole)
+	var text_shown: String = shown[0]
+	var from := whole.length() - text_shown.length()
+	var cut := cut_between(body.text, _from, text_shown, from) if visible else ""
+	body.text = text_shown
+	_from = from
 	var lines := line_count(shown[0])
 	var words := PackedStringArray(["%d line%s" % [lines, "" if lines == 1 else "s"]])
 	if note:
@@ -159,10 +211,13 @@ func show_text(caption: String, text: String, state_: String, note: String = "")
 	visible = true
 	if follow:
 		_stick = 3
+	elif not cut.is_empty():
+		hold_over(text_height(cut))
 
 
 func clear() -> void:
 	body.text = ""
+	_from = 0
 	caption_label.text = ""
 	count_label.text = ""
 	state = ""
@@ -170,28 +225,30 @@ func clear() -> void:
 	visible = false
 
 
-## The lines in view: those whose wrapped height meets the box's window from `top` (the
-## scroll's place when negative) down HEIGHT; the end of a followed log is its tail.
+## The lines in view: those whose wrapped height (text_height) meets the box's window from `top`
+## (the scroll's place when negative) down HEIGHT; the end of a followed log is its tail.
 func page_text(top: float = -1.0) -> String:
 	var text := body.text
 	if text.is_empty():
 		return ""
 	if top < 0.0:
 		top = float(_scroll.scroll_vertical)
-	var font := Hud.monospace()
-	var line_height := maxf(float(body.get_line_height()), 1.0)
-	var avail := maxf(body.size.x, 1.0)
 	var bottom := top + HEIGHT
 	var y := 0.0
 	var kept := PackedStringArray()
 	for line in text.split("\n"):
-		var height := maxf(1.0, ceilf(font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x / avail)) * line_height
+		var height := maxf(text_height(line), 1.0)
 		if y + height > top and y < bottom:
 			kept.append(line)
 		y += height
 		if y >= bottom:
 			break
 	return "\n".join(kept)
+
+
+## The first line in view (the page's first), as a held view's check.
+func top_line() -> String:
+	return page_text().get_slice("\n", 0)
 
 
 ## Pages the box (`[` up, `]` down); paging up stops the box following the end, paging to the end

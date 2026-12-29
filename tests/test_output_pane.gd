@@ -92,3 +92,76 @@ func test_the_pane_follows_the_newest_line_until_scrolled_up_and_again_at_the_bo
 	pane.clear()
 	check(pane.follow, "cleared: the next output follows again")
 	panel.free()
+
+
+static func _log_lines(count: int, start: int = 0) -> String:
+	var text := ""
+	for index in count:
+		text += "line %05d of the build log, %s\n" % [start + index, "x".repeat(20 + (index * 7) % 90)]
+	return text
+
+
+func test_the_cut_above_a_held_view_is_what_the_new_text_no_longer_shows() -> void:
+	equal(OutputPane.cut_between("one\ntwo\n", 0, "one\ntwo\nthree\n", 0), "", "nothing cut: nothing to move over")
+	equal(OutputPane.cut_between("one\ntwo\n", 0, "two\nthree\n", 4), "one\n", "the oldest line cut above the view")
+	equal(OutputPane.cut_between("one\ntwo\n", 0, "other\n", 4), "", "a text that does not carry the old one on")
+	equal(OutputPane.cut_between("one\ntwo\n", 8, "one\ntwo\n", 0), "", "a text that started over")
+	var pane := OutputPane.new()
+	pane.body.size = Vector2(260.0, 0.0)
+	equal(pane.text_height(""), 0.0)
+	var one := pane.text_height("a")
+	check(one > 0.0, "a line has a height")
+	equal(pane.text_height("a\n"), one, "a trailing newline ends the line, it is not one more")
+	equal(pane.text_height("a\nb"), 2.0 * one, "two lines")
+	equal(pane.text_height("a\n\n"), 2.0 * one, "an empty line counts")
+	check(pane.text_height("x".repeat(300)) > one, "a long line wraps at the body's width")
+	pane.free()
+
+
+## The pane in the live tree (the headless layout is real): a long log shown, the view scrolled
+## up, lines coming in leave the top line where it is, with and without the oldest cut above it.
+func test_a_held_view_keeps_its_top_line_as_lines_come_in_even_as_the_oldest_are_cut() -> void:
+	var tree: SceneTree = Engine.get_main_loop()
+	var pane := OutputPane.new()
+	pane.size = Vector2(420.0, 220.0)
+	tree.root.add_child(pane)
+	var text := _log_lines(300)
+	pane.show_text("log · build 01a2b5c5", text, "live")
+	for frame in 4:
+		await tree.process_frame
+	var bar := pane._scroll.get_v_scroll_bar()
+	check(bar.max_value > 3000.0, "a long log laid out: %.0f px" % bar.max_value)
+	check(pane.follow and OutputPane.at_end(pane._scroll.scroll_vertical, bar.max_value, bar.page), "followed to the end")
+	pane._scroll.scroll_vertical = 1500
+	await tree.process_frame
+	check(not pane.follow, "scrolled up: held")
+	var top := pane.top_line()
+	check(top.begins_with("line 00"), "a line of the log in view: %s" % top)
+	for round in 4:
+		text += _log_lines(30, 300 + round * 30)
+		pane.show_text("log · build 01a2b5c5", text, "live")
+		await tree.process_frame
+	equal(pane.top_line(), top, "no cut: the top line stays as 120 lines come in")
+	equal(pane._scroll.scroll_vertical, 1500, "and the scroll with it")
+	text = _log_lines(1500)
+	pane.show_text("log · build 01a2b5c5", text, "live")
+	for frame in 3:
+		await tree.process_frame
+	check(pane.count_label.text.ends_with(" · oldest cut") and pane._from > 0, "a log past KEEP: the oldest cut")
+	pane._scroll.scroll_vertical = 9000
+	await tree.process_frame
+	top = pane.top_line()
+	var cut_before: int = pane._from
+	for round in 4:
+		text += _log_lines(30, 1500 + round * 30)
+		pane.show_text("log · build 01a2b5c5", text, "live")
+		await tree.process_frame
+	check(pane._from > cut_before and pane.body.text.contains(top), "more cut above as lines came in, the line in view still there")
+	equal(pane.top_line(), top, "the top line stays as the oldest are cut above it")
+	check(pane._scroll.scroll_vertical > 0 and pane._scroll.scroll_vertical < 9000, "the box moved up by the cut: %d" % pane._scroll.scroll_vertical)
+	pane.set_follow(true)
+	for frame in 4:
+		await tree.process_frame
+	check(OutputPane.at_end(pane._scroll.scroll_vertical, bar.max_value, bar.page), "following again: pinned to the end")
+	tree.root.remove_child(pane)
+	pane.free()
