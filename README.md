@@ -47,7 +47,7 @@ nix run .#gradjoeng -- --file events/1.log
 | `--size WxH` | `1280x800` | Window size |
 | `--fullscreen` | off | Start in fullscreen |
 | `--banner DECT` | hidden | "See your Nix Flake building" banner with Matrix and Dect number after idle time; `""` omits the Dect |
-| `--fleet-url URL` | `<url>/fleet`, probed | JSON feed of the build fleet behind the workers (a Slurm cluster, for example), shown as moons and a band under the Gradient view; with `--url` alone the server's `/fleet` is probed and the fleet layers stay off unless it answers as a feed; see [Slurm fleet view](#slurm-fleet-view) |
+| `--fleet-url URL` | `<url>/fleet`, probed | JSON feed of the build fleet behind the workers (a Slurm cluster, for example), shown as moons and a band under the Gradient view; with `--url` alone the server's `/fleet` is probed and the fleet layers stay off unless it answers as a feed; see [Fleet feed](#fleet-feed) |
 | `--fleet-poll SECONDS` | `5` | Interval for the fleet feed |
 | `--control-url URL` | `<url>/control`, probed | A control server for the fleet, whose ARMED state the header shows; with `--url` alone the server's `/control` is probed and the controls stay off unless it answers; see [Control server](#control-server) |
 | `--events-url URL` | `<url>/events`, probed | The operator's event stream, merged into the headline feed and played as effects on the bodies it names; with `--url` alone the server's `/events` is probed; see [Event stream](#event-stream) |
@@ -87,7 +87,7 @@ The header is a compact box in the top-left corner titled with the project the c
 
 Every `--url` is a connection, and every connection is a star system of its own in the one scene: its sun, its workers, caches, evaluations, moons and fleet band, set apart along one line so no two systems overlap. The sun carries the project's name in large letters above it (the fleet feed's `project`, else its `label`, else the host and port of the URL), so the system is told at a glance; while the link is down the name keeps a status under the sun (`NO SIGNAL`, `RECONNECTING Ns`, `TOKEN REFUSED`) and the whole system dims. One system is current: the camera, the keys, the selection, the list, the control panel and the tree view act on it, and the title card at the top left is its card. With more than one connection the card gets `◀` and `▶` arrows and a pip per system (lit for the current one, red for one that is down): a click on an arrow, or the `,` and `.` keys, moves to the previous or next system; the card slides out the way the arrow points and the new one slides in behind it, and the camera flies to the chosen system over about a second and a half, lifting on the way. In the tree view the switch is immediate, with that system's own rows. With one connection the arrows and pips stay hidden and the view is the one it always was.
 
-## Slurm fleet view
+## Fleet feed
 
 A connection has a fleet feed when `--fleet-url` names one, or when the server's own `/fleet` (asked once, with `--url` alone) answers as one (a JSON document with any of the feed's keys, below). A plain Gradient server has none, and then nothing in the scene, the hint strip or the panels refers to a fleet: no moons, activity rings, band, activity links, merge-queue gates or exec hosts, no `b` and `m` keys, the header's `feed` row says `none`, the workers keep their base ring at a dozen and more, and a highlighted build's log comes straight from the API. Every fleet layer is tested absent without a feed and present with one (`tests/test_feed_gate.gd`). A feed given by flag shows its layers at once, waiting for its first answer; a probed one only once it has answered.
 
@@ -173,10 +173,13 @@ With `--events-url` (or `--url` through a bridge that serves `/events`; a server
 | Key | Action |
 |---|---|
 | `space` | Pause; afterwards a live view skips to the current state |
+| `y` | Copy the shown card's id |
+| `[` / `]` | Page the output pane (a highlighted build's log, a control's answer) |
+| `\` | Follow the end of the log again, or hold the view |
 | `+` / `-` | Replay speed |
 | `f` | The tree view on or off, with a glide between the two; see [Tree view](#tree-view) |
 | `g` | Fold the headline and traffic feeds away, or show them again: over the tree, or in their corners of the solar system (the `▸ g log` tab at the bottom left does the same; the tree opens with them folded, the solar system with them shown) |
-| `b` | Cycle the Slurm fleet band (with a fleet feed): the one-line strip, the strip with the host tiles (details), hidden; the strip's toggle (`▸ b details`, then `▾ b hide`) names the key and does the same on a click, and while the band is hidden a `▸ b fleet` tab at the bottom centre brings it back; a click on a host tile selects that host like a click on its moon |
+| `b` | Cycle the fleet band (with a fleet feed): the one-line strip, the strip with the host tiles (details), hidden; the strip's toggle (`▸ b details`, then `▾ b hide`) names the key and does the same on a click, and while the band is hidden a `▸ b fleet` tab at the bottom centre brings it back; a click on a host tile selects that host like a click on its moon |
 | `m` | Show or hide the fleet moons (with a fleet feed) |
 | `c` | Show or hide the controls panel (with a control server) |
 | `l` | Show or hide the list: every selectable body with a filter box; `↑`/`↓` (`j`/`k` outside the box) move, `Enter` locks the camera on the row, `Tab` leaves the box, `Esc` closes |
