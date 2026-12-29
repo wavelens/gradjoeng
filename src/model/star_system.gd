@@ -177,8 +177,13 @@ func tick(delta: float, step: float, paused: bool, parents_every: int) -> void:
 	name_label.modulate = Color(LABEL_COLOR, 1.0 - dim * 0.6)
 
 
-## Draws the system for an eye at `eye` (in the galaxy's space): the view sees it in its own.
-func draw(eye: Vector3, moons_shown: bool) -> void:
+## Draws the system for an eye at `eye` (in the galaxy's space): the view sees it in its own. The
+## sun's name and its status line stand over and under the sun along `up`, the eye's own up, so
+## they clear the sun on screen from any pitch (lifted along the world's up they would fall onto
+## the far side of the ring as the eye rises).
+func draw(eye: Vector3, moons_shown: bool, up: Vector3 = Vector3.UP) -> void:
+	name_label.position = up * World.SUN_RADIUS * LABEL_LIFT
+	status_label.position = -up * World.SUN_RADIUS * STATUS_DROP
 	view.set_origin(global_position)
 	view.draw(world, eye - global_position, fleet_moons if moons_shown else null)
 	view.transmit(transmission)

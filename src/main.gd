@@ -357,7 +357,7 @@ func _process(delta: float) -> void:
 	galaxy.position = flight.step(delta)
 	_tree_step(delta)
 	for star in systems:
-		star.draw(rig.global_position, moon_overlay.visible)
+		star.draw(rig.global_position, moon_overlay.visible, rig.global_basis.y)
 	moon_overlay.shift = _shift()
 	hud.set_shift(_shift())
 	moon_overlay.links = build_links
@@ -465,9 +465,12 @@ func _auto_fit() -> void:
 	var key := fleet_moons.fit_key() + [world.workers.is_empty(), roundi(hud.band_inset() / 24.0), roundi(world.ring_goal() / FleetMoons.EXTENT_STEP)]
 	if key == _fit_key:
 		return
+	var first := _fit_key.is_empty()
 	_fit_key = key
 	if fleet_moons.moons.is_empty():
 		return
+	if first:
+		rig.home()
 	var radius := system_radius()
 	var goal := rig.fit_to(radius, rig.bottom_cut)
 	print_verbose("auto-fit: %d moons reach %.1f, camera to %.1f" % [fleet_moons.moons.size(), radius, goal])
@@ -562,6 +565,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_switch_system(1)
 		KEY_G:
 			_toggle_feeds()
+		KEY_HOME, KEY_0, KEY_KP_0:
+			_home_camera()
 		KEY_B:
 			_on_fleet_requested()
 		KEY_M:
@@ -572,6 +577,17 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_window().mode = Window.MODE_WINDOWED if fullscreen else Window.MODE_FULLSCREEN
 		KEY_Q:
 			get_tree().quit()
+
+
+## Home (or 0) brings the camera back to the resting framing: the lock back on the server (a
+## selected node stays selected), the yaw to the front and the pitch to its gentle tilt
+## (CameraRig.home, eased), the distance to hold the whole system (fit_to with its reach).
+func _home_camera() -> void:
+	if focus.active():
+		focus.release()
+	rig.home()
+	if not flat and TreeLayout.blend <= 0.0:
+		rig.fit_to(system_radius(), rig.bottom_cut)
 
 
 ## Esc closes what is open, topmost first: a pending arm's confirm box, then the panel opened last

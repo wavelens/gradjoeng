@@ -7,11 +7,14 @@ extends Suite
 
 func test_the_fit_distance_holds_a_sphere_in_the_tighter_of_height_and_width() -> void:
 	var half := tan(deg_to_rad(38.0) / 2.0)
-	near(CameraRig.fit_distance(10.0, 38.0, 1.6), 10.0 * CameraRig.FIT_MARGIN / (half * 1.6), 1e-4, "a wide window at the resting pitch: the disc is flat, the width decides")
+	near(CameraRig.fit_distance(10.0, 38.0, 1.6, 0.0, 0.2), 10.0 * CameraRig.FIT_MARGIN / (half * 1.6), 1e-4, "a wide window at a low pitch: the disc is flat, the width decides")
 	var thick := 1.0 + CameraRig.FIT_THICKNESS
+	var tilted := sin(CameraRig.PITCH) + CameraRig.FIT_THICKNESS
+	near(CameraRig.fit_distance(10.0, 38.0, 1.6), 10.0 * tilted * CameraRig.FIT_MARGIN / half, 1e-4, "at the resting pitch the tilted disc is tall enough that the height decides")
 	near(CameraRig.fit_distance(10.0, 38.0, 1.6, 0.0, PI / 2.0), 10.0 * thick * CameraRig.FIT_MARGIN / half, 1e-4, "seen from above the disc is round: the height decides")
 	near(CameraRig.fit_distance(10.0, 38.0, 1.6, 0.25, PI / 2.0), 10.0 * thick * CameraRig.FIT_MARGIN / (half * 0.75), 1e-4, "a band over the bottom quarter leaves three quarters (the centre lifted over it)")
-	near(CameraRig.fit_distance(10.0, 38.0, 1.6, 0.25), CameraRig.fit_distance(10.0, 38.0, 1.6), 1e-4, "at the resting pitch the flat disc's width decides, band or not")
+	near(CameraRig.fit_distance(10.0, 38.0, 1.6, 0.25), 10.0 * tilted * CameraRig.FIT_MARGIN / (half * 0.75), 1e-4, "a band over the bottom quarter pushes the camera out at the resting pitch too")
+	near(CameraRig.fit_distance(10.0, 38.0, 1.6, 0.25, 0.2), CameraRig.fit_distance(10.0, 38.0, 1.6, 0.0, 0.2), 1e-4, "at a low pitch the flat disc's width decides, band or not")
 	near(CameraRig.fit_distance(0.0, 38.0, 1.6), CameraRig.DISTANCE_RANGE.x, 1e-6, "never closer than the range")
 	near(CameraRig.fit_distance(1e6, 38.0, 1.6), CameraRig.DISTANCE_RANGE.y, 1e-6, "never farther than the range")
 	var rig := CameraRig.new()
@@ -44,3 +47,40 @@ func test_the_auto_fit_key_follows_the_bands_the_dispatchers_and_the_reach() -> 
 	check(key[3] > at_rest, "the reach grew to the workers' orbits: %s" % str(key))
 	moons.update(0.05, {"w-a": Vector3(40, 0, 0)})
 	equal(moons.fit_key().slice(0, 3), [0, 1, 2], "a worker without a body is still a dispatcher in the key")
+
+
+func test_the_resting_framing_is_a_gentle_tilt_from_the_front_and_home_eases_back_to_it() -> void:
+	var rig := CameraRig.new()
+	check(CameraRig.PITCH >= 0.5 and CameraRig.PITCH <= 0.9, "a gentle tilt above the plane, never edge-on: %s" % CameraRig.PITCH)
+	check(CameraRig.PITCH > CameraRig.PITCH_RANGE.x and CameraRig.PITCH < CameraRig.PITCH_RANGE.y, "inside the drag's range")
+	equal([rig.yaw, rig.pitch, rig.goal_yaw, rig.goal_pitch], [0.0, CameraRig.PITCH, 0.0, CameraRig.PITCH], "at rest from the start")
+	check(rig.at_home())
+	rig.drag(Vector2(200.0, -60.0))
+	check(rig.yaw < 0.0 and rig.pitch < CameraRig.PITCH, "a drag orbits")
+	equal([rig.goal_yaw, rig.goal_pitch], [rig.yaw, rig.pitch], "and holds: the goals follow the drag")
+	check(not rig.at_home())
+	rig.home()
+	equal([rig.goal_yaw, rig.goal_pitch], [0.0, CameraRig.PITCH], "home sets the goals back")
+	check(rig.at_home())
+	check(rig.yaw != 0.0, "the camera itself eases there (follow), it does not jump")
+	rig.free()
+
+
+func test_a_drag_keeps_the_pitch_inside_its_range_and_the_yaw_wrapped() -> void:
+	var rig := CameraRig.new()
+	rig.drag(Vector2(0.0, 10000.0))
+	equal(rig.pitch, CameraRig.PITCH_RANGE.y, "no further than straight down")
+	rig.drag(Vector2(0.0, -10000.0))
+	equal(rig.pitch, CameraRig.PITCH_RANGE.x)
+	rig.drag(Vector2(10000.0, 0.0))
+	check(rig.yaw >= -PI and rig.yaw <= PI, "wrapped")
+	rig.free()
+
+
+func test_the_auto_fit_distance_follows_the_resting_pitch() -> void:
+	var rig := CameraRig.new()
+	rig.drag(Vector2(0.0, -200.0))
+	rig.home()
+	var fit := rig.fit_to(60.0)
+	near(fit, maxf(CameraRig.DISTANCE, CameraRig.fit_distance(60.0, rig.fov, 16.0 / 9.0, 0.0, CameraRig.PITCH)), 1e-4, "fit for the pitch the camera eases to, not the one it is leaving")
+	rig.free()

@@ -185,9 +185,10 @@ With `--events-url` (or `--url` through a bridge that serves `/events`; a server
 | `l` | Show or hide the list: every selectable body with a filter box; `↑`/`↓` (`j`/`k` outside the box) move, `Enter` locks the camera on the row, `Tab` leaves the box, `Esc` closes |
 | `a` | Toggle ARMED (controls panel open) |
 | `d` `u` `i` `x` `k` `h` … | The controls' own keys (controls panel open): arm on the first press, fire on the second within the window. A control the server spells with a key of this table's own (`a` `b` `c` `f` `g` `l` `m` `q` `y`) yields: the key keeps its meaning, the control keeps its button and loses its key |
+| `Home` or `0` | The resting framing again: the camera lets go of a followed body, eases back to the front of the system at its gentle tilt and slides out to hold the whole system (the framing a connection with a fleet feed opens with) |
 | `F11` | Fullscreen |
 | `Esc` | Close what is open, topmost first: a pending arm's confirm box, then the panel opened last (the list, the controls panel, the fleet panel); with nothing open it does nothing, and it never quits |
-| Drag / wheel | Orbit the camera around the body it is locked on / zoom toward it; the camera is always centred on a body (the server when none is followed) and never pans into empty space |
+| Drag / wheel | Orbit the camera around the body it is locked on / zoom toward it; the camera is always centred on a body (the server when none is followed) and never pans into empty space. At rest it looks at the system from the front, tilted gently above its plane, so the rings read as rings and the gates face it; `Home` brings that back after a drag |
 | Click | Follow the body under the pointer (the server, a worker, a cache, an evaluation, a build, a fleet moon); the same body again returns to the server. A followed body that leaves hands the camera to its parent (a build's evaluation) or the server, with a short glide |
 | `q` | Quit |
 

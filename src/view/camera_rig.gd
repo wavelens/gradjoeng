@@ -7,9 +7,15 @@ extends Camera3D
 ## Looks at a body from above the worker ring and never at empty space: the camera is locked on
 ## the focused body (the server when none is followed), drifts slowly around it, a drag orbits it
 ## and the wheel zooms along the line of sight to it. Nothing translates the camera off a body.
+## The resting framing (the start, and home()) looks at the system from the front, PITCH above
+## its plane: a gentle tilt that shows the rings as rings, the gates face-on and the links level,
+## never edge-on; a drag leaves it and home() eases back to it.
 
 const DISTANCE := 82.0
-const PITCH := 0.2
+## The resting pitch (radians above the system's plane) and the seconds home() takes to ease the
+## yaw and the pitch most of the way back.
+const PITCH := 0.62
+const HOME_SETTLE := 0.5
 const SWAY := 0.22
 const SWAY_PERIOD := 150.0
 const DRAG := 0.005
@@ -29,6 +35,9 @@ const FIT_THICKNESS := 0.12
 
 var yaw := 0.0
 var pitch := PITCH
+## Where the yaw and the pitch ease to (a drag moves them with the camera; home() sets them back).
+var goal_yaw := 0.0
+var goal_pitch := PITCH
 var distance := DISTANCE
 var goal_distance := DISTANCE
 ## What the camera looks at: the focus's centre, eased by the focus toward the locked body.
@@ -78,14 +87,29 @@ static func fit_distance(radius: float, fov_deg: float, aspect: float, bottom_cu
 ## a log.
 func fit_to(radius: float, bottom_cut_: float = 0.0) -> float:
 	var aspect := get_viewport().get_visible_rect().size.aspect() if is_inside_tree() else 16.0 / 9.0
-	var goal := maxf(DISTANCE, fit_distance(radius, fov, aspect, bottom_cut_, pitch) / fit())
+	var goal := maxf(DISTANCE, fit_distance(radius, fov, aspect, bottom_cut_, goal_pitch) / fit())
 	zoom_to(goal)
 	return goal
+
+
+## The resting framing again: the yaw back to the front, the pitch back to PITCH (eased by
+## follow); the distance is the caller's (fit_to with the system's reach).
+func home() -> void:
+	goal_yaw = 0.0
+	goal_pitch = PITCH
+
+
+## Whether the camera rests at (or eases to) the resting framing.
+func at_home() -> bool:
+	return goal_yaw == 0.0 and goal_pitch == PITCH
 
 
 func follow(shake: float, delta: float) -> void:
 	_time += delta
 	distance = lerpf(distance, goal_distance, 1.0 - exp(-delta / ZOOM_SETTLE))
+	var ease := 1.0 - exp(-delta / HOME_SETTLE)
+	yaw = lerp_angle(yaw, goal_yaw, ease)
+	pitch = lerpf(pitch, goal_pitch, ease)
 	var jitter := Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * shake * SHAKE
 	var look := look_point()
 	position = look + offset(_time) * (distance + lift) * fit() + jitter
@@ -98,6 +122,15 @@ func follow(shake: float, delta: float) -> void:
 func offset(at: float) -> Vector3:
 	var heading := yaw + sin(at * TAU / SWAY_PERIOD) * SWAY
 	return Vector3(sin(heading) * cos(pitch), sin(pitch), cos(heading) * cos(pitch))
+
+
+## A drag of `relative` pixels orbits the camera: the yaw with the pointer's x, the pitch with
+## its y (inside PITCH_RANGE); the goals follow, so the drag holds and nothing eases it back.
+func drag(relative: Vector2) -> void:
+	yaw = wrapf(yaw - relative.x * DRAG, -PI, PI)
+	pitch = clampf(pitch + relative.y * DRAG, PITCH_RANGE.x, PITCH_RANGE.y)
+	goal_yaw = yaw
+	goal_pitch = pitch
 
 
 ## The goal distance after `notches` wheel notches (negative = farther), inside the range.
@@ -122,8 +155,7 @@ func zoom_to(goal: float) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
-		yaw -= event.relative.x * DRAG
-		pitch = clampf(pitch + event.relative.y * DRAG, PITCH_RANGE.x, PITCH_RANGE.y)
+		drag(event.relative)
 	elif event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
 			zoom_to(notch(goal_distance, true, maxf(event.factor, 0.05)))
