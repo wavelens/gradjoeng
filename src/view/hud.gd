@@ -59,6 +59,8 @@ var _sensor := CanvasLayer.new()
 var _feed := VBoxContainer.new()
 var _traffic := VBoxContainer.new()
 var _fleet: FleetPanel
+## Whether the current connection has a fleet feed: without one the band and its tab stay away.
+var fleet_available := true
 var _controls: ControlsPanel
 var _list: CelestialList
 var _flash: Label
@@ -383,7 +385,7 @@ func _tab(p_name: String, p_size: Vector2, on_pressed: Callable) -> Button:
 
 ## Whether the fleet band is hidden and its tab stands in for it.
 func fleet_tab_shown() -> bool:
-	return _fleet != null and not _fleet.visible
+	return fleet_available and _fleet != null and not _fleet.visible
 
 
 ## The fleet tab at the bottom centre, in the room the hidden band would take.
@@ -593,13 +595,13 @@ func _build_banner() -> void:
 	add_child(_banner)
 
 
-func draw(world: World, transmission: Transmission, camera: Camera3D, fleet: Fleet = null, control: Dictionary = {}) -> void:
+func draw(world: World, transmission: Transmission, camera: Camera3D, fleet: Fleet = null, control: Dictionary = {}, feed_state: String = FeedGate.LIVE, controls_shown: bool = true) -> void:
 	_detections.track(world, camera)
 	set_title(world.title)
-	_last_rows = Header.rows(Time.get_time_string_from_system(), fleet, world, transmission, control)
+	_last_rows = Header.rows(Time.get_time_string_from_system(), fleet, world, transmission, control, feed_state)
 	_fill_rows(_last_rows)
 	_step_slide(get_process_delta_time())
-	var legend := Header.legend(world, flat)
+	var legend := Header.legend(world, flat, feed_state in [FeedGate.WAITING, FeedGate.LIVE], controls_shown)
 	if _legend.text != legend:
 		_legend.text = legend
 	var bottom := _fleet.height() if _fleet and _fleet.visible else (FLEET_TAB_SIZE.y + FEED_MARGIN if fleet_tab_shown() else 0.0)

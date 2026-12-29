@@ -61,6 +61,8 @@ var stream: WebSource:
 	get:
 		return system.stream
 var fleet_panel: FleetPanel
+## Whether the operator wants the band (b cycles it); it shows only for a system with a feed.
+var _band_open := true
 var fleet_moons: FleetMoons:
 	get:
 		return system.fleet_moons
@@ -310,7 +312,8 @@ func _apply_system_ui() -> void:
 	controls_panel.set_fleet_jobs(fleet.jobs)
 	controls_panel.clear_output()
 	celestial_list.queues = fleet.queues
-	if fleet_panel:
+	_apply_fleet_visibility()
+	if fleet_panel and system.feed.shown():
 		fleet_panel.show_fleet(fleet)
 	moon_overlay.band = fleet_panel
 	ring_labels.band = fleet_panel
@@ -318,6 +321,15 @@ func _apply_system_ui() -> void:
 	TreeLayout.clear()
 	_tree_placed = {}
 	hud.set_systems(_system_titles(), current, _system_tones())
+
+
+## The band and its tab show only for a system with a fleet feed (FeedGate), and the band only
+## while the operator has it open.
+func _apply_fleet_visibility() -> void:
+	var shown := system.feed.shown()
+	hud.fleet_available = shown
+	if fleet_panel:
+		fleet_panel.visible = shown and _band_open
 
 
 ## In the tree view only the current system shows (the tree is its rows); the solar view shows
@@ -376,7 +388,7 @@ func _process(delta: float) -> void:
 	if celestial_list.visible and celestial_list.due(ApiSource.now()):
 		celestial_list.refresh(world, fleet_moons, ApiSource.now())
 	hud.set_system_box(_system_box())
-	hud.draw(world, transmission, rig, fleet if fleet_poll else null, control_state)
+	hud.draw(world, transmission, rig, fleet if system.feed.shown() else null, control_state, system.feed.state(), control_poll != null)
 
 
 ## The activity links light up for the evaluation or the node under the pointer, the selected
@@ -450,7 +462,7 @@ func _hovered_moon() -> String:
 func _auto_fit() -> void:
 	if fleet_moons == null or flat or TreeLayout.blend > 0.0 or focus.active() or not rig.is_inside_tree():
 		return
-	var key := fleet_moons.fit_key() + [world.workers.is_empty(), roundi(hud.band_inset() / 24.0), roundi(World.ring_for(world.workers.size()) / FleetMoons.EXTENT_STEP)]
+	var key := fleet_moons.fit_key() + [world.workers.is_empty(), roundi(hud.band_inset() / 24.0), roundi(world.ring_goal() / FleetMoons.EXTENT_STEP)]
 	if key == _fit_key:
 		return
 	_fit_key = key
@@ -466,7 +478,7 @@ func _auto_fit() -> void:
 ## ring).
 func system_radius() -> float:
 	var radius := World.SUN_RADIUS * 1.6
-	var ring := World.ring_for(world.workers.size())
+	var ring := world.ring_goal()
 	for worker in world.workers.values():
 		radius = maxf(radius, maxf(Vector3(worker.position).length(), ring) + WorldView.WORKER_RADIUS * 2.5)
 	for cache in world.caches.values():
@@ -590,9 +602,17 @@ func _panel_showing(name: String) -> bool:
 
 
 func _open_events(pair: Cli.Connection, star: StarSystem) -> void:
-	star.events_poll = EventsPoll.new(pair.events_url, 1.0)
+	star.events_poll = EventsPoll.new(pair.events_url, 1.0, not pair.events_given)
 	star.events_poll.events_ready.connect(_on_events.bind(star))
+	star.events_poll.stream_absent.connect(_on_events_absent.bind(star))
 	star.add_child(star.events_poll)
+
+
+## A probed event stream is not there: the poll goes, quietly.
+func _on_events_absent(reason: String, star: StarSystem) -> void:
+	print_verbose("no event stream at %s (%s)" % [star.options.events_url, reason])
+	star.events_poll.queue_free()
+	star.events_poll = null
 
 
 ## An answer of the event stream: the new lines join the headline feed (the first answer, the
@@ -719,7 +739,7 @@ func _tree_step(delta: float) -> void:
 
 ## `b`, the band's toggle or its tab cycles the band: the strip, the strip with the host tiles, hidden.
 func _on_fleet_requested() -> void:
-	if fleet_panel:
+	if fleet_panel and system.feed.shown():
 		_cycle_fleet_panel()
 
 
@@ -737,6 +757,7 @@ func _cycle_fleet_panel() -> void:
 
 
 func _show_fleet_panel(on: bool) -> void:
+	_band_open = on
 	fleet_panel.visible = on
 	if on:
 		panels.opened("fleet")
@@ -795,17 +816,41 @@ func _open_url(pair: Cli.Connection, star: StarSystem) -> void:
 	star.add_child(star.stream)
 
 
-## The fleet feed of a system; the band at the bottom is one for all, showing the current
-## system's fleet.
+## The fleet feed of a system: polled from the start, but its layers (the moons, the band, the
+## bridge's log tail, the wider worker pitch) come only with a feed wanted by flag or one that
+## answered (FeedGate); a probe that finds none leaves the system as it is. The band at the
+## bottom is one for all, showing the current system's fleet.
 func _open_fleet(pair: Cli.Connection, star: StarSystem) -> void:
-	if fleet_panel == null:
-		_wire_fleet_panel(FleetPanel.new(pair.fleet_poll))
-	star.fleet_moons = FleetMoons.new()
-	star.log_tail.base = LogTail.bridge_base(pair.fleet_url)
-	star.fleet_poll = FleetPoll.new(pair.fleet_url, pair.fleet_poll)
+	star.feed.configured = true
+	star.feed.given = pair.fleet_given
+	star.fleet_poll = FleetPoll.new(pair.fleet_url, pair.fleet_poll, not pair.fleet_given)
 	star.fleet_poll.fleet_ready.connect(_on_fleet.bind(star))
 	star.fleet_poll.rows_ready.connect(_on_fleet_rows.bind(star))
+	star.fleet_poll.feed_absent.connect(_on_feed_absent.bind(star))
 	star.add_child(star.fleet_poll)
+	if star.feed.shown():
+		_show_fleet_layers(star)
+
+
+## The fleet layers of a system come up: its moons, the band (one for all), the bridge's log
+## tail and the room between the workers for their families.
+func _show_fleet_layers(star: StarSystem) -> void:
+	if star.fleet_moons == null:
+		star.fleet_moons = FleetMoons.new()
+	star.log_tail.base = LogTail.bridge_base(star.options.fleet_url)
+	star.world.worker_pitch = World.WORKER_PITCH
+	if fleet_panel == null:
+		_wire_fleet_panel(FleetPanel.new(star.options.fleet_poll))
+	if star == system:
+		_apply_fleet_visibility()
+
+
+## A probed feed is not there: the connection is one without a fleet, and nothing says otherwise.
+func _on_feed_absent(reason: String, star: StarSystem) -> void:
+	star.feed.observe_absent()
+	print_verbose("no fleet feed at %s (%s)" % [star.options.fleet_url, reason])
+	if star == system:
+		_apply_fleet_visibility()
 
 
 ## The band is wired as the moons are: a tile's click goes to the moons' handler (the host is
@@ -824,6 +869,9 @@ func _wire_fleet_panel(panel: FleetPanel) -> void:
 
 
 func _on_fleet(snapshot: Fleet, star: StarSystem) -> void:
+	star.feed.observe_answer()
+	if star.fleet_moons == null:
+		_show_fleet_layers(star)
 	star.fleet = snapshot
 	if snapshot.project != star.project:
 		star.set_project(snapshot.project)
@@ -844,7 +892,8 @@ func _on_fleet(snapshot: Fleet, star: StarSystem) -> void:
 	if star == system:
 		controls_panel.set_fleet_jobs(snapshot.jobs)
 		celestial_list.queues = snapshot.queues
-		fleet_panel.show_fleet(snapshot)
+		if fleet_panel:
+			fleet_panel.show_fleet(snapshot)
 
 
 ## The rows a lean feed serves beside its document: the substitutions and the cached builds.
@@ -858,11 +907,24 @@ func _on_fleet_rows(kind: String, rows: Array, star: StarSystem) -> void:
 ## The control server: its state feeds the header's ops row and the controls panel (which exists
 ## without it, and says so), a selected moon becomes its node.
 func _open_control(pair: Cli.Connection, star: StarSystem) -> void:
-	star.control_poll = ControlPoll.new(pair.control_url, pair.control_poll)
+	star.control_poll = ControlPoll.new(pair.control_url, pair.control_poll, not pair.control_given)
 	star.control_poll.state_ready.connect(_on_controls.bind(star))
 	star.control_poll.answered.connect(_on_control_answer.bind(star))
 	star.control_poll.fetched.connect(_on_control_result.bind(star))
+	star.control_poll.server_absent.connect(_on_control_absent.bind(star))
 	star.add_child(star.control_poll)
+
+
+## A probed control server is not there: the poll goes and the panel says nothing is configured.
+func _on_control_absent(reason: String, star: StarSystem) -> void:
+	print_verbose("no control server at %s (%s)" % [star.options.control_url, reason])
+	star.control_poll.queue_free()
+	star.control_poll = null
+	star.controls = Controls.new()
+	star.control_state = {}
+	if star == system:
+		controls_panel.configured = false
+		controls_panel.desk.update(star.controls)
 
 
 func _on_controls(snapshot: Controls, star: StarSystem) -> void:
@@ -1390,7 +1452,7 @@ func _watch_link() -> void:
 			elif star.transmission.reconnecting == 0.0:
 				star.stream_reset = false
 	if fleet_panel:
-		fleet_panel.show_outage(fleet_poll.failing_for() if fleet_poll else 0.0)
+		fleet_panel.show_outage(fleet_poll.failing_for() if fleet_poll and system.feed.shown() else 0.0)
 
 
 func _fail(message: String) -> void:

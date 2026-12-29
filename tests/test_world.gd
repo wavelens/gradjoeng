@@ -1311,11 +1311,15 @@ func test_the_worker_ring_widens_so_neighbours_keep_their_pitch_and_the_evaluati
 	check(twelve > World.WORKER_RING, "twelve widen it: %.1f" % twelve)
 	near(2.0 * twelve * sin(PI / 12.0), World.WORKER_PITCH, 1e-6, "to the pitch between neighbours")
 	check(World.ring_for(16) > twelve)
+	near(World.ring_for(12, World.BARE_PITCH), World.WORKER_RING, 1e-6, "without a fleet (no families to make room for) a dozen workers still fit the base ring")
 	var world := World.new()
 	for i in 12:
 		world.apply(Effects.WorkerMessage.new("w%d" % i, true, "assign_job", 320))
 	step(world, 4.0)
-	near(world.worker_ring, twelve, 0.05, "the ring eases to the count's radius")
+	near(world.worker_ring, World.WORKER_RING, 0.05, "a bare world keeps the base ring")
+	world.worker_pitch = World.WORKER_PITCH
+	step(world, 4.0)
+	near(world.worker_ring, twelve, 0.05, "with a fleet the ring eases to the count's radius")
 	for worker in world.workers.values():
 		near(Vector3(worker.position).length(), twelve, 0.05)
 	for i in 8:

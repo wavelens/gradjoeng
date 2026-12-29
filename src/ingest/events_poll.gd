@@ -8,6 +8,8 @@ class_name EventsPoll
 extends Node
 
 signal events_ready(answer: Dictionary)
+## A probe (a URL derived from the server's) found no event stream there: the polling has stopped.
+signal stream_absent(reason: String)
 
 const KEY := "events"
 ## Seconds the server may hold a poll: under the guard's stall limit.
@@ -15,14 +17,18 @@ const WAIT := 8.0
 
 var cursor := 0
 var _url: String
+## Whether the URL is a probe (derived, not given): a 404 ends the polling (`absent`).
+var probe := false
+var absent := false
 var _timer := Timer.new()
 var _watch := Timer.new()
 var _guard := PollGuard.new()
 var _failure := ""
 
 
-func _init(url: String, interval: float) -> void:
+func _init(url: String, interval: float, p_probe: bool = false) -> void:
 	_url = url
+	probe = p_probe
 	_timer.wait_time = interval
 	_watch.wait_time = ApiSource.WATCH_INTERVAL
 	_watch.autostart = true
@@ -57,18 +63,23 @@ func poll() -> void:
 	add_child(request)
 	_guard.begin(KEY, request, now)
 	request.request_completed.connect(func(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
-		_done(request, "" if result == HTTPRequest.RESULT_SUCCESS and code == HTTPClient.RESPONSE_OK else "result %d, HTTP %d" % [result, code], body))
+		_done(request, "" if result == HTTPRequest.RESULT_SUCCESS and code == HTTPClient.RESPONSE_OK else "result %d, HTTP %d" % [result, code], body, code))
 	var error := request.request(url_for(_url, cursor, WAIT))
 	if error != OK:
 		_done(request, error_string(error), PackedByteArray())
 
 
-func _done(request: HTTPRequest, failure: String, body: PackedByteArray) -> void:
+func _done(request: HTTPRequest, failure: String, body: PackedByteArray, code: int = 0) -> void:
 	if not _guard.owns(KEY, request):
 		return
 	_guard.finish(KEY, failure.is_empty(), ApiSource.now())
 	request.queue_free()
 	_record_failure(failure)
+	if probe and not absent and code in FleetPoll.GONE_CODES:
+		absent = true
+		_timer.stop()
+		stream_absent.emit("HTTP %d" % code)
+		return
 	if failure:
 		return
 	var answer: Variant = EventDecoder.decode(body.get_string_from_utf8())
