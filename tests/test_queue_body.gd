@@ -75,8 +75,9 @@ func test_the_queued_pull_requests_wait_in_line_behind_the_gate_in_queue_order()
 	var outward := body.outward()
 	check(is_zero_approx(outward.y) and is_equal_approx(outward.length(), 1.0), "the line runs level")
 	check(outward.dot(gate) > 0.0, "away from the sun")
-	var line := QueueBodies.line_of(outward)
-	check(is_zero_approx(line.y) and line.dot(outward) > 0.5 and absf(line.cross(outward).y) > 0.3, "the line swings to the side of straight outward")
+	var lane := (QueueBodies.ship_slot(gate, outward, 1) - QueueBodies.ship_slot(gate, outward, 0)).normalized()
+	check(lane.is_equal_approx(outward), "the line runs straight along the gate's axis, so every ship points at the hub")
+	check(is_equal_approx(QueueBodies.ship_slot(gate, outward, 0).distance_to(gate), QueueBodies.SHIP_FIRST) and QueueBodies.SHIP_FIRST * sin(CameraRig.PITCH) > WarpGate.RING_RADIUS * WarpGate.SIZE, "the first slot clears the ring as seen from the resting tilt")
 	var first: QueueBodies.Ship = body.ships[numbers[0]]
 	var second: QueueBodies.Ship = body.ships[numbers[1]]
 	equal([first.slot, second.slot, first.state, first.word, first.title, first.task, first.age_s], [0, 1, "LOCKED", "merging", "fix the thing", "proj-a-pr-42", 1800])
@@ -193,10 +194,13 @@ func test_the_view_draws_a_lane_per_queue_and_hides_the_lane_of_a_queue_that_lef
 	equal(view.ship_nodes.size(), 3, "a ship per queued pull request")
 	var head: Dictionary = fleet_.queues[0].entries[0]
 	var head_id := QueueBodies.ship_id("org-a/repo-a", int(head["number"]))
-	var ship_node: MeshInstance3D = view.ship_nodes[head_id]
-	check(ship_node.visible and ship_node.mesh is CapsuleMesh)
+	var ship_node: QueueShip = view.ship_nodes[head_id]
+	check(ship_node.visible and ship_node.get_node("Hull").mesh is CapsuleMesh, "a ship with a hull")
 	equal(ship_node.position, bodies.bodies["org-a/repo-a"].ships[int(head["number"])].at, "where the model puts it")
-	equal(ship_node.material_override.emission, Color(QueueFacts.color_of("LOCKED"), 1.0), "in its state's colour")
+	equal(ship_node._hull.emission, Color(QueueFacts.color_of("LOCKED"), 1.0), "in its state's colour")
+	var outward: Vector3 = bodies.bodies["org-a/repo-a"].outward()
+	check((ship_node.basis * Vector3.FORWARD).normalized().is_equal_approx(-outward), "nose at the hub along the gate's axis")
+	check(ship_node.basis.y.normalized().is_equal_approx(Vector3.UP), "level, no roll")
 	var number_label: Label3D = null
 	for label in view.labels._labels:
 		if label.visible and label.text == "#%d" % int(head["number"]):
@@ -442,7 +446,7 @@ func test_the_whole_gate_is_the_pick_target_its_pylons_portal_and_labels() -> vo
 	check(spot.has("box"), "the queue's spot carries a box")
 	var cap := rig.unproject_position(frame * Vector3(WarpGate.PYLON_X, WarpGate.TOP, 0.0))
 	var name_at := rig.unproject_position(frame * Vector3(0.0, WarpGate.NAME_AT, 0.0))
-	var depth_at := rig.unproject_position(frame * Vector3(0.0, WarpGate.TOP, 0.0) + Vector3.UP * WarpGate.DEPTH_LIFT)
+	var depth_at := rig.unproject_position(frame * WarpGate.DEPTH_AT + Vector3.UP * WarpGate.DEPTH_LIFT)
 	var hub: Vector2 = spot["center"]
 	check(cap.distance_to(hub) > float(spot["radius"]) + Focus.REACH, "a pylon cap lies outside the hub's disc: %s vs %s r%s" % [cap, hub, spot["radius"]])
 	for probe in [cap, name_at, depth_at, hub]:
@@ -489,3 +493,32 @@ func test_the_gates_mode_comes_from_the_consoles_autovon_state_for_its_repositor
 	equal(QueueFacts.mode_of(autovon, true, "org-a/repo-a"), "direct", "armed with a direct merge ready")
 	autovon["busy"] = "mq_bump"
 	equal(QueueFacts.mode_of(autovon, true, "org-a/repo-a"), "override", "a flash override running wins")
+
+
+func test_a_ship_knows_its_speed_easing_in_warping_and_at_rest() -> void:
+	var bodies := QueueBodies.new()
+	var fleet_ := fleet()
+	bodies.place(fleet_.queues, 0.0)
+	var body: QueueBodies.Body = bodies.bodies["org-a/repo-a"]
+	var head: QueueBodies.Ship = body.ships[int(fleet_.queues[0].entries[0]["number"])]
+	bodies.tick(0.05)
+	check(head.speed > 0.0, "easing into its slot: %s" % head.speed)
+	for _i in 200:
+		bodies.tick(0.05)
+	check(head.speed < 0.01, "at rest in its slot: %s" % head.speed)
+	head.fate = "warp"
+	head.from = head.at
+	head.progress = 0.0
+	bodies.tick(0.05)
+	bodies.tick(0.05)
+	check(head.speed > 1.0, "a warp moves it: %s" % head.speed)
+	var outward := body.outward()
+	var along := (head.at - head.from).normalized()
+	check(along.is_equal_approx(-outward), "straight at the hub along the gate's axis")
+
+
+func test_the_depth_label_hangs_over_the_right_pylon_clear_of_the_lane() -> void:
+	equal(WarpGate.DEPTH_AT, Vector3(WarpGate.PYLON_X, WarpGate.TOP, 0.0))
+	var points := WarpGate.extent_points(Vector3(0.0, 17.0, -27.0), WarpGate.SIZE)
+	var frame := WarpGate.frame_at(Vector3(0.0, 17.0, -27.0), WarpGate.SIZE)
+	check(points[5].is_equal_approx(frame * WarpGate.DEPTH_AT + Vector3.UP * WarpGate.DEPTH_LIFT), "the hit box reaches the depth label where it hangs")

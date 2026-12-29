@@ -15,8 +15,9 @@ extends Node3D
 ## see warp_portal.gdshader; the gate eases between the two over REST_EASE seconds, and a warp's
 ## pulse or a drop-out's sputter wakes it at once). The gate's origin is the hub's centre (RING_AT, 0): the body's position, so its glow,
 ## its pick, the camera's lock and its tree row all meet on the portal's disc; the pylons' feet
-## hang RING_LIFT under it. The view hangs the queue's depth over the pylons (TOP) and the
-## project's name under the gate (NAME_AT). Nothing on the gate is a box: every part is a cylinder, a sphere, a torus, an
+## hang RING_LIFT under it. The view hangs the queue's depth over the right pylon's cap
+## (DEPTH_AT, beside the ships' lane, which runs up the screen behind the hub from the
+## console's resting tilt) and the project's name under the gate (NAME_AT). Nothing on the gate is a box: every part is a cylinder, a sphere, a torus, an
 ## arc or the portal's disc, so no part reads as a stray rectangle from any angle. A light at the
 ## portal and a lamp on each pylon cap light the ships waiting behind the gate and the gate itself.
 ##
@@ -81,13 +82,15 @@ const SPOKE_RADIUS := 0.012
 const NAME_DROP := 0.5
 ## World units the queue's depth hangs over the pylons' tops (the view's label, not scaled).
 const DEPTH_LIFT := 0.6
-## Where the hub hangs (the origin), where the pylons' feet are, where they end and where the
-## name hangs, in the gate's own units (the view hangs the depth over TOP and the name on
-## NAME_AT; the ships' line starts at the origin, see QueueBodies.ring_of).
+## Where the hub hangs (the origin), where the pylons' feet are, where they end, where the
+## name hangs and where the depth hangs, in the gate's own units (the view hangs the depth on
+## DEPTH_AT lifted by DEPTH_LIFT and the name on NAME_AT; the ships' line starts at the origin,
+## see QueueBodies.ring_of).
 const RING_AT := 0.0
 const FOOT_AT := RING_AT - RING_LIFT
 const TOP := FOOT_AT + PYLON_HEIGHT
 const NAME_AT := FOOT_AT - NAME_DROP
+const DEPTH_AT := Vector3(PYLON_X, TOP, 0.0)
 ## The lights a gate carries (the portal's and the two lamps) and the eye distance (world units)
 ## beyond which they switch off; the distance beyond which the small moving parts switch off too
 ## (the camera's farthest zoom puts a gate about 480 from the eye, so they stay at every zoom the
@@ -437,7 +440,7 @@ static func extent_points(at: Vector3, size: float) -> PackedVector3Array:
 	return PackedVector3Array([
 		frame * Vector3(-half, FOOT_AT, 0.0), frame * Vector3(half, FOOT_AT, 0.0),
 		frame * Vector3(-half, crown, 0.0), frame * Vector3(half, crown, 0.0),
-		frame * Vector3(0.0, NAME_AT, 0.0), frame * Vector3(0.0, TOP, 0.0) + Vector3.UP * DEPTH_LIFT])
+		frame * Vector3(0.0, NAME_AT, 0.0), frame * DEPTH_AT + Vector3.UP * DEPTH_LIFT])
 
 
 ## The gate at `at` (see frame_at), `colors` the head entries' state colours (their count is the

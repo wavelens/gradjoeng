@@ -11,8 +11,8 @@ extends RefCounted
 ## of the far half of the cache band, QUEUE_STEP beyond the binary caches' slots, spread evenly in
 ## label order; a gate flashes when its queue's head or depth changes. The queue itself is drawn
 ## physically: a ship per queued pull request waits in line behind the gate (away from the sun)
-## in queue order, each a body of its own (hoverable, clickable, listed), easing forward as the
-## line moves. An entry that leaves the queue gets its fate from the feed's `left` list, never
+## on the gate's own axis, its nose at the hub, in queue order, each a body of its own
+## (hoverable, clickable, listed), easing forward as the line moves. An entry that leaves the queue gets its fate from the feed's `left` list, never
 ## guessed: merged, the ship warps through the gate toward the sun and the gate pulses; removed,
 ## it drops out sideways and fades; unknown, it fades where it is. Pure: the view draws the gates
 ## and the ships.
@@ -22,12 +22,12 @@ const QUEUE_STEP := 9.0
 ## Seconds a flash takes to fade.
 const FLASH_FADE := 2.5
 ## World units from the gate's ring to the first ship, and between ships, down the line; the line
-## runs from the ring (the gate's own position: the view hangs the hub on the body's origin) away
-## from the sun, swung LINE_SWING radians to the side so the ships stagger across the view from
-## the sun's side instead of hiding one behind the next.
-const SHIP_FIRST := 4.5
-const SHIP_GAP := 3.0
-const LINE_SWING := -0.5
+## runs from the ring (the gate's own position: the view hangs the hub on the body's origin)
+## straight away from the sun along the gate's axis (the ring's normal), so every ship points at
+## the hub and a merge flies through the ring's centre: the first slot clears the ring as seen
+## from the console's resting tilt, the gap leaves room for a ship's wake.
+const SHIP_FIRST := 6.0
+const SHIP_GAP := 4.0
 ## Seconds a ship takes to ease most of the way to its place, to warp, to drop out.
 const SHIP_EASE := 0.5
 const WARP_SECONDS := 1.4
@@ -67,6 +67,9 @@ class Ship:
 	var from := Vector3.ZERO
 	var pr_state := ""
 	var merged_at := ""
+	## How fast the ship moved over the last tick (world units a second): 0 at rest in its slot,
+	## up as it eases forward or leaves (the view's engines and wake).
+	var speed := 0.0
 
 	func _init(p_number: int, time: float) -> void:
 		number = p_number
@@ -139,14 +142,10 @@ static func ring_of(gate: Vector3) -> Vector3:
 	return gate
 
 
-## The way the line of ships runs: outward swung LINE_SWING to the side, level.
-static func line_of(outward: Vector3) -> Vector3:
-	return outward.rotated(Vector3.UP, LINE_SWING)
-
-
-## Where the index-th ship in line waits: SHIP_FIRST beyond the ring, SHIP_GAP between ships.
+## Where the index-th ship in line waits: SHIP_FIRST beyond the ring along the gate's axis,
+## SHIP_GAP between ships.
 static func ship_slot(gate: Vector3, outward: Vector3, index: int) -> Vector3:
-	return ring_of(gate) + line_of(outward) * (SHIP_FIRST + index * SHIP_GAP)
+	return ring_of(gate) + outward * (SHIP_FIRST + index * SHIP_GAP)
 
 
 ## A ship's id: the queue's repository and the pull request's number.
@@ -281,11 +280,13 @@ func tick(delta: float) -> void:
 		for number in body.ships.keys():
 			var ship: Ship = body.ships[number]
 			ship.flash = maxf(0.0, ship.flash - delta / FLASH_FADE)
+			var before := ship.at
 			if ship.fate == "":
 				ship.at = ship.at.lerp(ship.home, 1.0 - exp(-delta / SHIP_EASE))
-				continue
-			ship.progress = minf(1.0, ship.progress + delta / (WARP_SECONDS if ship.fate == "warp" else DROP_SECONDS))
-			ship.at = fate_position(ship.from, body._orbit, outward, ship.fate, ship.progress)
+			else:
+				ship.progress = minf(1.0, ship.progress + delta / (WARP_SECONDS if ship.fate == "warp" else DROP_SECONDS))
+				ship.at = fate_position(ship.from, body._orbit, outward, ship.fate, ship.progress)
+			ship.speed = ship.at.distance_to(before) / maxf(delta, 1e-6)
 			if ship.gone():
 				body.ships.erase(number)
 

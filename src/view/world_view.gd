@@ -101,8 +101,16 @@ const QUEUE_TEXT := 1.0
 ## A ship's mesh is in the gate's units and scaled with it (WarpGate.SIZE).
 const SHIP_RADIUS := 1.1
 const SHIP_TEXT := 0.8
-const TRAIL_MAX := 1.2
+## World units per ship unit in the solar system (QueueShip.LENGTH of them long: well under the
+## hub ring's diameter), scaled down with the ship's pick radius in the tree.
+const SHIP_SIZE := 1.7
+## A waiting ship's dashed trail: how far behind its tail it starts and how long it grows with
+## the wait (an hour fills it), in ship units; the wake the engines draw while the ship moves.
+const TRAIL_START := 0.25
+const TRAIL_MAX := 0.35
 const TRAIL_HOUR := 3600.0
+const WAKE_REST := 0.4
+const WAKE_THRUST := 2.6
 
 var glows := SpriteBatch.new(GLOW_SHADER)
 var bodies := SpriteBatch.new(BODY_SHADER)
@@ -834,7 +842,7 @@ func _queues(time: float = 0.0) -> void:
 			gate.place(at, flash, colors, gate_size(TreeLayout.radius("queue", QUEUE_RADIUS), TreeLayout.blend), color, time, 0.0 if flat else body.pulse, 0.0 if flat else body.sputter, mode, INF if flat else eye.distance_to(at))
 			_ships(body, shown_ships)
 			var depth := "%d queued" % (maxi(queue.total, queue.entries.size()) if queue else 0) if queue and queue.known else "no read"
-			labels.show_text(depth, gate.transform * Vector3(0, WarpGate.TOP, 0) + Vector3.UP * WarpGate.DEPTH_LIFT, Color(color, 0.85 + flash * 0.15), QUEUE_TEXT * 0.85)
+			labels.show_text(depth, gate.transform * WarpGate.DEPTH_AT + Vector3.UP * WarpGate.DEPTH_LIFT, Color(color, 0.85 + flash * 0.15), QUEUE_TEXT * 0.85)
 			labels.show_text(body.label, gate.transform * Vector3(0, WarpGate.NAME_AT, 0), LABEL, CACHE_TEXT)
 			shown[body.id] = true
 	for id in gates:
@@ -852,13 +860,16 @@ static func gate_size(radius: float, blend: float) -> float:
 	return radius / QUEUE_RADIUS * lerpf(WarpGate.SIZE, QUEUE_RADIUS / WarpGate.EXTENT, clampf(blend, 0.0, 1.0))
 
 
+## The ships in line behind a gate: each a QueueShip node nose-first at the hub along the gate's axis
+## (a warping one flies on through the ring the same way; a dropping one slides out as the
+## model says), in its entry's state colour, lit by the scene, its engines flaring with its
+## speed (QueueShip.thrust_of) and a wake drawn behind them while it moves (long and bright through
+## a warp); a waiting ship trails a faint dashed line that lengthens with its wait, kept inside
+## the gap to the next ship; a state dot over the hull and the number under it. In the tree a
+## ship is its row's glyph at its row.
 func _ships(body: QueueBodies.Body, shown_ships: Dictionary) -> void:
-	var ship_scale := WarpGate.SIZE * TreeLayout.radius("ship", SHIP_RADIUS) / SHIP_RADIUS
+	var ship_scale := SHIP_SIZE * TreeLayout.radius("ship", SHIP_RADIUS) / SHIP_RADIUS
 	var outward: Vector3 = body.outward()
-	var line := QueueBodies.line_of(outward)
-	var upright := Basis(Vector3.RIGHT, -PI / 2.0)
-	var in_line := Basis.looking_at(-line, Vector3.UP) * upright
-	var through := Basis.looking_at(-outward, Vector3.UP) * upright
 	for number in body.ships:
 		var ship: QueueBodies.Ship = body.ships[number]
 		var id := QueueBodies.ship_id(body.id, number)
@@ -866,41 +877,29 @@ func _ships(body: QueueBodies.Body, shown_ships: Dictionary) -> void:
 		var alpha := ship.alpha() * TreeLayout.alpha("ship", id)
 		var color := tint(QueueFacts.color_of(ship.state))
 		var node := _ship_node(id)
-		node.visible = alpha > 0.01
-		node.transform = Transform3D((through if ship.fate == "warp" else in_line).scaled(Vector3.ONE * ship_scale), ship_at)
-		var material: StandardMaterial3D = node.material_override
-		material.albedo_color = Color(color.darkened(0.2), alpha)
-		material.emission = Color(color, 1.0)
-		material.emission_energy_multiplier = 0.5 + ship.flash * 1.2 + (2.0 * ship.progress if ship.fate == "warp" else 0.0)
+		var thrust := 0.0 if flat else QueueShip.thrust_of(ship.speed)
+		node.set_flat(flat)
+		node.place(ship_at, -outward, ship_scale, color, alpha, 0.0 if flat else ship.flash, thrust)
 		shown_ships[id] = true
 		if alpha <= 0.01:
 			continue
 		if not flat:
-			if ship.fate == "warp":
-				var streak := (0.5 + 2.5 * ship.progress) * ship_scale
-				ribbons.segment(ship_at + outward * streak, ship_at, Color(color, 0.0), Color(color.lightened(0.5), 0.9), 0.02, 0.2 * ship_scale)
+			var tail := ship_at + outward * QueueShip.LENGTH * 0.5 * ship_scale
+			if thrust > 0.02:
+				var wake := (WAKE_REST + WAKE_THRUST * thrust) * ship_scale
+				ribbons.segment(tail, tail + outward * wake, Color(color.lightened(0.4), 0.85 * thrust * alpha), Color(color, 0.0), 0.18 * ship_scale, 0.03)
 			elif ship.fate == "":
 				var trail := clampf(float(ship.age_s) / TRAIL_HOUR, 0.1, 1.0) * TRAIL_MAX * ship_scale
-				ribbons.dashed(ship_at + line * 0.6 * ship_scale, ship_at + line * (0.6 * ship_scale + trail), Color(color, 0.22 * alpha), 0.03 * ship_scale, 0.08 * ship_scale, 0.08 * ship_scale)
-			bodies.add(ship_at + Vector3.UP * 0.45 * ship_scale, 0.12 * ship_scale, Color(color, alpha), Color(0.3, 0, 0, 0))
-		labels.show_text("#%d" % number, ship_at + Vector3.DOWN * 0.5 * ship_scale, Color(color, alpha), SHIP_TEXT)
+				ribbons.dashed(tail + outward * TRAIL_START * ship_scale, tail + outward * (TRAIL_START * ship_scale + trail), Color(color, 0.22 * alpha), 0.03 * ship_scale, 0.08 * ship_scale, 0.08 * ship_scale)
+			bodies.add(ship_at + Vector3.UP * 0.6 * ship_scale, 0.07 * ship_scale, Color(color, alpha), Color(0.3, 0, 0, 0))
+		labels.show_text("#%d" % number, ship_at + Vector3.DOWN * 0.75 * ship_scale, Color(color, alpha), SHIP_TEXT)
 
 
-func _ship_node(id: String) -> MeshInstance3D:
+func _ship_node(id: String) -> QueueShip:
 	if not ship_nodes.has(id):
-		var mesh := CapsuleMesh.new()
-		mesh.radius = 0.22
-		mesh.height = 0.95
-		var material := StandardMaterial3D.new()
-		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		material.emission_enabled = true
-		material.metallic = 0.6
-		material.roughness = 0.4
-		var node := MeshInstance3D.new()
+		var node := QueueShip.new()
 		node.name = "Ship%d" % (_ship_serial + 1)
 		_ship_serial += 1
-		node.mesh = mesh
-		node.material_override = material
 		add_child(node)
 		ship_nodes[id] = node
 	return ship_nodes[id]
