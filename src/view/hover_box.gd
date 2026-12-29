@@ -4,13 +4,13 @@
 
 class_name HoverBox
 extends Control
-## A hover box: a few short lines drawn in a small panel beside the glyph under the pointer on the
-## body panel, after a short dwell. It sits outside the panel, to its left, level with the glyph,
-## inside the window, so it never covers the card; once shown it stays put, and it stays reachable:
-## while the pointer is on the box, while the pointer crosses the corridor between the glyph and
-## the box heading for the box, and for GRACE seconds after it leaves the glyph, the box or the
-## corridor (see keeps). A click on the box copies its lines (a clipboard glyph in its corner says
-## so).
+## A hover box: a few short lines drawn in a small panel beside the glyph under the pointer (or
+## the job tile under the keyboard cursor) on the controls panel, after a short dwell. It sits
+## outside the panel, to its left, level with the glyph, inside the window, so it never covers
+## the controls; once shown it stays put, and it stays reachable: while the pointer is on the box,
+## while the pointer crosses the corridor between the glyph and the box heading for the box, and
+## for GRACE seconds after it leaves the glyph, the box or the corridor (see keeps). A click on
+## the box copies its lines (a clipboard glyph in its corner says so).
 
 const DWELL := 0.3
 ## Seconds the box stays after the pointer leaves it, its glyph or the corridor between them.
@@ -163,5 +163,5 @@ func _draw() -> void:
 	CopyButton.draw_glyph(self, Vector2(size.x - CopyButton.SIZE - 1.0, 1.0), CopyButton.DONE if done else CopyButton.DIM, done)
 	var y := PAD + 9.0
 	for index in lines.size():
-		draw_string(Hud.monospace(index == 0), Vector2(PAD, y), lines[index], HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE, CopyButton.DONE if done and index == 0 else (FactCard.TEXT if index == 0 else FactCard.DIM))
+		draw_string(Hud.monospace(index == 0), Vector2(PAD, y), lines[index], HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE, CopyButton.DONE if done and index == 0 else (ControlsPanel.TEXT if index == 0 else ControlsPanel.DIM))
 		y += LINE

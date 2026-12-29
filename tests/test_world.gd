@@ -139,7 +139,7 @@ func test_idle_evaluation_despawns_after_30_seconds() -> void:
 	check(not world.evaluations.has("e1"), "despawned")
 
 
-func test_finished_builds_fall_into_their_evaluation() -> void:
+func test_finished_builds_fall_into_their_evaluation_and_failed_ones_fade_in_their_orbit() -> void:
 	for state in ["completed", "substituted", "failed", "dependency_failed", "aborted", "timeout", "skipped"]:
 		var world := World.new()
 		world.apply(queued("e1"))
@@ -150,12 +150,23 @@ func test_finished_builds_fall_into_their_evaluation() -> void:
 		step(world, 2.0)
 		world.apply(Effects.BuildChanged.new("b1", "e1", state, "d1"))
 		var evaluation: Bodies.Evaluation = world.evaluations["e1"]
-		step(world, 3.0)
+		step(world, 1.6)
 		var build: Bodies.Build = evaluation.builds["b1"]
 		equal(build.electron.host, World.evaluation_host("e1"), state)
+		if state in EventParser.BAD:
+			check(build.dying and not build.absorbed and build.electron.orbit.radius > 0.0, "%s fades in its orbit" % state)
+			equal(evaluation.visible_builds().map(func(b): return b.id), ["b1", "b2"], state)
+			for i in int(World.DEAD_FADE) + 2:
+				world.update(1.0)
+				evaluation.idle = 0.0
+			check(not evaluation.builds.has("b1"), "%s: the dot left a minute later" % state)
+			equal(evaluation.state_counts.get(state, 0), 1, "%s: still counted" % state)
+			continue
 		near(build.position.distance_to(evaluation.position), 0.0, 0.01, state)
 		check(build.absorbed, "%s absorbed" % state)
 		equal(evaluation.visible_builds().map(func(b): return b.id), ["b2"], state)
+		step(world, 1.4)
+		equal(evaluation.builds.has("b1"), state != "substituted", "%s: only a substituted build (its output stored) leaves" % state)
 
 
 func test_stale_evaluation_retires() -> void:
@@ -280,13 +291,19 @@ func test_finished_builds_do_not_board_on_dispatch() -> void:
 	equal(world.evaluations["e1"].builds["b1"].electron.host, "evaluation:e1")
 
 
-func test_finished_evaluation_calls_its_builds_home() -> void:
+func test_finished_evaluation_calls_its_builds_home_and_an_aborted_one_drops_the_unfinished() -> void:
 	var world := World.new()
 	world.apply(queued("e1"))
 	world.apply(Effects.BuildChanged.new("b1", "e1", "building", "d1"))
 	world.apply(Effects.JobDispatched.new("w1", "e1", "d1"))
-	world.apply(Effects.EvaluationChanged.new("e1", "aborted"))
+	world.apply(Effects.EvaluationChanged.new("e1", "completed"))
 	equal(world.evaluations["e1"].builds["b1"].electron.host, "evaluation:e1")
+	var aborted := World.new()
+	aborted.apply(queued("e2"))
+	aborted.apply(Effects.BuildChanged.new("b1", "e2", "building", "d1"))
+	aborted.apply(Effects.JobDispatched.new("w1", "e2", "d1"))
+	aborted.apply(Effects.EvaluationChanged.new("e2", "aborted"))
+	equal([aborted.evaluations["e2"].builds.size(), aborted.evaluations["e2"].state_counts], [0, {"aborted": 1}], "the building dot left at once, counted as aborted")
 
 
 func test_worker_orbits_are_shelled_and_stay_near_the_worker() -> void:
@@ -530,8 +547,8 @@ func test_substituted_build_arrives_on_comet_from_cache() -> void:
 	equal(comets.size(), 1)
 	equal(comets[0].source.call(), world.caches["c1"].position)
 	equal(comets[0].color, Palette.state("substituted"), "a cache of the instance streaks in the state's colour")
-	equal(world.substitutions, {"external": 0, "cache": 1})
-	equal(world.substituter_flash, 0.0, "the beacon stays dark")
+	equal(world.substitutions, {"cache": 1})
+	check(world.substituters.is_empty(), "no beacon appears for a cache of the instance")
 	check(not build.visible and fx_of(world, Spark).is_empty(), "hidden until landing")
 	world.update(comets[0].duration + 0.01)
 	check(build.visible and not fx_of(world, Spark).is_empty(), "lands with burst")
@@ -555,19 +572,160 @@ func test_substituted_build_comes_only_from_caches_the_evaluation_uploaded_to() 
 		check(fx_of(world, Comet)[0].source.call() != world.caches["c1"].position, "never from a cache without uploads")
 
 
-func test_substituted_build_without_a_cache_streaks_in_from_the_substituter() -> void:
+func test_substituted_build_without_a_cache_or_feed_streaks_in_from_the_unresolved_beacon() -> void:
 	var world := World.new()
 	world.apply(queued("e1"))
 	world.apply(Effects.BuildChanged.new("b1", "e1", "substituted"))
 	var comet: Comet = fx_of(world, Comet)[0]
-	equal(comet.source.call(), World.substituter_position(), "from the substituter's beacon at the rim")
-	equal(comet.color, Palette.SUBSTITUTER, "in the substituter's colour")
-	check(comet.source.call().length() > World.WORKER_RING, "the beacon sits beyond the worker ring")
-	equal(world.substitutions, {"external": 1, "cache": 0})
-	equal(world.substituter_flash, 1.0, "the beacon pulses")
+	equal(world.substituters.order, [Substituters.UNRESOLVED], "the unresolved beacon appears on first use")
+	var entry: Substituters.Entry = world.substituters.entries[Substituters.UNRESOLVED]
+	equal(comet.source.call(), entry.position, "from the unresolved beacon's stack in the cache band")
+	equal(comet.color, entry.color, "in the beacon's own colour")
+	equal(entry.color, Palette.SUBSTITUTER, "the first beacon wears the palette's first colour")
+	near(comet.source.call().y, Bodies.CACHE_BAND_CENTER.y, 0.001, "the stack sits at the band's height")
+	near(Vector2(comet.source.call().x, comet.source.call().z).length(), Bodies.CACHE_BAND_RADIUS, 0.001, "on the band's circle, beside the instance's caches")
+	equal(world.substitutions, {"unresolved": 1})
+	equal(Array(entry.recent), ["unresolved feed/b1"], "labelled by the build it came for")
+	equal(entry.flash, 1.0, "the beacon pulses")
 	world.update(1.0)
-	check(world.substituter_flash < 0.2, "and fades")
-	check(world.substitution_external(world.evaluations["e1"]), "no cache to credit")
+	check(entry.flash < 0.2, "and fades")
+
+
+func substitution(build: String, name: String, source: String, kind: String, cache_id := "") -> Fleet.Substitution:
+	var row := Fleet.Substitution.new()
+	row.build = build
+	row.name = name
+	row.source = source
+	row.kind = kind
+	row.cache_id = cache_id
+	return row
+
+
+func test_feed_names_the_source_and_the_build_streaks_from_that_beacon() -> void:
+	var world := World.new()
+	world.apply(queued("e1"))
+	world.apply(Effects.CacheStored.new("c1"))
+	world.observe_substitutions([substitution("d1", "hello-2.12", "cache.nixos.org", "upstream")])
+	equal(world.substituters.order, ["cache.nixos.org"], "a source appears when the feed first names it")
+	world.fx.clear()
+	world.apply(Effects.BuildChanged.new("b1", "e1", "substituted", "d1"))
+	var comet: Comet = fx_of(world, Comet)[0]
+	var entry: Substituters.Entry = world.substituters.entries["cache.nixos.org"]
+	equal(comet.source.call(), entry.position, "from the named source, not the cache of the instance")
+	equal(comet.color, entry.color)
+	equal([entry.count, Array(entry.recent)], [1, ["hello-2.12"]], "the beacon remembers what came from it")
+	equal(world.substitutions, {"upstream": 1})
+
+
+func test_with_a_feed_a_build_waits_for_its_source_then_falls_back_to_a_labelled_unresolved_streak() -> void:
+	var world := World.new()
+	world.apply(queued("e1"))
+	world.observe_substitutions([])
+	world.apply(Effects.BuildChanged.new("b1", "e1", "substituted", "d1"))
+	world.apply(Effects.BuildChanged.new("b2", "e1", "substituted", "d2"))
+	check(fx_of(world, Comet).is_empty(), "nothing streaks before the feed names the source")
+	check(world.evaluations["e1"].builds["b1"].incoming, "the build waits hidden")
+	equal(world.pending_substitutions.keys(), ["d1", "d2"])
+	world.observe_substitutions([substitution("d1", "zlib-1.3", "FlakeHub", "upstream")])
+	equal(fx_of(world, Comet).size(), 1, "the row releases its build")
+	equal(fx_of(world, Comet)[0].source.call(), world.substituters.entries["FlakeHub"].position)
+	equal(world.pending_substitutions.keys(), ["d2"])
+	world.update(World.SUBSTITUTION_GRACE + 0.1)
+	check(world.pending_substitutions.is_empty(), "the grace runs out")
+	equal(world.substituters.order, ["FlakeHub", Substituters.UNRESOLVED], "the unnamed build streaks from the unresolved beacon")
+	equal(world.substitutions, {"upstream": 1, "unresolved": 1})
+	equal(world.unnamed_streaks, {"d2": "unresolved feed/d2"}, "and is remembered with its label for a late row")
+	equal(Array(world.substituters.entries[Substituters.UNRESOLVED].recent), ["unresolved feed/d2"])
+	world.fx.clear()
+	world.observe_substitutions([substitution("d2", "late-1.0", "FlakeHub", "upstream")])
+	check(fx_of(world, Comet).is_empty(), "a late row flies nothing")
+	var flakehub: Substituters.Entry = world.substituters.entries["FlakeHub"]
+	equal([flakehub.count, Array(flakehub.recent)], [2, ["late-1.0", "zlib-1.3"]], "the late row's streak moves to its source")
+	equal(world.substitutions, {"upstream": 2}, "the unresolved count goes with it")
+	check(world.unnamed_streaks.is_empty())
+	world.update(0.1)
+	equal(world.substituters.order, ["FlakeHub"], "the unresolved beacon leaves once its last streak is named")
+	check(World.SUBSTITUTION_GRACE >= 90.0, "the grace covers the bridge's 10 s sweep that can take a minute, and the 5 s poll")
+
+
+func test_every_feed_row_variant_names_a_beacon_and_none_is_unknown() -> void:
+	var world := World.new()
+	world.apply(queued("e1"))
+	world.apply(Effects.CacheStored.new("c1"))
+	var labelled := substitution("d3", "x-1", "unresolved lab/node-1/01a2bc15/aaaaaaaaaaaa", "unresolved")
+	labelled.method = "unresolved"
+	labelled.label = labelled.source
+	var logged := substitution("d4", "y-1", "mirror.example", "upstream")
+	logged.method = "node-log"
+	world.observe_substitutions([substitution("d1", "hello-2.12", "cache.nixos.org", "upstream"), substitution("d2", "bash-5.3", "our cache", "cache", "c1"), labelled, logged],
+		[{"source": "cache.nixos.org", "kind": "upstream", "count": 1}, {"source": "our cache", "kind": "cache", "count": 1}, {"source": "unresolved", "kind": "unresolved", "count": 1}, {"source": "mirror.example", "kind": "upstream", "count": 1}])
+	equal(world.substituters.order, ["cache.nixos.org", "our cache", Substituters.UNRESOLVED, "mirror.example"], "an upstream, a cache, the one unresolved beacon, a node-log source")
+	for key in ["d1", "d2", "d3", "d4"]:
+		world.apply(Effects.BuildChanged.new("b" + key, "e1", "substituted", key))
+	equal(world.substitutions, {"upstream": 2, "cache": 1, "unresolved": 1})
+	var entry: Substituters.Entry = world.substituters.entries[Substituters.UNRESOLVED]
+	equal([entry.count, entry.total, Array(entry.recent)], [1, 1, ["x-1 · unresolved lab/node-1/01a2bc15/aaaaaaaaaaaa"]], "the unresolved row keeps its identifying label")
+	check(Header.legend(world).contains("unresolved ×1"), "the legend counts it: %s" % Header.legend(world))
+	check(not Header.legend(world).contains("unknown"), "never an unknown source: %s" % Header.legend(world))
+	equal(world.unnamed_streaks, {"d3": "x-1 · unresolved lab/node-1/01a2bc15/aaaaaaaaaaaa"}, "a labelled streak waits for a row that names it")
+	world.observe_substitutions([labelled], [{"source": "unresolved", "kind": "unresolved", "count": 1}])
+	equal([entry.count, world.substitutions["unresolved"]], [1, 1], "the same unresolved row again changes nothing")
+	world.fx.clear()
+	world.observe_substitutions([substitution("d3", "x-1", "cache.nixos.org", "upstream")], [{"source": "cache.nixos.org", "kind": "upstream", "count": 2}])
+	check(fx_of(world, Comet).is_empty(), "a later row that names it flies nothing")
+	equal([entry.count, Array(entry.recent), world.substitutions.get("unresolved", 0), world.substituters.entries["cache.nixos.org"].count], [0, [], 0, 2], "the streak and its label move to the named source")
+	equal(world.substitution_rows["d3"].kind, "upstream", "and the row remembered is the named one")
+	check(world.unnamed_streaks.is_empty())
+
+
+func test_feed_source_that_is_a_cache_of_the_instance_streaks_from_the_cache_body() -> void:
+	var world := World.new()
+	world.apply(queued("e1"))
+	world.apply(Effects.CacheStored.new("c1"))
+	world.observe_substitutions([substitution("d1", "bash-5.3", "our cache", "cache", "c1")], [{"source": "our cache", "kind": "cache", "count": 7}])
+	world.fx.clear()
+	world.apply(Effects.BuildChanged.new("b1", "e1", "substituted", "d1"))
+	var comet: Comet = fx_of(world, Comet)[0]
+	equal(comet.source.call(), world.caches["c1"].position, "from the cache body the feed names")
+	equal(comet.color, Palette.state("substituted"), "in the state's colour")
+	var entry: Substituters.Entry = world.substituters.entries["our cache"]
+	equal([entry.kind, entry.count, entry.total, entry.folded], ["cache", 1, 7, "c1"], "the source is counted on the cache body it is folded into, with the feed's total")
+	check(Header.legend(world).contains("substituters: our cache ×7 (binary cache)"), "the legend lists the sources seen and says which is a cache body")
+
+
+func test_a_source_named_like_a_binary_cache_is_that_cache_and_not_a_second_body() -> void:
+	var world := World.new()
+	world.apply(queued("e1"))
+	world.apply(Effects.CacheStored.new("c1"))
+	world.names["c1"] = "Main Cache"
+	world.observe_substitutions([substitution("d1", "bash-5.3", "Main Cache", "cache", "c1"), substitution("d2", "zlib-1.3", "cache.example.org", "upstream")], [{"source": "Main Cache", "kind": "cache", "count": 7}, {"source": "cache.example.org", "kind": "upstream", "count": 2}])
+	equal(world.substituters.ordered().map(func(entry: Substituters.Entry) -> String: return entry.id), ["cache.example.org"], "one body for the cache, a stack for the other source only")
+	equal(world.substituters.entries["Main Cache"].folded, "c1")
+	equal(world.substituters.ordered()[0].position, Substituters.position_of(0, 1), "the one stack takes the band alone")
+	world.observe_substitutions([substitution("d3", "x-1", "main cache", "upstream")])
+	equal(world.substituters.entries["main cache"].folded, "c1", "the name alone folds it, case aside, whatever the kind")
+	world.observe_substitutions([substitution("d4", "y-1", "Second", "cache", "c2")])
+	equal(world.substituters.entries["Second"].folded, "", "no body for the second cache yet: a stack of its own for now")
+	equal(world.substituters.ordered().size(), 2)
+	world.apply(Effects.CacheStored.new("c2"))
+	world.names["c2"] = "Second"
+	world.observe_substitutions([])
+	equal(world.substituters.entries["Second"].folded, "c2", "the cache body and its name came: folded in")
+	equal(world.substituters.ordered().size(), 1)
+	world.fx.clear()
+	world.caches["c1"].flash = 0.0
+	world.apply(Effects.BuildChanged.new("b1", "e1", "substituted", "d1"))
+	var comet: Comet = fx_of(world, Comet)[0]
+	equal(comet.source.call(), world.caches["c1"].position, "the streak leaves the cache body")
+	equal(world.caches["c1"].flash, 1.0, "and lights it")
+	equal([world.substituters.entries["Main Cache"].count, Array(world.substituters.entries["Main Cache"].recent)], [1, ["bash-5.3"]], "counted on the folded source")
+	world.update(0.1)
+	equal(world.substituters.entries["Main Cache"].position, world.caches["c1"].position, "an event naming the source lands on the cache body")
+	var facts := Array(Celestials.facts(world, Celestials.describe(world, null, "cache", "c1")))
+	check(facts.any(func(line: String) -> bool: return line.contains("bash-5.3")), "the cache's facts carry what came from it: %s" % "; ".join(facts))
+	check(facts.any(func(line: String) -> bool: return line.contains("×7 substituted from here")), "and the feed's count")
+	check(Header.legend(world).contains("Main Cache ×7 (binary cache)"), "the legend still counts it and says what it is")
+	equal(world.substituters.folded_count("c1"), 7)
 
 
 func test_banner_fades_in_when_workers_idle_and_hides_when_busy() -> void:
@@ -887,7 +1045,7 @@ func test_worker_messages_are_logged_newest_first_and_capped() -> void:
 	for i in 40:
 		world.apply(Effects.WorkerMessage.new("w1", false, "log_chunk", 1))
 	world.update(40 * World.MESSAGE_GAP)
-	equal(world.messages.size(), World.MAX_MESSAGES)
+	check(world.messages.size() > World.MAX_MESSAGES and world.messages.size() <= 42, "every line is kept for the log: %d" % world.messages.size())
 
 
 func test_log_lines_resolve_names_when_they_become_known() -> void:
@@ -997,15 +1155,20 @@ func test_fetch_progress_keeps_the_fetching_phase() -> void:
 		equal(world.evaluations["e1"].phase, "fetching")
 
 
-func test_restarted_build_leaves_the_centre_of_its_evaluation() -> void:
+func test_restarted_build_leaves_the_centre_of_its_evaluation_and_a_restarted_failed_one_is_whole_again() -> void:
 	var world := World.new()
 	world.apply(queued("e1"))
-	world.apply(Effects.BuildChanged.new("b1", "e1", "failed", "d1"))
+	world.apply(Effects.BuildChanged.new("b1", "e1", "completed", "d1"))
 	step(world, 3.0)
 	var build: Bodies.Build = world.evaluations["e1"].builds["b1"]
 	check(build.absorbed, "absorbed")
 	world.apply(Effects.BuildChanged.new("b1", "e1", "queued", "d1"))
 	check(not build.absorbed and build.electron.orbit.radius > 0.0, "orbits again")
+	world.apply(Effects.BuildChanged.new("b1", "e1", "failed", "d1"))
+	step(world, 3.0)
+	check(build.dying and not build.absorbed and build.electron.orbit.radius > 0.0 and build.alpha < 1.0, "fades in its orbit")
+	world.apply(Effects.BuildChanged.new("b1", "e1", "queued", "d1"))
+	check(not build.dying and not build.absorbed and build.alpha == 1.0 and build.electron.orbit.radius > 0.0, "orbits whole again")
 
 
 func test_only_finished_uploads_of_workers_end_the_push_drought() -> void:
@@ -1069,7 +1232,7 @@ func test_message_backlog_lag_is_bounded() -> void:
 	for i in 1000:
 		world.apply(Effects.WorkerMessage.new("w1", false, "job_update", 10))
 	world.update(World.MESSAGE_LAG)
-	equal(world.messages.size(), World.MAX_MESSAGES)
+	equal(world.messages.size(), World.LOG_KEPT)
 	check(world.backlog.is_empty(), "backlog drained")
 
 
@@ -1088,40 +1251,76 @@ func test_a_building_evaluation_shows_an_indicator_instead_of_the_word() -> void
 	var world := World.new()
 	world.apply(queued("e1"))
 	var evaluation: Bodies.Evaluation = world.evaluations["e1"]
-	check(not evaluation.animated(), "queued: the word")
+	equal([evaluation.status_text(), evaluation.animated()], ["queued", false])
 	world.apply(Effects.EvaluationChanged.new("e1", "building"))
-	check(evaluation.animated(), "building: the indicator")
+	equal([evaluation.status_text(), evaluation.animated()], ["", true], "no word while building")
+	for i in 3:
+		evaluation.build_states["b%d" % i] = "building"
+	equal(evaluation.status_text(), "", "no count either: every build has its dot")
+	check(not evaluation.status_text().contains("building"))
 	world.apply(Effects.EvaluationChanged.new("e1", "completed"))
-	check(not evaluation.animated(), "completed: the word again")
+	equal([evaluation.status_text(), evaluation.animated()], ["completed", false])
 	var angles := WorldView.spark_angles(0.0, 3, 2.6)
 	equal(angles.size(), 3)
 	near(angles[1] - angles[0], TAU / 3.0, 1e-5, "spread evenly")
 	near(WorldView.spark_angles(1.0, 3, 2.6)[0], 2.6, 1e-5, "and spinning")
 
 
-func test_the_workers_ring_widens_with_the_crowd_so_neighbours_keep_their_pitch() -> void:
-	equal(World.ring_for(0), World.WORKER_RING)
-	equal(World.ring_for(1), World.WORKER_RING)
-	equal(World.ring_for(12), World.WORKER_RING, "a dozen workers still fit the resting ring")
-	var wide := World.ring_for(40)
-	check(wide > World.WORKER_RING, "forty workers widen it: %.1f" % wide)
-	near(2.0 * wide * sin(PI / 40), World.WORKER_PITCH, 1e-6, "neighbours sit a pitch apart along the chord")
-	check(World.ring_for(80) > wide, "and more widen it further")
+func test_operator_lines_join_the_headlines_newest_first_in_their_class_tone() -> void:
 	var world := World.new()
-	for i in 40:
-		world.apply(Effects.WorkerMessage.new("w%d" % i, false, "request_job", 0))
-	equal(world.ring_workers(), 40)
-	equal(world.worker_ring, World.WORKER_RING, "the ring starts at rest")
-	step(world, 4.0)
-	near(world.worker_ring, wide, 0.05, "and eases out to the crowd's ring")
-	for worker in world.workers.values():
-		near(worker.position.length(), world.worker_ring, 0.05, "every worker rides the eased ring")
-	world.apply(Effects.WorkerMessage.new("p1", false, "request_job", 0))
-	world.workers["p1"].is_proxy_worker = true
-	equal(world.ring_workers(), 40, "a proxy is not on the ring")
+	world.apply(Effects.Headline.new("build      %s {0}" % "completed".rpad(10), "good", "b1", "b1-short"))
+	world.update(0.5)
+	world.note("12-27 1:05AM  [watch]     node-1 drained", "drain", 26, [{"kind": "moon", "id": "node-1"}])
+	world.note("12-27 1:06AM  [watch]     build 7 failed", "fail", 26)
+	equal(world.headlines.size(), 3)
+	equal([world.headlines[0].text, world.headlines[0].tone, world.headlines[0].indent, world.headlines[0].refs], ["12-27 1:06AM  [watch]     build 7 failed", "fail", 26, []], "the newest comes first, like the server's own lines")
+	equal(world.headlines[1].refs, [{"kind": "moon", "id": "node-1"}], "the bodies the line names ride along")
+	equal(world.headlines[2].indent, 22, "a server headline hangs under its name column")
+	equal(world.describe(world.headlines[1]), "12-27 1:05AM  [watch]     node-1 drained", "an operator line is shown as it is")
+	equal(Palette.tone("fail"), BodyEffects.TABLE["fail"]["color"], "an event class has the effect table's colour")
+	equal(Palette.tone("good"), Palette.TONES["good"])
+	equal(Palette.tone("nonsense"), Palette.TONES["info"])
+	for index in World.LOG_KEPT + 2:
+		world.note("line %d" % index, "info")
+	equal(world.headlines.size(), World.LOG_KEPT, "the log keeps its cap")
+	equal(world.headlines[0].text, "line %d" % (World.LOG_KEPT + 1))
+
+
+func test_a_chatty_worker_keeps_at_most_its_share_of_comets_in_flight() -> void:
+	var world := World.new()
+	for index in World.WORKER_FX * 2:
+		world.apply(Effects.WorkerMessage.new("w1", false, "log_chunk", 100, "job:%d" % index))
+	step(world, 0.2)
+	equal(fx_of(world, Comet).size(), World.WORKER_FX, "the rest of the burst is thinned away")
+	equal(world.comets_of("w1"), World.WORKER_FX)
+	world.apply(Effects.WorkerMessage.new("w2", false, "log_chunk", 100))
 	step(world, 0.1)
-	near(world.workers["p1"].position.length(), world.worker_ring - (World.WORKER_RING - ProxyAsteroids.PROXY_RING), 0.05, "a proxy keeps its place inside the ring")
-	for i in 36:
-		world.apply(Effects.WorkerMessage.new("w%d" % i, true, "request_job", 0))
-	step(world, 2.0)
-	check(world.worker_ring < wide, "workers leaving: the ring eases back in")
+	equal(fx_of(world, Comet).size(), World.WORKER_FX + 1, "another worker has its own share")
+	step(world, 3.0, 1.0 / 60)
+	check(fx_of(world, Comet).is_empty(), "all landed")
+	equal([world.comets_of("w1"), world.comets_of("w2")], [0, 0], "the counts let go with the comets")
+	world.apply(Effects.WorkerMessage.new("w1", false, "log_chunk", 100))
+	equal(world.comets_of("w1"), 1)
+
+
+func test_the_worker_ring_widens_so_neighbours_keep_their_pitch_and_the_evaluations_stay_inside_the_pool_rings() -> void:
+	near(World.ring_for(0), World.WORKER_RING)
+	near(World.ring_for(1), World.WORKER_RING)
+	near(World.ring_for(6), World.WORKER_RING, 1e-6, "six workers fit the base ring")
+	var twelve := World.ring_for(12)
+	check(twelve > World.WORKER_RING, "twelve widen it: %.1f" % twelve)
+	near(2.0 * twelve * sin(PI / 12.0), World.WORKER_PITCH, 1e-6, "to the pitch between neighbours")
+	check(World.ring_for(16) > twelve)
+	var world := World.new()
+	for i in 12:
+		world.apply(Effects.WorkerMessage.new("w%d" % i, true, "assign_job", 320))
+	step(world, 4.0)
+	near(world.worker_ring, twelve, 0.05, "the ring eases to the count's radius")
+	for worker in world.workers.values():
+		near(Vector3(worker.position).length(), twelve, 0.05)
+	for i in 8:
+		world.apply(queued("e%d" % i))
+	step(world, 1.0)
+	for evaluation in world.evaluations.values():
+		check(evaluation.position.length() < FleetMoons.RING_BASE - 2.0, "an evaluation orbits inside the fleet's pool rings: %.1f" % evaluation.position.length())
+		check(evaluation.position.length() > World.SUN_RADIUS + 2.0)

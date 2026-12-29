@@ -21,6 +21,9 @@ const ORBIT_SHADER := preload("res://src/shaders/orbit.gdshader")
 const LINK_SHADER := preload("res://src/shaders/link.gdshader")
 const COMET_SHADER := preload("res://src/shaders/comet.gdshader")
 const COMET_HEAD_SHADER := preload("res://src/shaders/comet_head.gdshader")
+const MOON_SHADER := preload("res://src/shaders/moon.gdshader")
+const ACTIVITY_SHADER := preload("res://src/shaders/activity.gdshader")
+const ACTIVITY_LANE_SHADER := preload("res://src/shaders/activity_lane.gdshader")
 const STRANDS := [1.0, 0.93, 1.05, 0.88]
 const GLOW_LEVELS := [0.0, 0.3, 0.3, 0.1, 0.0, 0.0, 0.0]
 
@@ -32,10 +35,20 @@ const ORBIT_WIDTH := 0.035
 const WORKER_RADIUS := 1.2
 const PROXY_ASTEROID_RADIUS := 1.5
 const PROXY_ASTEROID_SPIN_SPEED := 0.25
-const EVALUATION_RADIUS := 0.36
+const EVALUATION_RADIUS := 0.42
 const BUILD_RADIUS := 0.17
 const SHARD_RADIUS := 0.26
 const MOON_RADIUS := 0.5
+const MOTE_RADIUS := 0.09
+## A moon's activity ring: its sprite's radius over the moon's (the bands sit just outside the limb),
+## and the band's outer edge over the sprite's radius, as the ring shader draws it.
+const ACTIVITY_REACH := 2.0
+const ACTIVITY_OUTER := 0.95
+## The show environment's tonemap exposure; the activity ring undoes it to keep its colours.
+const SHOW_EXPOSURE := 5.2
+## A moon's name in a crowd: its text shrinks with the moon, to this share at the least.
+const CROWD_TEXT := 0.7
+const FLEET_MOON_TEXT := 0.85
 const CACHE_RADIUS := 2.0
 const SUNLIGHT := Color("ff6a3d")
 const AMBIENT := Color("8fa3c8")
@@ -45,6 +58,17 @@ const LINK_DOT_SPACING := World.WORKER_RING / 40
 const LINK_DOT_SPEED := 7.5
 const SHOCK_WIDTH := 0.35
 const LINK_SHARDS := 16
+## An activity link (an evaluation to a node building for it): its dashes' width in screen
+## pixels (the lane shader sizes them on screen, so a far node gets a line and not a beam; wider
+## when lit), the guide's width and strength as shares of the dashes', how strong the link
+## shows at rest and lit, and the segments of the mark around a body at the far end of a lit link.
+const ACTIVITY_DASH_PIXELS := 2.0
+const ACTIVITY_LIT_PIXELS := 3.2
+const ACTIVITY_GUIDE := 0.3
+const ACTIVITY_GUIDE_WIDTH := 0.6
+const ACTIVITY_LINK_DIM := 0.6
+const ACTIVITY_LINK_LIT := 1.0
+const MARK_SEGMENTS := 20
 const STRIKES := 28.0
 const WARM := 0.85
 const OFFLINE_JITTER := 0.35
@@ -52,23 +76,42 @@ const OFFLINE_GARBLE := 0.25
 const CACHE_DASH := 0.6
 const CACHE_GAP := 0.4
 const LABEL := Color("e6e6f5")
-const CACHE_TEXT := 1.6
-const EVALUATION_TEXT := 1.5
-## The building indicator: sparks circling the evaluation, their spin and their ring's radius.
+const CACHE_TEXT := 1.1
+const EVALUATION_TEXT := 1.0
+const WORKER_TEXT := 1.1
+## The building indicator: sparks circling the body, their spin and ring, and the substituter beacon.
 const BUILDING_SPARKS := 3
 const BUILDING_SPIN := 2.6
 const BUILDING_RING := 2.3
-## The external substituter's beacon at the rim: its body and its label.
-const SUBSTITUTER_RADIUS := 0.45
+const SUBSTITUTER_RADIUS := 1.1
 const SUBSTITUTER_TEXT := 1.0
-const WORKER_TEXT := 1.6
+## The merge queues' gates in the band: their radius (the hub ring as drawn: the selection marker
+## rings it; the pick takes the whole gate, see WarpGate.extent_points) and their depth's text
+## (the name hangs under the gate at the caches' label size). In the tree the gate shrinks past
+## its radius' blend to the row's glyph: its half-width (WarpGate.EXTENT) spans the glyph radius.
+const QUEUE_RADIUS := WarpGate.RING_RADIUS * WarpGate.SIZE
+const QUEUE_TEXT := 1.0
+## The ships in line at a gate: their radius for the hit test (world units), their number's text,
+## and their trail (TRAIL_MAX ship lengths once a pull request has waited TRAIL_HOUR seconds).
+## A ship's mesh is in the gate's units and scaled with it (WarpGate.SIZE).
+const SHIP_RADIUS := 1.1
+const SHIP_TEXT := 0.8
+const TRAIL_MAX := 1.2
+const TRAIL_HOUR := 3600.0
 
 var glows := SpriteBatch.new(GLOW_SHADER)
 var bodies := SpriteBatch.new(BODY_SHADER)
 var planets := SpriteBatch.new(PLANET_SHADER)
 var asteroids := SpriteBatch.new(ASTEROID_SHADER, _sphere(1.0))
+var fleet_moons := SpriteBatch.new(MOON_SHADER)
+var activity := ActivityBatch.new(ACTIVITY_SHADER)
 var ribbons := RibbonBatch.new(RIBBON_SHADER)
 var links := RibbonBatch.new(LINK_SHADER)
+## The activity links' lanes (the lane shader: a solid guide and a dashed lane per link, widths
+## in pixels, the dashes by the periods counted along the lane with the shader's offset as the
+## phase, LinkDashes) and the links themselves (the owner sets them; none without a fleet feed).
+var activity_lanes := RibbonBatch.new(ACTIVITY_LANE_SHADER)
+var build_links: BuildLinks
 var comets := SpriteBatch.new(COMET_SHADER, SpriteBatch.strip(Comet.TRAIL_SEGMENTS))
 var comet_heads := SpriteBatch.new(COMET_HEAD_SHADER)
 var orbits := SpriteBatch.new(ORBIT_SHADER, SpriteBatch.strip(ORBIT_SEGMENTS))
@@ -78,52 +121,174 @@ var sun := MeshInstance3D.new()
 var chromosphere := MeshInstance3D.new()
 var lens := ColorRect.new()
 var satellites := {}
+var stacks := {}
+## The warp gates by queue repository, and each queue's mode from the console (QueueFacts.mode_of:
+## paused, override, direct; absent, the gate's mode follows its entries), set by the owner.
+var gates := {}
+var queue_modes := {}
+## The ships at the gates: a mesh per queued pull request by its id (QueueBodies.ship_id).
+var ship_nodes := {}
+var _ship_serial := 0
+## The merge queues (Fleet.Queue) and their bodies (QueueBodies), handed over by the owner with
+## every fleet feed; the lanes draw from both.
+var queues: Array = []
+var queue_bodies: QueueBodies = null
 var eye := Vector3.ZERO
+## The tree view: the same bodies without the flash (no glow, comets, trails, sparks,
+## prominences, sky or lens), two-tone discs in muted colours, no labels of its own (the
+## TreeOverlay carries them); the bodies' positions, radii and the dressing (orbit rings, links,
+## shards) follow TreeLayout.blend, so they glide between the two views.
+var flat := false
+## How dark the system is drawn (0 bright, 1 dark: its link is down), set by the owner.
+var dim := 0.0
+## Whether the lens (the link's glitch over the screen) shows: only the current system's.
+var lens_on := true
+## Whether this view brings the scene's environment (the sky, the ambient light, the glow): one
+## per scene, the first system's.
+var with_environment := true
+var _built := false
+var _light: OmniLight3D
+var _environment_node: WorldEnvironment
+var _show_environment: Environment
+var _flat_environment: Environment
+var _sun_material: ShaderMaterial
+var _flat_sun_material: StandardMaterial3D
 
 
 func _ready() -> void:
 	prominences.material_override.set_shader_parameter("radius", World.SUN_RADIUS)
 	links.material_override.set_shader_parameter("spacing", LINK_DOT_SPACING)
-	for child in [_environment(), _lens(), _sun(), _sunlight(), _chromosphere(), prominences, orbits, links, ribbons, comets, comet_heads, glows, bodies, planets, asteroids, labels]:
+	activity_lanes.material_override.set_shader_parameter("fill", LinkDashes.FILL)
+	var children := [_lens(), _sun(), _sunlight(), _chromosphere(), prominences, orbits, links, activity_lanes, ribbons, comets, comet_heads, glows, activity, bodies, planets, asteroids, fleet_moons, labels]
+	if with_environment:
+		children.push_front(_environment())
+	for child in children:
 		add_child(child)
+	_built = true
+	_apply_flat()
+	_apply_dim()
+
+
+## Dims the whole system (its link is down): the batches' and labels' colours, the sun's
+## material and its light, by `level` (0 bright, 1 dark).
+func set_dim(level: float) -> void:
+	if is_equal_approx(dim, level):
+		return
+	dim = clampf(level, 0.0, 1.0)
+	_apply_dim()
+
+
+func _apply_dim() -> void:
+	if not _built:
+		return
+	for batch in [glows, activity, bodies, planets, fleet_moons, ribbons, links, activity_lanes, comets, comet_heads, orbits, prominences]:
+		batch.dim = 1.0 - dim
+	labels.dim = 1.0 - dim
+	_light.light_energy = LIGHT_ENERGY * (1.0 - 0.85 * dim)
+	_sun_material.set_shader_parameter("intensity", 1.0 - 0.8 * dim)
+
+
+## Shows or hides the lens (only the current system's shows).
+func set_lens(on: bool) -> void:
+	lens_on = on
+	_apply_flat()
+
+
+## Turns the flat view on or off; nothing else (the camera, the selection) changes, but the
+## lines of the view left (the links, the ribbons, the dashed lanes) go at once rather than
+## fading across the switch: the next frame draws the view shown.
+func set_flat(on: bool) -> void:
+	if flat != on:
+		clear_lines()
+	flat = on
+	_apply_flat()
+
+
+## Empties the line batches (the ribbons, the links' packets, the activity lanes) now.
+func clear_lines() -> void:
+	for batch in [ribbons, links, activity_lanes]:
+		batch.begin()
+		batch.commit()
+
+
+func _apply_flat() -> void:
+	if not _built:
+		return
+	if _environment_node:
+		_environment_node.environment = _flat_environment if flat else _show_environment
+	sun.material_override = _flat_sun_material if flat else _sun_material
+	chromosphere.visible = not flat
+	lens.visible = not flat and lens_on
+	for batch in [glows, planets, fleet_moons, ribbons, links, activity_lanes, comets, comet_heads, prominences, labels]:
+		batch.visible = not flat
+	bodies.material_override.set_shader_parameter("flatness", 1.0 if flat else 0.0)
+	activity.material_override.set_shader_parameter("flatness", 1.0 if flat else 0.0)
+	activity.material_override.set_shader_parameter("exposure", 1.0 if flat else SHOW_EXPOSURE)
+	activity_lanes.material_override.set_shader_parameter("exposure", 1.0 if flat else SHOW_EXPOSURE)
+	for gate in gates.values():
+		gate.set_flat(flat, SHOW_EXPOSURE)
+
+
+## A body's colour as the view shows it: muted in the flat view.
+func tint(color: Color) -> Color:
+	return Palette.muted(color) if flat else color
 
 
 func transmit(transmission: Transmission) -> void:
 	lens.material.set_shader_parameter("glitch", transmission.glitch)
 
 
-func draw(world: World, p_eye: Vector3) -> void:
+## Where the view sits in the world (its system's place): the batches draw there (SpriteBatch).
+func set_origin(at: Vector3) -> void:
+	for batch in [glows, activity, bodies, planets, fleet_moons, ribbons, links, activity_lanes, comets, comet_heads, orbits, prominences]:
+		batch.set_offset(at)
+
+
+func draw(world: World, p_eye: Vector3, moons: FleetMoons = null) -> void:
 	eye = p_eye
-	labels.eye = p_eye
 	glows.begin()
 	bodies.begin()
 	planets.begin()
 	asteroids.begin()
+	fleet_moons.begin()
+	activity.begin()
 	ribbons.begin()
 	links.begin()
+	activity_lanes.begin()
 	comets.begin()
 	orbits.begin()
 	prominences.begin()
+	labels.eye = p_eye
 	labels.begin()
-	_links(world)
+	activity_lanes.material_override.set_shader_parameter("offset", LinkDashes.phase(world.time))
+	if not flat:
+		_links(world)
+		_build_links(world, moons)
 	_orbits(world)
 	_ripples(world)
-	_shockwaves(world)
+	if not flat:
+		_shockwaves(world)
 	_comets(world)
 	_echoes(world)
 	_server(world)
 	_caches(world)
-	_substituter(world)
+	_substituters(world)
+	_queues(world.time)
 	_workers(world)
 	_evaluations(world)
 	_vms(world)
+	if moons:
+		_fleet_moons(moons)
 	_sparks(world)
 	glows.commit()
 	bodies.commit()
 	planets.commit()
 	asteroids.commit()
+	fleet_moons.commit()
+	activity.commit()
 	ribbons.commit()
 	links.commit()
+	activity_lanes.commit()
 	comets.commit()
 	comet_heads.mirror(comets)
 	orbits.commit()
@@ -135,6 +300,13 @@ static func planet_seed(worker_id: String) -> float:
 	return float(absi(hash(worker_id)) % 997) / 997.0
 
 
+## A fleet moon's surface seed for the moon shader: the host's own number in the lower half of
+## the range, and the upper half for every other pool ring, so neighbouring pools get the two
+## kinds of world (rocky, icy) and the hosts of a pool look alike but not the same.
+static func moon_seed(name: String, ring: int) -> float:
+	return planet_seed(name) * 0.5 + 0.5 * float(ring % 2)
+
+
 func _environment() -> WorldEnvironment:
 	var sky_material := ShaderMaterial.new()
 	sky_material.shader = SKY_SHADER
@@ -143,7 +315,7 @@ func _environment() -> WorldEnvironment:
 	environment.sky = Sky.new()
 	environment.sky.sky_material = sky_material
 	environment.tonemap_mode = Environment.TONE_MAPPER_AGX
-	environment.tonemap_exposure = 5.2
+	environment.tonemap_exposure = SHOW_EXPOSURE
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	environment.ambient_light_color = AMBIENT
 	environment.ambient_light_energy = 0.35
@@ -156,9 +328,24 @@ func _environment() -> WorldEnvironment:
 	environment.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
 	for level in GLOW_LEVELS.size():
 		environment.set_glow_level(level, GLOW_LEVELS[level])
-	var node := WorldEnvironment.new()
-	node.environment = environment
-	return node
+	_show_environment = environment
+	_flat_environment = _flat_sky()
+	_environment_node = WorldEnvironment.new()
+	_environment_node.environment = environment
+	return _environment_node
+
+
+## The flat view's surroundings: a plain dark background, even light, no glow, no grading.
+func _flat_sky() -> Environment:
+	var environment := Environment.new()
+	environment.background_mode = Environment.BG_COLOR
+	environment.background_color = Palette.FLAT_BACKGROUND
+	environment.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	environment.ambient_light_color = Palette.FLAT_AMBIENT
+	environment.ambient_light_energy = 1.0
+	environment.glow_enabled = false
+	return environment
 
 
 func _lens() -> CanvasLayer:
@@ -173,7 +360,11 @@ func _lens() -> CanvasLayer:
 
 func _sun() -> MeshInstance3D:
 	sun.mesh = _sphere(World.SUN_RADIUS)
-	sun.material_override = _material(SUN_SHADER)
+	_sun_material = _material(SUN_SHADER)
+	sun.material_override = _sun_material
+	_flat_sun_material = StandardMaterial3D.new()
+	_flat_sun_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_flat_sun_material.albedo_color = Palette.muted(Palette.KINDS["sun"])
 	return sun
 
 
@@ -186,10 +377,14 @@ static func _sphere(radius: float) -> SphereMesh:
 	return sphere
 
 
+const LIGHT_ENERGY := 6.0
+
+
 func _sunlight() -> OmniLight3D:
 	var light := OmniLight3D.new()
+	_light = light
 	light.light_color = SUNLIGHT
-	light.light_energy = 6.0
+	light.light_energy = LIGHT_ENERGY
 	light.omni_range = 400.0
 	light.omni_attenuation = 0.4
 	return light
@@ -211,23 +406,26 @@ func _material(shader: Shader) -> ShaderMaterial:
 
 
 func _links(world: World) -> void:
+	var dressing := TreeLayout.dressing()
+	if dressing <= 0.0:
+		return
 	links.material_override.set_shader_parameter("offset", fmod(world.time * LINK_DOT_SPEED, LINK_DOT_SPACING))
 	for worker in world.workers.values():
 		var proxy := ProxyAsteroids.get_worker_proxy_body(world, worker)
 		if proxy:
-			_link(proxy.position, worker.position, (0.5 + worker.heat) * worker.attach_amount)
+			_link(proxy.position, worker.position, (0.5 + worker.heat) * worker.attach_amount * dressing)
 			continue
 		if not worker.connected:
 			if worker.link > 0.0:
-				_broken_link(World.server_position(), worker.position, worker.link)
+				_broken_link(World.server_position(), worker.position, worker.link * dressing)
 			continue
 		var lit := flicker(worker.link)
 		if lit > 0.0:
-			_link(World.server_position(), worker.position, (0.5 + worker.heat) * lit)
+			_link(World.server_position(), worker.position, (0.5 + worker.heat) * lit * dressing)
 	for moon in world.vms.values():
 		var worker: Bodies.Worker = world.workers.get(moon.worker_id)
 		if worker:
-			_link(worker.position, moon.position, (0.3 + moon.link) * moon.alpha)
+			_link(worker.position, moon.position, (0.3 + moon.link) * moon.alpha * dressing)
 
 
 static func flicker(progress: float) -> float:
@@ -265,16 +463,77 @@ func _link(start: Vector3, end: Vector3, energy: float) -> void:
 		links.segment(from, to, packet, packet, 0.035, -1.0, Vector2(0.0, length) if direction > 0 else Vector2(length, 0.0))
 
 
+## The activity links: a dashed line in the node's pool colour from each evaluation to every
+## fleet host building for it, the dashes as long as their gaps and both scaled with the node's
+## ring (LinkDashes), marching from the evaluation to the node a dash length every
+## LinkDashes.DASH_SECONDS over a faint solid guide, a few screen pixels wide at any zoom and
+## at the palette's strength (the lane shader: no beam, no bloom), dimmer at rest (dimmer still
+## for a shared build, and when something else is lit), bright and wider when lit (the
+## evaluation or the node is hovered, picked or selected), the bodies at the far ends of the lit
+## links wearing a level ring in that colour. Two segments per link in the lanes batch: the
+## guide (flagged solid) and the dashed lane (its shader dashes it by the periods counted along
+## it). Nothing in the tree (its overlay has its own form). A link whose evaluation or node the
+## view has no body for is not drawn.
+func _build_links(world: World, moons: FleetMoons) -> void:
+	if build_links == null or moons == null or build_links.links.is_empty():
+		return
+	var dressing := TreeLayout.dressing()
+	if dressing <= 0.0:
+		return
+	var any_lit := build_links.any_lit()
+	var marked := {}
+	for link in build_links.links.values():
+		if link.alpha <= 0.0:
+			continue
+		var evaluation: Bodies.Evaluation = world.evaluations.get(link.evaluation)
+		var moon: FleetMoons.Moon = moons.moons.get(link.node)
+		if evaluation == null or moon == null or moon.alpha <= 0.0:
+			continue
+		var lit := build_links.lit(link)
+		var color := moons.color_of(moon)
+		var strength: float = link.alpha * evaluation.alpha * moon.alpha * dressing
+		var level := ACTIVITY_LINK_LIT if lit else ACTIVITY_LINK_DIM * (0.6 if any_lit else 1.0) * (0.7 if link.shared else 1.0)
+		var from: Vector3 = evaluation.position
+		var to: Vector3 = moon.position
+		var ring := moon_radius(moon) * ACTIVITY_REACH
+		var width := ACTIVITY_LIT_PIXELS if lit else ACTIVITY_DASH_PIXELS
+		var guide := Color(tint(color), strength * level * ACTIVITY_GUIDE)
+		activity_lanes.segment(from, to, guide, guide, width * ACTIVITY_GUIDE_WIDTH, -1.0, Vector2(0.0, 1.0), 1.0)
+		var dash := Color(tint(color).lerp(Color.WHITE, 0.35 if lit else 0.1), strength * level)
+		activity_lanes.segment(from, to, dash, dash, width, -1.0, Vector2(0.0, from.distance_to(to) / LinkDashes.period_for(ring)))
+		if lit and build_links.lit_evaluations.has(link.evaluation):
+			marked["moon:" + link.node] = [to, moon.size * moon.scale * ACTIVITY_REACH * 1.15, color, strength]
+		if lit and build_links.lit_nodes.has(link.node):
+			marked["evaluation:" + link.evaluation] = [from, EVALUATION_RADIUS * 2.6, color, strength]
+	for key in marked:
+		var mark: Array = marked[key]
+		_mark(mark[0], mark[1], mark[2], mark[3])
+
+
+## A level ring of ribbon segments around a body in the link's colour: the mark of the node or
+## the evaluation at the far end of a lit activity link.
+func _mark(at: Vector3, radius: float, color: Color, alpha: float) -> void:
+	var tone := Color(tint(color), alpha)
+	for index in MARK_SEGMENTS:
+		var a := index * TAU / MARK_SEGMENTS
+		var b := (index + 1) * TAU / MARK_SEGMENTS
+		ribbons.segment(at + Vector3(cos(a), 0.0, sin(a)) * radius, at + Vector3(cos(b), 0.0, sin(b)) * radius, tone, tone, 0.06)
+
+
 func _orbits(world: World) -> void:
+	var dressing := TreeLayout.dressing()
+	if dressing <= 0.0:
+		return
 	for evaluation in world.evaluations.values():
 		var color := Palette.shade(Palette.state(evaluation.phase), 0.035 + evaluation.flash * 0.12)
-		_orbit_ring(evaluation.electron, Color(color, evaluation.alpha))
+		var alpha: float = evaluation.alpha * dressing
+		_orbit_ring(evaluation.electron, Color(color, alpha))
 		for build in evaluation.visible_builds():
 			if not build.electron.host.begins_with("evaluation:"):
-				_orbit_ring(build.electron, Color(Palette.shade(Palette.state(build.state), 0.06), evaluation.alpha))
+				_orbit_ring(build.electron, Color(Palette.shade(Palette.state(build.state), 0.06), alpha * build.alpha))
 		for shard in evaluation.shards.values():
 			if not shard.merging:
-				_orbit_ring(shard.electron, Color(color, evaluation.alpha))
+				_orbit_ring(shard.electron, Color(color, alpha))
 
 
 func _orbit_ring(electron: Electron, color: Color) -> void:
@@ -309,7 +568,7 @@ func _fading_arc(points: PackedVector3Array, color: Color, width: float) -> void
 func _comets(world: World) -> void:
 	for comet in world.fx:
 		if comet is Comet and comet.age > 0.0:
-			comets.add_frame(comet.path(), Vector3(comet.tail, comet.progress, comet.size), comet.color)
+			comets.add_path(comet.path(), Vector3(comet.tail, comet.progress, comet.size), comet.color)
 
 
 func _echoes(world: World) -> void:
@@ -323,22 +582,27 @@ func _echoes(world: World) -> void:
 				glows.add(at, 0.09 + ring * 0.15 + swell * 0.2, Color(echo.color, fade), Color(RING, 0.15, 0, 0))
 
 
+## The sun sits where the server is (the origin, or its row of the tree, shrunk to the row).
 func _server(world: World) -> void:
-	chromosphere.material_override.set_shader_parameter("energy", 1.0 + world.core_flash * 0.3)
+	var centre := World.server_position()
+	sun.position = centre
+	sun.scale = Vector3.ONE * (TreeLayout.radius("sun", World.SUN_RADIUS) / World.SUN_RADIUS)
+	chromosphere.position = centre
+	chromosphere.material_override.set_shader_parameter("energy", (1.0 + world.core_flash * 0.3) * (1.0 - 0.8 * dim))
 	for flare in world.fx:
 		if flare is Flare:
 			var frame: Basis = flare.frame()
 			var width := clampf(flare.height * 0.12, 0.06, 0.35)
 			for strand in STRANDS.size():
 				var seed := float(flare.get_instance_id() % 97 + strand * 31) / 128.0
-				prominences.add_frame(frame, Vector3.ZERO, Color(0, 0, seed, flare.fade), Color(flare.spread, flare.lifted(STRANDS[strand]), width, flare.reach))
+				prominences.add_frame(frame, centre, Color(0, 0, seed, flare.fade), Color(flare.spread, flare.lifted(STRANDS[strand]), width, flare.reach))
 
 
 func _caches(world: World) -> void:
 	for cache in world.caches.values():
 		var link := Palette.shade(Palette.CACHE, 0.25 + cache.flash * 0.5)
 		ribbons.dashed(World.server_position(), cache.position, link, 0.025, CACHE_DASH, CACHE_GAP)
-		_satellite(cache.id).place(cache.position, world.time, cache.flash)
+		_satellite(cache.id).place(cache.position, world.time, 0.0 if flat else cache.flash, Satellite.SIZE * TreeLayout.radius("cache", CACHE_RADIUS) / CACHE_RADIUS)
 		var age: float = world.time - cache.born
 		labels.show_text(Detection.decoded(world.cache_label(cache), age, hash(cache.id)), cache.position + Vector3.DOWN * 2.0, Palette.CACHE.lightened(0.3), CACHE_TEXT)
 
@@ -356,34 +620,39 @@ func _workers(world: World) -> void:
 		var at: Vector3 = worker.position
 		var heat: float = worker.heat
 		var offline: float = 1.0 - worker.link
-		if worker.unstable:
+		if worker.unstable and not flat:
 			at += Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * 0.07
 			heat = maxf(heat, randf())
 		if offline > 0.0:
 			var luma := color.get_luminance()
 			color = color.lerp(Color(luma, luma, luma), offline)
-			at += Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * OFFLINE_JITTER * offline
+			if not flat:
+				at += Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * OFFLINE_JITTER * offline
 			heat *= worker.link
 		var label := world.worker_label(worker)
 		if worker.cpu != null and worker.connected:
 			label += "  %d%%" % roundi(worker.cpu)
 		label = garbled(Detection.decoded(label, world.time - worker.born, hash(worker.id)), OFFLINE_GARBLE * offline)
-		if worker.is_proxy_worker:
+		if worker.is_proxy_worker and not flat:
 			draw_proxy_rock(worker, at, heat, world.time)
 			labels.show_text(label, at + Vector3.DOWN * (PROXY_ASTEROID_RADIUS + 0.9), color, WORKER_TEXT)
 			continue
-		_draw_worker_planet_with_glow(worker, at, color, heat, world.time)
-		labels.show_text(label, at + Vector3.UP * (WORKER_RADIUS * worker.attach_amount + 0.9), Color(color, worker.attach_amount), WORKER_TEXT)
+		var radius: float = TreeLayout.radius("worker", WORKER_RADIUS) * (1.0 if flat else worker.attach_amount)
+		if flat:
+			bodies.add(at, radius, tint(color), Color(0.3, 0, 0, 0))
+		else:
+			_draw_worker_planet_with_glow(worker, at, color, heat, radius, world.time)
+		labels.show_text(label, at + Vector3.UP * (radius + 0.9), Color(color, 1.0 if flat else worker.attach_amount), WORKER_TEXT)
 
 
-func _draw_worker_planet_with_glow(worker: Bodies.Worker, at: Vector3, color: Color, heat: float, time: float) -> void:
+func _draw_worker_planet_with_glow(worker: Bodies.Worker, at: Vector3, color: Color, heat: float, radius: float, time: float) -> void:
 	var pulse := 0.5 + 0.5 * sin(time * 3.0 + at.x)
-	var radius := WORKER_RADIUS * worker.attach_amount
 	var behind := at + (at - eye).normalized() * radius
 	glows.add(behind, (1.9 + heat * 0.85 + pulse * 0.14) * worker.attach_amount, Palette.shade(color.lerp(Palette.ATMOSPHERE, 0.5), (0.7 + heat * 0.6) * 0.3))
 	planets.add(at, radius, color, Color(planet_seed(worker.id), heat, 1.0 - worker.link, -1.0 if worker.cpu == null else worker.smoothed_cpu))
 
 
+## A proxy is a turning rock on its lower orbit (the asteroid shader shapes the sphere).
 func draw_proxy_rock(proxy: Bodies.Worker, at: Vector3, heat: float, time: float) -> void:
 	var rock_seed := planet_seed(proxy.id)
 	var axis := Vector3(sin(rock_seed * TAU), 1.5, cos(rock_seed * TAU)).normalized()
@@ -399,47 +668,41 @@ static func garbled(text: String, odds: float) -> String:
 	return result
 
 
-## The external substituter's beacon at the rim: a small body in its own colour that pulses as a
-## streak leaves it, labelled beneath.
-func _substituter(world: World) -> void:
-	var at := World.substituter_position()
-	var flash: float = world.substituter_flash
-	glows.add(at, 1.2 + flash * 1.8, Palette.shade(Palette.SUBSTITUTER, 0.25 + flash * 0.7))
-	bodies.add(at, SUBSTITUTER_RADIUS, Color(Palette.SUBSTITUTER, 0.55 + flash * 0.45), Color(0.3, 0, 0, 0))
-	labels.show_text("substituter", at + Vector3.DOWN * 1.1, Color(Palette.SUBSTITUTER, 0.45 + flash * 0.55), SUBSTITUTER_TEXT)
-
-
 func _evaluations(world: World) -> void:
 	for evaluation in world.evaluations.values():
 		var color := Palette.state(evaluation.phase)
-		var alpha: float = evaluation.alpha
+		var alpha: float = evaluation.alpha * TreeLayout.alpha("evaluation", evaluation.id)
 		var at: Vector3 = evaluation.position
 		ribbons.trail(evaluation.electron.trail, Color(color, alpha), 0.15)
 		glows.add(at, 0.48 + evaluation.flash * 0.68, Palette.shade(color, alpha * (0.6 + evaluation.flash * 0.8)))
-		bodies.add(at, EVALUATION_RADIUS, Color(color, alpha), Color(0.28, 0, 0, 0))
+		bodies.add(at, TreeLayout.radius("evaluation", EVALUATION_RADIUS), Color(tint(color), alpha), Color(0.28, 0, 0, 0))
 		var age: float = world.time - evaluation.born
 		_evaluation_text(evaluation, at, color, alpha, age, world.time)
 		for build in evaluation.visible_builds():
-			_build(build, alpha)
+			_build(build, alpha * build.alpha)
+		var dressing := TreeLayout.dressing()
+		if dressing <= 0.0:
+			continue
 		if not evaluation.shards.is_empty():
-			glows.add(at, EVALUATION_RADIUS * 2.4, Color(Palette.SHARD, alpha * 0.7), Color(RING, 0.2, 0, 0))
+			glows.add(at, EVALUATION_RADIUS * 2.4, Color(Palette.SHARD, alpha * dressing * 0.7), Color(RING, 0.2, 0, 0))
 		for shard in evaluation.shards.values():
-			ribbons.trail(shard.electron.trail, Color(color, alpha * 0.8), 0.1)
-			glows.add(shard.electron.position, 0.4 + evaluation.flash * 0.5, Palette.shade(color, alpha * 0.6))
-			bodies.add(shard.electron.position, SHARD_RADIUS, Color(color, alpha), Color(0.28, 0, 0, 0))
+			ribbons.trail(shard.electron.trail, Color(color, alpha * dressing * 0.8), 0.1)
+			glows.add(shard.electron.position, 0.4 + evaluation.flash * 0.5, Palette.shade(color, alpha * dressing * 0.6))
+			bodies.add(shard.electron.position, SHARD_RADIUS, Color(tint(color), alpha * dressing), Color(0.28, 0, 0, 0))
 			if not shard.merging:
-				_evaluation_text(evaluation, shard.electron.position, color, alpha, age, world.time)
+				_evaluation_text(evaluation, shard.electron.position, color, alpha * dressing, age, world.time)
 
 
 func _evaluation_text(evaluation: Bodies.Evaluation, at: Vector3, color: Color, alpha: float, age: float, time: float) -> void:
 	labels.show_text(Detection.decoded(evaluation.label, age, hash(evaluation.label)), at + Vector3.UP * 1.05, Color(LABEL, alpha), EVALUATION_TEXT)
+	var status := evaluation.status_text()
+	if status:
+		labels.show_text(Detection.decoded(status, age - 0.15, hash(evaluation.phase)), at + Vector3.DOWN * 0.95, Color(color, alpha), EVALUATION_TEXT * 0.8)
 	if evaluation.animated():
 		_building_indicator(at, color, alpha, time)
-	else:
-		labels.show_text(Detection.decoded(evaluation.phase, age - 0.15, hash(evaluation.phase)), at + Vector3.DOWN * 0.95, Color(color, alpha), EVALUATION_TEXT * 0.8)
 
 
-## A building evaluation wears a breathing ring with sparks circling it instead of the word.
+## A building evaluation wears a breathing ring with sparks circling it instead of a word.
 func _building_indicator(at: Vector3, color: Color, alpha: float, time: float) -> void:
 	var ring := EVALUATION_RADIUS * (BUILDING_RING + 0.25 * sin(time * 4.0))
 	glows.add(at, ring, Color(color, alpha * 0.55), Color(RING, 0.22, 0, 0))
@@ -457,6 +720,148 @@ static func spark_angles(time: float, count: int, spin: float) -> Array[float]:
 	return angles
 
 
+## The binary caches substituted from, one stack per source seen so far, in the band beside the
+## instance's satellites: platters in the source's own colour that light as a streak leaves them,
+## the glyph above and the name beneath.
+## The sources' stacks, each with its glyph over it and its name under it; a stack whose source
+## has no body any more (folded into a binary cache's) is hidden, never left floating unlabelled.
+func _substituters(world: World) -> void:
+	var shown := {}
+	for entry in world.substituters.ordered():
+		var at: Vector3 = entry.position
+		var flash: float = entry.flash
+		var color: Color = entry.color
+		glows.add(at, 1.2 + flash * 1.8, Palette.shade(color, 0.25 + flash * 0.7))
+		_stack(entry.id).place(at, world.time, 0.0 if flat else flash, tint(color), CacheStack.SIZE * TreeLayout.radius("beacon", SUBSTITUTER_RADIUS) / SUBSTITUTER_RADIUS)
+		labels.show_text(entry.glyph, at + Vector3.UP * 1.7, Color(color, 0.6 + flash * 0.4), SUBSTITUTER_TEXT * 0.9)
+		labels.show_text(entry.display, at + Vector3.DOWN * 1.7, Color(color, 0.45 + flash * 0.55), SUBSTITUTER_TEXT)
+		shown[entry.id] = true
+	for id in stacks:
+		stacks[id].visible = shown.has(id)
+
+
+## The merge queues as warp gates in the band beyond the caches (WarpGate: the hub on the body's
+## position, lit in the head's state colour, a glow on the hub's centre that swells as the queue
+## changes, the gate's moving parts and
+## lights in the queue's mode, a burst on a warp and a sputter on a drop-out), the depth over the
+## pylons and the project's name under the gate, full strength at the caches' label size whether
+## or not anything is queued; a gate whose queue left the feed is hidden; a gate far from the eye
+## runs without its lights, its moving parts on at every zoom, and in the tree without both. Behind each gate its ships: a capsule
+## per queued pull request in its state's colour, pointed at the gate, with its number beneath, a
+## state dot above and a trail that lengthens with the wait; a warping one streaks into the gate,
+## a dropping one fades as it goes.
+func _queues(time: float = 0.0) -> void:
+	var shown := {}
+	var shown_ships := {}
+	if queue_bodies:
+		var by_repo := {}
+		for queue in queues:
+			by_repo[queue.repo] = queue
+		for body in queue_bodies.ordered():
+			var queue: Fleet.Queue = by_repo.get(body.id)
+			var at: Vector3 = body.position
+			var flash: float = 0.0 if flat else body.flash
+			var colors := []
+			if queue:
+				for index in mini(queue.entries.size(), WarpGate.SLOTS):
+					colors.append(tint(QueueFacts.color_of(str(queue.entries[index].get("state", "")))))
+			var kind := tint(Palette.kind("queue"))
+			var color: Color = colors[0] if not colors.is_empty() else kind
+			glows.add(at, 1.2 + flash * 1.8, Palette.shade(color, 0.2 + flash * 0.7))
+			var gate := _gate(body.id)
+			var mode: String = queue_modes.get(body.id, "")
+			if mode == "":
+				mode = "idle" if colors.is_empty() else ("merging" if str(queue.entries[0].get("state", "")) == "LOCKED" else "queued")
+			gate.place(at, flash, colors, gate_size(TreeLayout.radius("queue", QUEUE_RADIUS), TreeLayout.blend), color, time, 0.0 if flat else body.pulse, 0.0 if flat else body.sputter, mode, INF if flat else eye.distance_to(at))
+			_ships(body, shown_ships)
+			var depth := "%d queued" % (maxi(queue.total, queue.entries.size()) if queue else 0) if queue and queue.known else "no read"
+			labels.show_text(depth, gate.transform * Vector3(0, WarpGate.TOP, 0) + Vector3.UP * WarpGate.DEPTH_LIFT, Color(color, 0.85 + flash * 0.15), QUEUE_TEXT * 0.85)
+			labels.show_text(body.label, gate.transform * Vector3(0, WarpGate.NAME_AT, 0), LABEL, CACHE_TEXT)
+			shown[body.id] = true
+	for id in gates:
+		gates[id].visible = shown.has(id)
+	for id in ship_nodes.keys():
+		if not shown_ships.has(id):
+			ship_nodes[id].queue_free()
+			ship_nodes.erase(id)
+
+
+## The gate's scale for a queue radius of `radius` (TreeLayout.radius: the body's own in the solar
+## system, the row's glyph in the tree): WarpGate.SIZE times the radius' ratio in the solar system,
+## shrinking with `blend` until the gate's half-width is the row's glyph radius in the tree.
+static func gate_size(radius: float, blend: float) -> float:
+	return radius / QUEUE_RADIUS * lerpf(WarpGate.SIZE, QUEUE_RADIUS / WarpGate.EXTENT, clampf(blend, 0.0, 1.0))
+
+
+func _ships(body: QueueBodies.Body, shown_ships: Dictionary) -> void:
+	var ship_scale := WarpGate.SIZE * TreeLayout.radius("ship", SHIP_RADIUS) / SHIP_RADIUS
+	var outward: Vector3 = body.outward()
+	var line := QueueBodies.line_of(outward)
+	var upright := Basis(Vector3.RIGHT, -PI / 2.0)
+	var in_line := Basis.looking_at(-line, Vector3.UP) * upright
+	var through := Basis.looking_at(-outward, Vector3.UP) * upright
+	for number in body.ships:
+		var ship: QueueBodies.Ship = body.ships[number]
+		var id := QueueBodies.ship_id(body.id, number)
+		var ship_at := TreeLayout.at("ship", id, ship.at)
+		var alpha := ship.alpha() * TreeLayout.alpha("ship", id)
+		var color := tint(QueueFacts.color_of(ship.state))
+		var node := _ship_node(id)
+		node.visible = alpha > 0.01
+		node.transform = Transform3D((through if ship.fate == "warp" else in_line).scaled(Vector3.ONE * ship_scale), ship_at)
+		var material: StandardMaterial3D = node.material_override
+		material.albedo_color = Color(color.darkened(0.2), alpha)
+		material.emission = Color(color, 1.0)
+		material.emission_energy_multiplier = 0.5 + ship.flash * 1.2 + (2.0 * ship.progress if ship.fate == "warp" else 0.0)
+		shown_ships[id] = true
+		if alpha <= 0.01:
+			continue
+		if not flat:
+			if ship.fate == "warp":
+				var streak := (0.5 + 2.5 * ship.progress) * ship_scale
+				ribbons.segment(ship_at + outward * streak, ship_at, Color(color, 0.0), Color(color.lightened(0.5), 0.9), 0.02, 0.2 * ship_scale)
+			elif ship.fate == "":
+				var trail := clampf(float(ship.age_s) / TRAIL_HOUR, 0.1, 1.0) * TRAIL_MAX * ship_scale
+				ribbons.dashed(ship_at + line * 0.6 * ship_scale, ship_at + line * (0.6 * ship_scale + trail), Color(color, 0.22 * alpha), 0.03 * ship_scale, 0.08 * ship_scale, 0.08 * ship_scale)
+			bodies.add(ship_at + Vector3.UP * 0.45 * ship_scale, 0.12 * ship_scale, Color(color, alpha), Color(0.3, 0, 0, 0))
+		labels.show_text("#%d" % number, ship_at + Vector3.DOWN * 0.5 * ship_scale, Color(color, alpha), SHIP_TEXT)
+
+
+func _ship_node(id: String) -> MeshInstance3D:
+	if not ship_nodes.has(id):
+		var mesh := CapsuleMesh.new()
+		mesh.radius = 0.22
+		mesh.height = 0.95
+		var material := StandardMaterial3D.new()
+		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		material.emission_enabled = true
+		material.metallic = 0.6
+		material.roughness = 0.4
+		var node := MeshInstance3D.new()
+		node.name = "Ship%d" % (_ship_serial + 1)
+		_ship_serial += 1
+		node.mesh = mesh
+		node.material_override = material
+		add_child(node)
+		ship_nodes[id] = node
+	return ship_nodes[id]
+
+
+func _gate(repo: String) -> WarpGate:
+	if not gates.has(repo):
+		gates[repo] = WarpGate.new()
+		gates[repo].set_flat(flat, SHOW_EXPOSURE)
+		add_child(gates[repo])
+	return gates[repo]
+
+
+func _stack(source_id: String) -> CacheStack:
+	if not stacks.has(source_id):
+		stacks[source_id] = CacheStack.new()
+		add_child(stacks[source_id])
+	return stacks[source_id]
+
+
 func _moon_color(moon: Bodies.Vm) -> Color:
 	return moon.color if moon.lit else Palette.VM_DARK
 
@@ -464,18 +869,77 @@ func _moon_color(moon: Bodies.Vm) -> Color:
 func _vms(world: World) -> void:
 	for moon in world.vms.values():
 		var color := _moon_color(moon)
+		var alpha: float = moon.alpha * TreeLayout.alpha("vm", moon.id)
 		if moon.lit:
-			glows.add(moon.position, 0.45 + moon.flash * 0.6, Palette.shade(color, moon.alpha * (0.6 + moon.flash * 0.8)))
-		bodies.add(moon.position, MOON_RADIUS, Color(color, moon.alpha), Color(0.3, 0, 0, 0))
+			glows.add(moon.position, 0.45 + moon.flash * 0.6, Palette.shade(color, alpha * (0.6 + moon.flash * 0.8)))
+		bodies.add(moon.position, TreeLayout.radius("vm", MOON_RADIUS), Color(tint(color), alpha), Color(0.3, 0, 0, 0))
 		if moon.lit and world.names.has(moon.job_id):
-			labels.show_text(world.names[moon.job_id], moon.position + Vector3.UP * 0.8, Color(LABEL, moon.alpha), EVALUATION_TEXT * 0.8)
+			labels.show_text(world.names[moon.job_id], moon.position + Vector3.UP * 0.8, Color(LABEL, alpha), EVALUATION_TEXT * 0.8)
+
+
+## What a moon's activity ring shows (its row in the ring shader's facts): the host's shares by
+## state as arcs and the burst of a state change (the flash, fading), packed as the shader reads them.
+static func activity_of(moon: FleetMoons.Moon) -> PackedByteArray:
+	return FleetMoons.packed_of(moon)
+
+
+## A moon's radius as drawn now: its size at its crowd's scale; in the tree its row's glyph,
+## small enough for its ring to clear it (TreeLayout.glyph_pixels).
+static func moon_radius(moon: FleetMoons.Moon) -> float:
+	var scaled: float = moon.size * moon.scale
+	return TreeLayout.radius("moon", scaled, TreeLayout.glyph_pixels(TreeLayout.moon_pixels(scaled)))
+
+
+## A moon's activity ring radius (its sprite's) as drawn now: ACTIVITY_REACH of the moon's; in
+## the tree capped to fit its row (TreeLayout.ring_pixels), so neighbouring rows' rings never
+## overlap.
+static func moon_ring_radius(moon: FleetMoons.Moon) -> float:
+	var scaled: float = moon.size * moon.scale
+	return TreeLayout.radius("moon", scaled * ACTIVITY_REACH, TreeLayout.ring_pixels(TreeLayout.moon_pixels(scaled)))
+
+
+## The fleet's hosts as moons: a faint ring per pool shell at the centre and one per orbit shell
+## around each worker that has moons, the moon lit by its pool colour while it builds, a solid
+## activity ring around it (no glow: an arc per state the host is in, as long as its share, a
+## thin inner ring in the pool's colour, a burst on a state change) in the flat view too, a
+## solid mote per running job, the host's name beneath (in a crowd only the busy, hovered and
+## selected moons carry theirs). A selected moon is marked by the overlay, as every picked body is.
+func _fleet_moons(moons: FleetMoons) -> void:
+	var dressing := TreeLayout.dressing()
+	for ring in moons.rings():
+		if ring["alpha"] <= 0.0 or dressing <= 0.0:
+			continue
+		var frame := Basis.from_scale(Vector3(ring["radius"], 1.0, ring["radius"])).rotated(Vector3.RIGHT, -ring["tilt"])
+		orbits.add_frame(frame, ring["centre"], Palette.shade(ring["color"], 0.05 * ring["alpha"] * dressing), Color(ORBIT_WIDTH * 1.4, 0, 0, 0))
+	for moon in moons.moons.values():
+		if moon.alpha <= 0.0:
+			continue
+		var color: Color = moons.color_of(moon)
+		var alpha: float = moon.alpha * TreeLayout.alpha("moon", moon.name)
+		var size := moon_radius(moon)
+		var shade := Palette.shade(color, 0.35 + 0.65 * moon.lit)
+		var detailed := moons.labelled(moon)
+		if flat:
+			bodies.add(moon.position, size, Color(tint(color), alpha), Color(0.3, 0, 0, 0))
+		else:
+			fleet_moons.add(moon.position, size, Color(shade, alpha), Color(moon.phase, 1.0 if moon.cracked else 0.0, 1.0 if moon.dark else 0.0, moon_seed(moon.name, moon.ring)))
+			if detailed and moon.jobs > 0:
+				for mote in FleetMoons.motes(moon, moons.time):
+					bodies.add(mote, MOTE_RADIUS * 1.5 * moon.scale, Color(Palette.PROGRESS, alpha), Color(0.3, 0, 0, 0))
+		activity.add_ring(moon.position, moon_ring_radius(moon), Color(tint(color), alpha), activity_of(moon))
+		if detailed:
+			var label := Color(color if moon.lit > FleetMoons.BUSY_LIT else LABEL, alpha * (0.45 + 0.55 * moon.lit))
+			labels.show_text(moon.name, moon.position + Vector3.DOWN * (size + 0.7), label, FLEET_MOON_TEXT * lerpf(CROWD_TEXT, 1.0, moon.scale))
 
 
 func _build(build: Bodies.Build, alpha: float) -> void:
 	var color := Palette.state(build.state)
+	alpha *= TreeLayout.alpha("build", "%s/%s" % [build.evaluation_id, build.id])
+	if alpha <= 0.0:
+		return
 	ribbons.trail(build.electron.trail, Color(color, alpha * 0.8), 0.06, maxi(build.electron.trail.size() - 10, 0))
 	glows.add(build.position, 0.34 + build.flash * 0.42, Palette.shade(color, alpha * (1.1 + build.flash) * 0.5))
-	bodies.add(build.position, BUILD_RADIUS, Color(color, alpha), Color(0.35, 0, 0, 0))
+	bodies.add(build.position, TreeLayout.radius("build", BUILD_RADIUS), Color(tint(color), alpha), Color(0.35, 0, 0, 0))
 
 
 func _sparks(world: World) -> void:

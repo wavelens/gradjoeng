@@ -30,7 +30,17 @@ const MESSAGES := [
 	["metrics", Color("9696d2")],
 ]
 const TONES := {"good": Color("3cf082"), "bad": Color("ff465a"), "info": Color("aab4dc")}
+## The colour of each kind of body where it has no state of its own (the list's glyphs).
+const KINDS := {"sun": Color("ff6a3d"), "worker": Color("7fe7ff"), "moon": Color("b5b5ff"), "evaluation": Color("ffc846"), "cache": Color("5096ff"), "beacon": Color("3ce1eb"), "build": Color("aab4dc"), "queue": Color("c8a0ff"), "ship": Color("e2ccff")}
 const CPU_GRADIENT := [Color("32f078"), Color("3c96ff"), Color("ff3250")]
+const FLEET := {
+	"idle": Color("7882b4"),
+	"allocated": Color("32f078"),
+	"mixed": Color("3ce1eb"),
+	"drain": Color("ffa03c"),
+	"down": Color("ff3250"),
+	"other": Color("8c8c96"),
+}
 
 const WORKER := Color("3cdcff")
 const CACHE := Color("5a82ff")
@@ -40,16 +50,32 @@ const ECHO_GOOD := Color("3cf082")
 const ECHO_BAD := Color("ff465a")
 const PROGRESS := Color("ffdc78")
 const SHARD := Color("ff8cdc")
-## An external substituter (a cache outside the instance): its beacon at the rim and the streaks from it.
+## The first substituter beacon's colour (the rest of the palette is Substituters.PALETTE).
 const SUBSTITUTER := Color("ff9ee0")
 const VM_DARK := Color("2a2f45")
 const LINK := Color("161e37")
 const ATMOSPHERE := Color("4d8cff")
 const LINK_PACKET := Color("78c8ff")
+## The flat view's background and ambient light, and how much saturation and brightness its
+## colours keep.
+const FLAT_BACKGROUND := Color("14161c")
+const FLAT_AMBIENT := Color("c8ccd8")
+const FLAT_SATURATION := 0.45
+const FLAT_VALUE := 0.8
 
 
 static func state(name: String) -> Color:
 	return STATES.get(name, Color("c8c8d2"))
+
+
+static func kind(name: String) -> Color:
+	return KINDS.get(name, Color("c8c8d2"))
+
+
+## The flat view's version of a colour: the hue kept for identity, the saturation and the
+## brightness cut, the alpha kept.
+static func muted(color: Color) -> Color:
+	return Color.from_hsv(color.h, color.s * FLAT_SATURATION, clampf(color.v * FLAT_VALUE, 0.0, 1.0), color.a)
 
 
 static func message(kind: String) -> Color:
@@ -59,8 +85,27 @@ static func message(kind: String) -> Color:
 	return Color("dcdcff")
 
 
+## A headline tone: the server's good/bad/info, or an event class's colour (the effects table's).
 static func tone(name: String) -> Color:
-	return TONES.get(name, TONES["info"])
+	if TONES.has(name):
+		return TONES[name]
+	if BodyEffects.TABLE.has(name):
+		return BodyEffects.TABLE[name]["color"]
+	return TONES["info"]
+
+
+## The glyph that leads a headline, for its tone or event class: a tick, a cross, an arrow for a
+## drain or a resume, minus and plus for the scaling, a loop for a retry or a reload, a dot
+## otherwise.
+const MARKERS := {"good": "✓", "ok": "✓", "bad": "✗", "fail": "✗", "drain": "▼", "resume": "▲", "scale-in": "−", "scale-out": "+", "retry": "↻", "reload": "↺", "info": "·"}
+
+
+static func marker(tone: String) -> String:
+	return MARKERS.get(tone, "·")
+
+
+static func fleet(state: String) -> Color:
+	return FLEET.get(state, FLEET["other"])
 
 
 static func cpu(percent: float) -> Color:

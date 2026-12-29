@@ -87,12 +87,15 @@ class BuildChanged:
 	var evaluation_id: String
 	var state: String
 	var derivation_build: String
+	## When the server says the change happened (unix seconds), 0.0 when it gives no time.
+	var at := 0.0
 
-	func _init(p_build_id: String, p_evaluation_id: String, p_state: String, p_derivation_build: String = "") -> void:
+	func _init(p_build_id: String, p_evaluation_id: String, p_state: String, p_derivation_build: String = "", p_at: float = 0.0) -> void:
 		build_id = p_build_id
 		evaluation_id = p_evaluation_id
 		state = p_state
 		derivation_build = p_derivation_build
+		at = p_at
 
 
 class VmChanged:

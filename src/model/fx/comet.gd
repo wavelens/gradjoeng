@@ -17,6 +17,8 @@ var duration: float
 var bend: float
 var on_arrive: Callable
 var age := 0.0
+## The worker whose message the comet carries ("" for the rest), for the world's per-worker cap.
+var owner := ""
 
 var progress: float:
 	get:

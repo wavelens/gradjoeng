@@ -41,6 +41,12 @@ static func strongest(glitches: Array[Vector4], limit: int) -> PackedVector4Arra
 	return result
 
 
+## Where the current system's bodies are against their own origin (the galaxy's shift while a
+## flight runs), for the projection.
+func set_shift(shift: Vector3) -> void:
+	_overlay.shift = shift
+
+
 func track(world: World, camera: Camera3D) -> void:
 	_fit()
 	_overlay.track(world, camera)

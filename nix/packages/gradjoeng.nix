@@ -14,6 +14,8 @@
   dejavu_fonts,
   inter,
   makeFontsConf,
+  callPackage,
+  iosevkaFonts ? callPackage ./iosevka-fonts.nix { },
   release ? false,
 }:
 
@@ -24,8 +26,10 @@ let
     dejavu_fonts
     inter
   ]; };
+  fontDir = "${iosevkaFonts}/share/fonts/truetype";
   wrapperArgs = lib.concatStringsSep " " (
     [ "--add-flags" (if release then ''"--"'' else ''"--main-pack $out/share/gradjoeng/gradjoeng.pck --"'') ]
+    ++ [ "--set-default" "GRADJOENG_FONT_DIR" fontDir ]
     ++ lib.optionals (!isDarwin) [ "--set-default" "FONTCONFIG_FILE" "${fontsConf}" ]
   );
 in
@@ -89,6 +93,7 @@ stdenvNoCC.mkDerivation {
   doCheck = true;
   checkPhase = ''
     runHook preCheck
+    export GRADJOENG_FONT_DIR=${fontDir}
     patchShebangs tests/run.sh
     tests/run.sh
     runHook postCheck

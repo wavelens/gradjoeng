@@ -1,0 +1,182 @@
+# SPDX-FileCopyrightText: 2026 Wavelens GmbH <info@wavelens.io>
+#
+# SPDX-License-Identifier: MIT
+
+class_name StarSystem
+extends Node3D
+## One connection's star system: its world (the server as its sun, the workers, caches, gates
+## and moons around it), its own view, its fleet, its controls and the sources that feed them,
+## placed in the galaxy by its index (SPACING apart along x, so systems never overlap). The sun
+## carries the project's name as a large label (what the fleet feed reports as `project`, else
+## the console's title for the first system, else the server's host and port) and a status line
+## under it while the link is down, when the whole system dims. The owner (Main) wires the
+## sources, switches between systems and keeps the current one at the origin.
+
+const SPACING := 320.0
+const LABEL_LIFT := 1.9
+const LABEL_SIZE := 168
+const LABEL_PIXEL := 0.022
+const LABEL_COLOR := Color("e6dcff")
+const STATUS_SIZE := 72
+const STATUS_PIXEL := 0.02
+const STATUS_DROP := 1.5
+const STATUS_COLOR := Color("ff5d5d")
+## How dark a system goes while its link is down, and the seconds the dimming takes.
+const DIM_MAX := 0.75
+const DIM_SETTLE := 0.6
+
+var index := 0
+var options: Cli.Connection
+var world := World.new()
+var transmission := Transmission.new()
+var queue_bodies := QueueBodies.new()
+var fleet := Fleet.new()
+var fleet_health := FleetHealth.new()
+var fleet_moons: FleetMoons:
+	set(value):
+		fleet_moons = value
+		world.moons = value
+## The activity links from the evaluations to the fleet hosts building for them (from the fleet feed).
+var build_links := BuildLinks.new()
+var controls := Controls.new()
+var control_state := {}
+var operator_events := OperatorEvents.new()
+var effects := BodyEffects.new()
+var log_tail := LogTail.new()
+## A build's log straight from the API, for a connection without a fleet feed (no bridge to tail it).
+var log_stream := BuildLogStream.new()
+var view := WorldView.new()
+var file_source: FileSource
+var metrics: MetricsPoll
+var directory: NameDirectory
+var fleet_poll: FleetPoll
+var stream: WebSource
+var control_poll: ControlPoll
+var events_poll: EventsPoll
+var hide_private_names := false
+var stream_reset := false
+var events_primed := false
+var parents_tick := 0
+## A refused token, in the server's words ("" while the token is good).
+var refused := ""
+var project := ""
+var dim := 0.0
+var name_label := Label3D.new()
+var status_label := Label3D.new()
+
+
+func _init(p_index: int = 0, p_options: Cli.Connection = null) -> void:
+	index = p_index
+	options = p_options if p_options else Cli.Connection.new()
+	name = "System%d" % index
+	position = offset_of(index)
+	view.with_environment = index == 0
+	view.build_links = build_links
+	world.links = build_links
+	world.title = title_of("", index, options.url)
+	add_child(view)
+	add_child(log_tail)
+	add_child(log_stream)
+	_label(name_label, LABEL_SIZE, LABEL_PIXEL, LABEL_COLOR, Vector3(0.0, World.SUN_RADIUS * LABEL_LIFT, 0.0))
+	_label(status_label, STATUS_SIZE, STATUS_PIXEL, STATUS_COLOR, Vector3(0.0, -World.SUN_RADIUS * STATUS_DROP, 0.0))
+	status_label.visible = false
+	name_label.text = world.title
+
+
+func _label(label: Label3D, size: int, pixel: float, color: Color, at: Vector3) -> void:
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.font = Hud.monospace(true)
+	label.font_size = size
+	label.pixel_size = pixel
+	label.outline_size = 16
+	label.modulate = color
+	label.outline_modulate = Color(0, 0, 0, 0.85)
+	label.double_sided = true
+	label.no_depth_test = true
+	label.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	label.position = at
+	add_child(label)
+
+
+## Where the system with this index sits in the galaxy.
+static func offset_of(p_index: int) -> Vector3:
+	return Vector3(p_index * SPACING, 0.0, 0.0)
+
+
+## The system's title: the project the feed names, else the console's own title for the first
+## system (the single-connection console looks as it always did), else the server's host and
+## port as typed.
+static func title_of(p_project: String, p_index: int, url: String) -> String:
+	if p_project:
+		return p_project
+	if p_index == 0 or url.is_empty():
+		return Header.TITLE
+	return url.trim_prefix("https://").trim_prefix("http://").get_slice("/", 0)
+
+
+## The feed named the project: the sun, the header, the tree's root and the list say it.
+func set_project(p_project: String) -> void:
+	project = p_project
+	world.title = title_of(project, index, options.url)
+	name_label.text = world.title
+
+
+## Whether the link to the server is down: no signal, reconnecting, or the token refused.
+func down() -> bool:
+	return refused != "" or not transmission.connected or transmission.reconnecting > 0.0
+
+
+## The status line under the sun while the link is down ("" when it is up).
+static func status_text(connected: bool, reconnecting: float, p_refused: String) -> String:
+	if p_refused:
+		return "TOKEN REFUSED"
+	if not connected:
+		return "NO SIGNAL"
+	if reconnecting > 0.0:
+		return "RECONNECTING %ds" % int(reconnecting)
+	return ""
+
+
+## The tone of the system's pip on the title card: bad while down, good while up.
+func tone() -> String:
+	return "bad" if down() else "good"
+
+
+## Where every worker is now, for the moons that orbit one.
+func worker_anchors() -> Dictionary:
+	var anchors := {}
+	for worker in world.workers.values():
+		anchors[worker.id] = worker.position
+	return anchors
+
+
+## A frame of the system: the simulation (unless paused), the link readout, the moons, the
+## effects' clock, the labels and the dimming.
+func tick(delta: float, step: float, paused: bool, parents_every: int) -> void:
+	if not paused:
+		world.update(step)
+		queue_bodies.tick(step)
+	transmission.update(delta)
+	if fleet_moons:
+		parents_tick += 1
+		if parents_tick % parents_every == 0:
+			fleet_moons.set_parents(fleet.topology.parents(world))
+		fleet_moons.worker_ring = world.worker_ring
+		fleet_moons.update(step, worker_anchors())
+	build_links.update(step)
+	effects.tick(ApiSource.now())
+	var status := status_text(transmission.connected, transmission.reconnecting, refused)
+	if status_label.text != status:
+		status_label.text = status
+	status_label.visible = status != "" and not view.flat
+	name_label.visible = not view.flat
+	dim = move_toward(dim, DIM_MAX if down() else 0.0, delta / DIM_SETTLE * DIM_MAX)
+	view.set_dim(dim)
+	name_label.modulate = Color(LABEL_COLOR, 1.0 - dim * 0.6)
+
+
+## Draws the system for an eye at `eye` (in the galaxy's space): the view sees it in its own.
+func draw(eye: Vector3, moons_shown: bool) -> void:
+	view.set_origin(global_position)
+	view.draw(world, eye - global_position, fleet_moons if moons_shown else null)
+	view.transmit(transmission)

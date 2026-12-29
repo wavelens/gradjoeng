@@ -28,6 +28,16 @@ func test_rejects_token_without_url_and_unknown_flags() -> void:
 	check(Cli.parse(["--file"]).error != "", "missing value")
 
 
+func test_control_url_and_poll() -> void:
+	var options := Cli.parse(["--file", "x", "--control-url", "http://127.0.0.1:8082", "--control-poll", "2"])
+	equal([options.control_url, options.control_poll, options.error], ["http://127.0.0.1:8082", 2.0, ""])
+	equal(Cli.parse(["--file", "x"]).control_url, "", "off by default")
+	equal(Cli.parse(["--file", "x"]).control_poll, 5.0)
+	for value in ["127.0.0.1:8082", "http://", "http://u@h", "http://h/?x", "http://h/#f"]:
+		check(Cli.parse(["--file", "x", "--control-url", value]).error != "", "--control-url %s" % value)
+	check(Cli.parse(["--file", "x", "--control-poll", "0"]).error != "", "--control-poll 0")
+
+
 func test_banner_is_off_without_flag() -> void:
 	equal(Cli.parse(["--file", "x"]).banner, false)
 
@@ -95,8 +105,37 @@ func test_hiding_private_names_needs_a_server() -> void:
 
 
 func test_token_over_http_is_noticed_for_other_hosts() -> void:
-	for url in ["http://gradient.example", "http://10.0.0.1:3000/ci"]:
+	for url in ["http://gradient.example", "http://192.0.2.1:3000/ci"]:
 		check(Cli.parse(["--url", url, "--token", "t"]).is_token_sent_unencrypted(), url)
 	for url in ["https://gradient.example", "http://localhost:3000", "http://127.0.0.1", "http://[::1]:3000/", "http://[::1]"]:
 		check(not Cli.parse(["--url", url, "--token", "t"]).is_token_sent_unencrypted(), url)
 	check(not Cli.parse(["--url", "http://gradient.example"]).is_token_sent_unencrypted(), "no token")
+
+
+func test_url_alone_points_every_feed_at_the_one_port() -> void:
+	var options := Cli.parse(["--url", "http://127.0.0.1:8080/"])
+	equal(options.error, "")
+	equal([options.fleet_url, options.control_url, options.events_url], ["http://127.0.0.1:8080/fleet", "http://127.0.0.1:8080/control", "http://127.0.0.1:8080/events"])
+	var own := Cli.parse(["--url", "https://gradient.example", "--fleet-url", "http://feed.example/fleet", "--control-url", "http://127.0.0.1:8082", "--events-url", "http://127.0.0.1:8081/events"])
+	equal([own.fleet_url, own.control_url, own.events_url], ["http://feed.example/fleet", "http://127.0.0.1:8082", "http://127.0.0.1:8081/events"], "a flag given wins")
+	var replay := Cli.parse(["--file", "x"])
+	equal([replay.fleet_url, replay.control_url, replay.events_url], ["", "", ""], "a replay has no server to derive from")
+	check(Cli.parse(["--file", "x", "--events-url", "127.0.0.1:8081"]).error != "", "--events-url needs a scheme")
+	equal(Cli.parse(["--file", "x", "--events-url", "http://127.0.0.1:8081/events"]).events_url, "http://127.0.0.1:8081/events")
+
+
+func test_fleet_feed_is_optional_and_works_with_replay() -> void:
+	var options := Cli.parse(["--file", "x", "--fleet-url", "http://127.0.0.1:8080/fleet", "--fleet-poll", "2"])
+	equal([options.fleet_url, options.fleet_poll, options.error], ["http://127.0.0.1:8080/fleet", 2.0, ""])
+	equal([Cli.parse(["--file", "x"]).fleet_url, Cli.parse(["--file", "x"]).fleet_poll], ["", 5.0])
+	check(Cli.parse(["--file", "x", "--fleet-url", "ftp://nope"]).error != "", "scheme")
+	check(Cli.parse(["--file", "x", "--fleet-poll", "0"]).error != "", "poll above 0")
+	equal(Cli.parse(["--url", "https://gradient.example", "--fleet-url", "http://feed.example/fleet?wait=20"]).error, "")
+
+
+func test_a_retired_option_is_ignored_with_its_value_instead_of_failing() -> void:
+	var options := Cli.parse(["--file", "x", "--dot-ratio", "100"])
+	equal([options.error, options.ignored, options.file], ["", ["--dot-ratio"], "x"], "an old command still launches")
+	equal(Cli.parse(["--file", "x", "--dot-ratio=auto"]).ignored, ["--dot-ratio"], "the = form too")
+	equal(Cli.parse(["--dot-ratio", "100", "--file", "x"]).error, "", "wherever it sits")
+	check(Cli.parse(["--file", "x", "--no-such-option", "1"]).error.begins_with("unknown option"), "an unknown option still fails")

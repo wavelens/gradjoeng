@@ -9,6 +9,8 @@ render_mode unshaded, cull_disabled, shadows_disabled;
 
 uniform vec3 sun = vec3(0.0);
 uniform float energy = 1.0;
+// 1.0 draws the plain two-tone disc of the flat view: no highlight, no core, no rim.
+uniform float flatness = 0.0;
 
 varying vec4 tint;
 varying float core;
@@ -40,5 +42,6 @@ void fragment() {
 	vec3 color = tint.rgb * band;
 	color = mix(color, vec3(1.0), smoothstep(core, core * 0.6, r) * clamp(lambert * 2.0 + 0.2, 0.0, 1.0));
 	color += vec3(1.0, 0.6, 0.3) * pow(1.0 - normal.z, 3.0) * max(dot(normal.xy, light.xy), 0.0) * 0.8;
-	ALBEDO = color * energy;
+	vec3 plain = tint.rgb * (lambert > 0.0 ? 1.0 : 0.72);
+	ALBEDO = mix(color, plain, flatness) * energy;
 }
