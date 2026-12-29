@@ -57,6 +57,9 @@ const MAX_FX := 2500
 ## but with no comet of its own).
 const MAX_SPARKS := 600
 const MAX_STREAKS := 48
+## An evaluation with more dots than this moves them in turns: each step a share of them, each
+## for the time it waited, so a crowd of thousands costs a step no more than this many.
+const CROWD_STEPPED := 500
 ## Comets in flight for one worker at most: a chatty worker's traffic thins to this, so a big
 ## fleet's messages never bury the system.
 const WORKER_FX := 24
@@ -146,6 +149,7 @@ var fx := []
 ## The sparks among the effects, and the substitution streaks in flight (see MAX_SPARKS, MAX_STREAKS).
 var sparks := 0
 var streaks := 0
+var _crowd_turn := 0
 ## Worker id -> its comets in flight (WORKER_FX at most).
 var fx_by_worker := {}
 var headlines: Array[Bodies.Headline] = []
@@ -1253,6 +1257,7 @@ func _update_workers(dt: float) -> void:
 
 
 func _update_evaluations(dt: float) -> void:
+	_crowd_turn += 1
 	for evaluation in evaluations.values().duplicate():
 		evaluation.flash *= pow(0.1, dt)
 		evaluation.idle += dt
@@ -1262,7 +1267,9 @@ func _update_evaluations(dt: float) -> void:
 			continue
 		evaluation.electron.update(dt)
 		SplitEvaluation.update(evaluation, dt)
+		var turns := maxi(1, ceili(float(evaluation.builds.size()) / CROWD_STEPPED))
 		for build in evaluation.builds.values().duplicate():
+			var moves: bool = turns == 1 or (build.index + _crowd_turn) % turns == 0
 			if build.dying:
 				build.alpha = 1.0 - clampf((time - build.dead_at) / DEAD_FADE, 0.0, 1.0)
 				if build.alpha <= 0.0:
@@ -1271,7 +1278,8 @@ func _update_evaluations(dt: float) -> void:
 			if build.absorbed and not build.stored and (build.state == "substituted" or cached_ids.has(build.derivation_build) or cached_ids.has(build.id)):
 				_mark_stored(build, "" if build.state == "substituted" else str(cached_ids.get(build.derivation_build, cached_ids.get(build.id, ""))))
 			if build.stored and build.bound:
-				build.electron.update(dt)
+				if moves:
+					build.electron.update(dt * turns)
 				if build.electron.hop >= 1.0:
 					_land(build)
 					evaluation.builds.erase(build.id)  # its output is stored: the dot went into the cache, the counts stay exact
@@ -1282,7 +1290,8 @@ func _update_evaluations(dt: float) -> void:
 					evaluation.builds.erase(build.id)  # its output is stored: the dot leaves, the counts stay exact
 					continue
 			build.flash *= pow(0.1, dt)
-			build.electron.update(dt)
+			if moves:
+				build.electron.update(dt * turns)
 			_absorb(evaluation, build)
 
 

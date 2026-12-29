@@ -35,6 +35,10 @@ const ORBIT_WIDTH := 0.035
 const WORKER_RADIUS := 1.2
 const PROXY_ASTEROID_RADIUS := 1.5
 const PROXY_ASTEROID_SPIN_SPEED := 0.25
+## An evaluation draws a trail behind each dot only up to BUILD_TRAILS dots, and at most
+## BUILD_DOTS dots at all (every n-th of a larger crowd): a crowd reads as a cloud either way.
+const BUILD_TRAILS := 300
+const BUILD_DOTS := 1200
 const EVALUATION_RADIUS := 0.42
 const BUILD_RADIUS := 0.17
 const SHARD_RADIUS := 0.26
@@ -753,8 +757,11 @@ func _evaluations(world: World) -> void:
 		bodies.add(at, TreeLayout.radius("evaluation", EVALUATION_RADIUS), Color(tint(color), alpha), Color(0.28, 0, 0, 0))
 		var age: float = world.time - evaluation.born
 		_evaluation_text(evaluation, at, color, alpha, age, world.time)
-		for build in evaluation.visible_builds():
-			_build(build, alpha * build.alpha)
+		var shown: Array = evaluation.visible_builds()
+		var trails: bool = shown.size() <= BUILD_TRAILS
+		var every := maxi(1, ceili(float(shown.size()) / BUILD_DOTS))
+		for index in range(0, shown.size(), every):
+			_build(shown[index], alpha * shown[index].alpha, trails)
 		var dressing := TreeLayout.dressing()
 		if dressing <= 0.0:
 			continue
@@ -997,12 +1004,13 @@ func _fleet_moons(moons: FleetMoons) -> void:
 			labels.show_text(moon.name, moon.position + Vector3.DOWN * (size + 0.7), label, FLEET_MOON_TEXT * lerpf(CROWD_TEXT, 1.0, moon.scale))
 
 
-func _build(build: Bodies.Build, alpha: float) -> void:
+func _build(build: Bodies.Build, alpha: float, trail: bool = true) -> void:
 	var color := Palette.state(build.state)
 	alpha *= TreeLayout.alpha("build", "%s/%s" % [build.evaluation_id, build.id])
 	if alpha <= 0.0:
 		return
-	ribbons.trail(build.electron.trail, Color(color, alpha * 0.8), 0.06, maxi(build.electron.trail.size() - 10, 0))
+	if trail:
+		ribbons.trail(build.electron.trail, Color(color, alpha * 0.8), 0.06, maxi(build.electron.trail.size() - 10, 0))
 	glows.add(build.position, 0.34 + build.flash * 0.42, Palette.shade(color, alpha * (1.1 + build.flash) * 0.5))
 	bodies.add(build.position, TreeLayout.radius("build", BUILD_RADIUS), Color(tint(color), alpha), Color(0.35, 0, 0, 0))
 

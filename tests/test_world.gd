@@ -1421,3 +1421,27 @@ func test_a_burst_past_the_spark_cap_is_cut_to_the_room_left() -> void:
 	equal(world.fx.size(), World.MAX_SPARKS, "a full sky takes no more")
 	world.spawn([Ripple.new(func() -> Vector3: return Vector3.ZERO, Color.WHITE, 1.0, 1.0, 0.05)])
 	equal(world.fx.size(), World.MAX_SPARKS + 1, "other effects are not sparks")
+
+
+func test_a_crowd_of_dots_moves_in_turns_and_still_arrives() -> void:
+	var world := World.new()
+	world.apply(queued("e1"))
+	var count := World.CROWD_STEPPED * 3
+	for i in count:
+		world.apply(Effects.BuildChanged.new("b%d" % i, "e1", "queued", "d%d" % i))
+	var builds: Array = world.evaluations["e1"].builds.values()
+	var before: Array = builds.map(func(build: Bodies.Build) -> float: return build.electron.hop)
+	world.update(0.1)
+	var moved := 0
+	for index in builds.size():
+		moved += int(builds[index].electron.hop != before[index])
+	check(moved > 0 and moved <= World.CROWD_STEPPED + 1, "a step moves a share of the crowd: %d of %d" % [moved, count])
+	step(world, 3.0)
+	check(builds.all(func(build: Bodies.Build) -> bool: return build.electron.hop >= 1.0), "every dot reaches its orbit, each for the time it waited")
+	var small := World.new()
+	small.apply(queued("e2"))
+	for i in 20:
+		small.apply(Effects.BuildChanged.new("s%d" % i, "e2", "queued", "t%d" % i))
+	var hops: Array = small.evaluations["e2"].builds.values().map(func(build: Bodies.Build) -> float: return build.electron.hop)
+	small.update(0.1)
+	check(small.evaluations["e2"].builds.values().all(func(build: Bodies.Build) -> bool: return build.electron.hop > hops[build.index]), "a small evaluation moves every dot every step")
