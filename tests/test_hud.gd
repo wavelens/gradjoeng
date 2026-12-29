@@ -75,6 +75,7 @@ func test_the_feed_sits_on_its_bottom_edge_however_the_panels_came_and_went() ->
 	for step in [[0.0, 0.0, 1], [300.0, 0.0, 3], [0.0, 0.0, 1], [0.0, 574.0, 4], [300.0, 574.0, 6], [0.0, 0.0, 1], [0.0, 574.0, 2], [0.0, 0.0, 1]]:
 		hud._left_inset = step[0]
 		hud._right_inset = step[1]
+		hud._traffic_inset = step[1]
 		for label in hud._headlines:
 			label.text = "\n".join(PackedStringArray(Array(range(step[2])).map(func(_i: int) -> String: return "a wrapped row")))
 		hud.place_feeds()
@@ -272,6 +273,45 @@ func test_the_feeds_keep_outside_the_systems_box_and_never_under_their_minimum()
 	near(inset["traffic"], 2000.0 - 300.0 - 1400.0 - 2.0 * Hud.FEED_MARGIN, 1e-4, "less the controls panel")
 	var buried := Hud.feed_widths(2000.0, 0.0, 0.0, Rect2(-100.0, 0.0, 2200.0, 900.0))
 	equal([buried["feed"], buried["traffic"]], [Hud.FEED_MIN, Hud.FEED_MIN], "a box over the whole window: the minimum, never less")
+
+
+func test_a_feed_keeps_the_width_its_lines_need_inside_the_systems_box_up_to_its_share() -> void:
+	var box := Rect2(-100.0, 0.0, 2200.0, 900.0)
+	var needed := Hud.feed_widths(2000.0, 0.0, 0.0, box, 500.0, 700.0)
+	equal([needed["feed"], needed["traffic"]], [500.0, 700.0], "the box cuts a feed only down to what its lines need")
+	var capped := Hud.feed_widths(1000.0, 0.0, 0.0, box, 900.0, 900.0)
+	var share := 1000.0 * Hud.FEED_SHARE - Hud.FEED_MARGIN
+	near(capped["feed"], share, 1e-4, "never past its share of the window")
+	near(capped["traffic"], share, 1e-4)
+	var small := Hud.feed_widths(2000.0, 0.0, 0.0, box, 100.0, 100.0)
+	equal([small["feed"], small["traffic"]], [Hud.FEED_MIN, Hud.FEED_MIN], "short lines: the minimum still")
+	var roomy := Hud.feed_widths(2000.0, 0.0, 0.0, Rect2(600.0, 100.0, 800.0, 500.0), 300.0, 300.0)
+	near(roomy["feed"], 600.0 - 2.0 * Hud.FEED_MARGIN, 1e-4, "with room beside the box the box's cut stands")
+
+
+func test_the_traffic_feed_moves_left_only_when_the_controls_panel_would_reach_it() -> void:
+	equal(Hud.traffic_inset(Rect2(), 500.0, 306.0), 0.0, "no panel: no shift")
+	equal(Hud.traffic_inset(Rect2(900.0, 10.0, 296.0, 200.0), 500.0, 306.0), 0.0, "a short panel ends above the feed: the feed stays at the window's edge")
+	equal(Hud.traffic_inset(Rect2(900.0, 10.0, 296.0, 480.0), 500.0, 306.0), 306.0, "a panel reaching the feed's top, margin included, shifts it by the panel's inset")
+	equal(Hud.traffic_inset(Rect2(900.0, 10.0, 296.0, 700.0), 500.0, 306.0), 306.0, "a tall panel too")
+
+
+func test_the_width_a_feeds_lines_need_is_the_widest_of_the_rows_shown() -> void:
+	var hud := Hud.new(false, "")
+	(Engine.get_main_loop() as SceneTree).root.add_child(hud)
+	var lines: Array[Bodies.Headline] = []
+	for text in ["short", "a much longer line of traffic that needs room", "mid-sized line"]:
+		lines.append(Bodies.Headline.new(text, "info", 0.0))
+	var describe := func(line: Bodies.Headline) -> String: return line.text
+	var font := hud._messages[0].get_theme_font("font")
+	var size := hud._messages[0].get_theme_font_size("font_size")
+	var longest := font.get_string_size(lines[1].text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	near(hud.natural_width(hud._messages, lines, 3, 0, describe, false), longest, 0.01, "the widest of the three")
+	near(hud.natural_width(hud._messages, lines, 1, 0, describe, false), font.get_string_size("short", HORIZONTAL_ALIGNMENT_LEFT, -1, size).x, 0.01, "only the rows shown count")
+	near(hud.natural_width(hud._messages, lines, 2, 1, describe, false), longest, 0.01, "from the scroll offset")
+	check(hud.natural_width(hud._headlines, lines, 3, 0, describe, true) > longest, "a marker in front adds to it")
+	equal(hud.natural_width(hud._messages, [], 3, 0, describe, false), 0.0, "nothing: nothing")
+	hud.free()
 
 
 func test_a_feed_is_refilled_when_its_key_changes_and_ten_times_a_second_otherwise() -> void:

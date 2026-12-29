@@ -68,6 +68,11 @@ var _flash_until := 0.0
 var _inset := 0.0
 var _right_inset := 0.0
 var _left_inset := 0.0
+## The traffic feed's own right inset: the controls panel's only while the panel's rectangle
+## would reach the feed (traffic_inset), else 0, so the feed stays put under a short panel.
+var _traffic_inset := 0.0
+## The width each feed's visible lines need (natural_width), as of the last draw.
+var _wanted := {"feed": 0.0, "traffic": 0.0}
 ## Whether the tree view is on (the legend says so).
 var flat := false
 ## The feeds fold away while the tree view shows, or at `g` in either view: they slide down past
@@ -465,7 +470,7 @@ func place_feeds() -> void:
 	var feed_minimum := _feed.get_combined_minimum_size()
 	var traffic_minimum := _traffic.get_combined_minimum_size()
 	_fit(_feed, Control.PRESET_BOTTOM_LEFT, bottom_offsets(feed_minimum, bottom, FEED_MARGIN + _left_inset, false))
-	_fit(_traffic, Control.PRESET_BOTTOM_RIGHT, bottom_offsets(traffic_minimum, bottom, -FEED_MARGIN - _right_inset, true))
+	_fit(_traffic, Control.PRESET_BOTTOM_RIGHT, bottom_offsets(traffic_minimum, bottom, -FEED_MARGIN - _traffic_inset, true))
 	_log_top = INF
 	if log_over_tree():
 		var edge := _window_height() + bottom
@@ -629,6 +634,7 @@ func draw(world: World, transmission: Transmission, camera: Camera3D, fleet: Fle
 	_place_fleet_tab()
 	_right_inset = _controls.size.x + ControlsPanel.MARGIN if _controls and _controls.visible else 0.0
 	_left_inset = _list.size.x + CelestialList.MARGIN if _list and _list.visible else 0.0
+	_traffic_inset = traffic_inset(_controls.get_rect() if _controls and _controls.visible else Rect2(), _window_height() - bottom - FEED_MARGIN - _traffic.get_combined_minimum_size().y, _right_inset)
 	if _controls:
 		_controls.set_inset(bottom)
 	if _list:
@@ -643,6 +649,8 @@ func draw(world: World, transmission: Transmission, camera: Camera3D, fleet: Fle
 	var traffic_rows := mini(fit_rows(_heights(_messages), traffic_room()), LOG_ROWS if log else World.MAX_MESSAGES)
 	var feed_offset := log_offset("feed", world.headlines, feed_rows) if log else 0
 	var traffic_offset := log_offset("traffic", world.messages, traffic_rows) if log else 0
+	_wanted["feed"] = natural_width(_headlines, world.headlines, feed_rows, feed_offset, world.describe, true)
+	_wanted["traffic"] = natural_width(_messages, world.messages, traffic_rows, traffic_offset, world.describe, false)
 	var real := Time.get_ticks_msec() / 1000.0
 	if _feed_due("feed", _feed_key(_headlines, world.headlines, feed_rows, feed_offset, feed_width(), log), real):
 		_fill(_headlines, world.headlines, world.time, HEADLINE_FADE, Palette.tone, world.describe, feed_width(), true, log, feed_offset, clock, false, feed_rows)
@@ -708,14 +716,46 @@ func _fill_segments(box: HBoxContainer, segments: Array[Dictionary]) -> void:
 
 
 ## The width the headline feed has before a line wraps: its share of the window, less the panels
-## at its side, and never over the system's box (see feed_widths).
+## at its side, and never over the system's box except for the width its lines need (see
+## feed_widths).
 func feed_width() -> float:
-	return feed_widths(_window_width(), _left_inset, _right_inset, Rect2() if log_over_tree() else system_box)["feed"]
+	return feed_widths(_window_width(), _left_inset, _right_inset, Rect2() if log_over_tree() else system_box, _wanted["feed"], _wanted["traffic"])["feed"]
 
 
-## The traffic feed's width, by the same rule from the right.
+## The traffic feed's width, by the same rule from the right, against the controls panel only
+## while the panel reaches it (_traffic_inset).
 func traffic_width() -> float:
-	return feed_widths(_window_width(), _left_inset, _right_inset, Rect2() if log_over_tree() else system_box)["traffic"]
+	return feed_widths(_window_width(), _left_inset, _traffic_inset, Rect2() if log_over_tree() else system_box, _wanted["feed"], _wanted["traffic"])["traffic"]
+
+
+## The traffic feed's right inset for a controls panel at `controls` (an empty rect for none):
+## the panel's `right_inset` only when the panel's bottom edge, with a margin, reaches below
+## `feed_top` (the feed's top edge, where it sits unshifted), so the two rectangles would meet;
+## else 0, and the feed keeps its place at the window's edge under the panel.
+static func traffic_inset(controls: Rect2, feed_top: float, right_inset: float) -> float:
+	if controls.size.y <= 0.0 or controls.end.y + FEED_MARGIN <= feed_top:
+		return 0.0
+	return right_inset
+
+
+## The width the `rows` lines a feed shows (from `offset`) need to show whole: the widest of
+## their texts (each with its tone's marker when `markers`), measured in the labels' font; 0
+## without labels or lines.
+func natural_width(labels: Array[Label], lines: Array[Bodies.Headline], rows: int, offset: int, describe: Callable, markers: bool) -> float:
+	if labels.is_empty() or lines.is_empty():
+		return 0.0
+	var font := labels[0].get_theme_font("font")
+	var size := labels[0].get_theme_font_size("font_size")
+	var widest := 0.0
+	for row in rows:
+		var at := row + offset
+		if at >= lines.size():
+			break
+		var text: String = describe.call(lines[at])
+		if markers:
+			text = Palette.marker(lines[at].tone) + " " + text
+		widest = maxf(widest, font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x)
+	return widest
 
 
 func _window_width() -> float:
@@ -724,14 +764,16 @@ func _window_width() -> float:
 
 ## The feeds' widths: each its FEED_SHARE of the window between the panels, less FEED_MARGIN,
 ## cut to the room between its own edge (past its panel) and the system's box when the box is
-## there, never under FEED_MIN. {feed, traffic}.
-static func feed_widths(window: float, left_inset: float, right_inset: float, box: Rect2) -> Dictionary:
+## there, but never below the width its own lines need (`wanted_feed`, `wanted_traffic`: a line
+## is cut with an ellipsis only when the share itself is short of it, not for the box), and
+## never under FEED_MIN. {feed, traffic}.
+static func feed_widths(window: float, left_inset: float, right_inset: float, box: Rect2, wanted_feed: float = 0.0, wanted_traffic: float = 0.0) -> Dictionary:
 	var share := maxf(FEED_MIN, (window - left_inset - right_inset) * FEED_SHARE - FEED_MARGIN)
 	var feed := share
 	var traffic := share
 	if box.size.x > 0.0:
-		feed = minf(feed, box.position.x - FEED_MARGIN - left_inset - FEED_MARGIN)
-		traffic = minf(traffic, window - right_inset - FEED_MARGIN - box.end.x - FEED_MARGIN)
+		feed = minf(feed, maxf(box.position.x - FEED_MARGIN - left_inset - FEED_MARGIN, wanted_feed))
+		traffic = minf(traffic, maxf(window - right_inset - FEED_MARGIN - box.end.x - FEED_MARGIN, wanted_traffic))
 	return {"feed": maxf(FEED_MIN, feed), "traffic": maxf(FEED_MIN, traffic)}
 
 
