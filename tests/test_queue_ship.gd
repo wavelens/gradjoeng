@@ -18,7 +18,7 @@ static func _meshes(node: Node) -> Dictionary:
 func test_the_ship_is_a_hull_with_a_nose_a_canopy_twin_nacelles_and_three_engines_and_no_slab() -> void:
 	var ship := QueueShip.new()
 	var parts := _meshes(ship)
-	for name in ["Hull", "Nose", "Canopy", "NacelleL", "NacelleR", "StrutL", "StrutR", "EngineL", "EngineR", "EngineTail"]:
+	for name in ["Hull", "Nose", "Tail", "Canopy", "NacelleL", "NacelleR", "StrutL", "StrutR", "EngineL", "EngineR", "EngineTail"]:
 		check(parts.has(name), "has a %s" % name)
 	for name in parts:
 		check(not parts[name].mesh is BoxMesh, "%s is no box" % name)
@@ -28,6 +28,18 @@ func test_the_ship_is_a_hull_with_a_nose_a_canopy_twin_nacelles_and_three_engine
 	check(nose.mesh.top_radius == 0.0, "the nose comes to a point")
 	check(is_equal_approx(parts["NacelleL"].position.x, -parts["NacelleR"].position.x), "the nacelles sit either side")
 	check(parts["Canopy"].position.y > 0.0, "the canopy rides on top")
+	var hull: MeshInstance3D = parts["Hull"]
+	check(hull.mesh is CylinderMesh and is_equal_approx(nose.mesh.bottom_radius, hull.mesh.top_radius), "the cone's base is the hull's radius")
+	near(nose.position.z + nose.mesh.height / 2.0, hull.position.z - hull.mesh.height / 2.0, 1e-6, "and sits on the hull's front face: one circle, no lip")
+	near(parts["Tail"].position.z, hull.position.z + hull.mesh.height / 2.0, 1e-6, "the tail cap rounds the back face")
+	check(parts["Canopy"].position.y < QueueShip.HULL_RADIUS, "the canopy is sunk into the hull, a blister")
+	for name in parts:
+		var material: StandardMaterial3D = parts[name].material_override
+		equal([material.transparency, material.depth_draw_mode], [BaseMaterial3D.TRANSPARENCY_DISABLED, BaseMaterial3D.DEPTH_DRAW_ALWAYS], "%s is opaque and writes depth" % name)
+	ship.place(Vector3.ZERO, Vector3.FORWARD, 1.0, Color.WHITE, 0.5, 0.0, 0.0)
+	equal([ship._hull.transparency, ship._hull.depth_draw_mode], [BaseMaterial3D.TRANSPARENCY_ALPHA, BaseMaterial3D.DEPTH_DRAW_ALWAYS], "a fading ship turns transparent and still writes depth")
+	ship.place(Vector3.ZERO, Vector3.FORWARD, 1.0, Color.WHITE, 1.0, 0.0, 0.0)
+	equal(ship._hull.transparency, BaseMaterial3D.TRANSPARENCY_DISABLED, "opaque again when whole")
 	ship.free()
 
 

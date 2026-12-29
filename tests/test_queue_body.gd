@@ -195,7 +195,7 @@ func test_the_view_draws_a_lane_per_queue_and_hides_the_lane_of_a_queue_that_lef
 	var head: Dictionary = fleet_.queues[0].entries[0]
 	var head_id := QueueBodies.ship_id("org-a/repo-a", int(head["number"]))
 	var ship_node: QueueShip = view.ship_nodes[head_id]
-	check(ship_node.visible and ship_node.get_node("Hull").mesh is CapsuleMesh, "a ship with a hull")
+	check(ship_node.visible and ship_node.get_node("Hull").mesh is CylinderMesh, "a ship with a hull")
 	equal(ship_node.position, bodies.bodies["org-a/repo-a"].ships[int(head["number"])].at, "where the model puts it")
 	equal(ship_node._hull.emission, Color(QueueFacts.color_of("LOCKED"), 1.0), "in its state's colour")
 	var outward: Vector3 = bodies.bodies["org-a/repo-a"].outward()
