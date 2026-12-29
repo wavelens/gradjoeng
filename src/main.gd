@@ -4,34 +4,170 @@
 
 extends Node3D
 
-const TITLE := "Gradjöng Live View"
+const TITLE := Header.TITLE
 const MAX_STEP := 0.1
 ## Seconds of failing polls after which the event stream is dropped and reconnected.
 const STREAM_RESET_AFTER := 30.0
-## Pixels the pointer may travel between press and release for a click.
-const CLICK_SLACK := 6.0
-## Builds the view may hold before the pointer stops previewing them (a pick test over a flood of
-## dots every frame is not worth it; a click still picks any build).
-const HOVER_BUILD_LIMIT := 2000
 
-var world := World.new()
-var transmission := Transmission.new()
-var focus := Focus.new()
-var log_stream: BuildLogStream
+## The star systems, one per connection (StarSystem), in the galaxy node; the current one is at
+## the origin (the galaxy slides on a switch: SystemFlight), and the per-system fields below read
+## from it, so the console's keys, panels and hit tests work on the current system.
+## The galaxy, the tree overlay and the ships' hover box are nodes made on first use (never
+## before _ready), so a console freed without starting leaves no orphan node.
+var galaxy: Node3D:
+	get:
+		if galaxy == null:
+			galaxy = Node3D.new()
+		return galaxy
+var systems: Array[StarSystem] = []
+var current := 0
+var flight := SystemFlight.new()
+var system: StarSystem:
+	get:
+		if systems.is_empty():
+			_add_system(StarSystem.new())
+		return systems[current]
+var world: World:
+	get:
+		return system.world
+var transmission: Transmission:
+	get:
+		return system.transmission
 var paused := false
-var file_source: FileSource
+var file_source: FileSource:
+	get:
+		return system.file_source
 var rig: CameraRig
-var view: WorldView
+var view: WorldView:
+	get:
+		return system.view
+	set(value):
+		system.view = value
+## The merge queues as bodies in the band (QueueBodies): placed from every fleet feed.
+var queue_bodies: QueueBodies:
+	get:
+		return system.queue_bodies
 var hud: Hud
-var metrics: MetricsPoll
-var directory: NameDirectory
-var stream: WebSource
-var hide_private_names := false
-var _stream_reset := false
-var _press_at := Vector2.ZERO
-var _hover := {}
-## The workers' ring the camera was last fitted to (_auto_fit).
-var _fit_ring := 0.0
+var metrics: MetricsPoll:
+	get:
+		return system.metrics
+var directory: NameDirectory:
+	get:
+		return system.directory
+var fleet_poll: FleetPoll:
+	get:
+		return system.fleet_poll
+var stream: WebSource:
+	get:
+		return system.stream
+var fleet_panel: FleetPanel
+var fleet_moons: FleetMoons:
+	get:
+		return system.fleet_moons
+var build_links: BuildLinks:
+	get:
+		return system.build_links
+var moon_overlay: MoonOverlay
+## The labels on the activity rings of the moons in focus (RingLabelOverlay, under the tooltip).
+var ring_labels: RingLabelOverlay
+var fleet: Fleet:
+	get:
+		return system.fleet
+var fleet_health: FleetHealth:
+	get:
+		return system.fleet_health
+var selected_host := ""
+var control_poll: ControlPoll:
+	get:
+		return system.control_poll
+## The log the controls panel's output pane follows (a highlighted build's).
+var log_tail: LogTail:
+	get:
+		return system.log_tail
+## The same log straight from the API when the connection has no bridge to tail it.
+var log_stream: BuildLogStream:
+	get:
+		return system.log_stream
+var controls: Controls:
+	get:
+		return system.controls
+var control_state: Dictionary:
+	get:
+		return system.control_state
+	set(value):
+		system.control_state = value
+var controls_panel: ControlsPanel
+var celestial_list: CelestialList
+var events_poll: EventsPoll:
+	get:
+		return system.events_poll
+var operator_events: OperatorEvents:
+	get:
+		return system.operator_events
+var effects: BodyEffects:
+	get:
+		return system.effects
+var effects_overlay: EffectsOverlay
+## The tree view: on by `--flat` (or `--tree`) or as remembered in the settings, toggled with
+## `f`; the bodies glide into their rows over TREE_EASE seconds (TreeLayout.blend), the rows are
+## laid out again every TREE_EVERY frames and the overlay draws the lines and labels.
+var flat := false
+var tree_overlay: TreeOverlay:
+	get:
+		if tree_overlay == null:
+			tree_overlay = TreeOverlay.new()
+		return tree_overlay
+var settings_path := Settings.PATH
+var _tree_tick := 0
+var _tree_placed := {}
+## Whether the feeds are shown (`g` folds them away or brings them back, in either view); they
+## fold away as the tree opens and return with the solar system.
+var _feeds_open := true
+const TREE_EVERY := 2
+const TREE_EASE := 0.9
+## The first answer of the event stream (the backlog) only seeds the headlines with its newest
+## PRIME_LINES; the lines after it play their effects.
+const PRIME_LINES := 3
+var focus := Focus.new()
+## What the last auto-fit was for (_auto_fit): the moons' fit key (their count's band, their
+## dispatchers and their reach), the workers' presence and the fleet band's height.
+var _fit_key := []
+## The open panels in the order they opened: Esc closes the last.
+var panels := PanelStack.new()
+var _press_at := Vector2.INF
+## Pixels a press may travel and still count as a click rather than a drag.
+const CLICK_SLACK := 4.0
+## Pixels a body's hit box reaches past its drawn extent (room for its screen-sized labels).
+const PICK_MARGIN := 10.0
+## The highlighted body's facts are read again every this many frames; the ships are hit-tested
+## for their hover box every this many.
+const FACTS_EVERY := 30
+const SHIP_HOVER_EVERY := 4
+## Frames between two resolutions of the fleet's dispatchers against the workers (names arrive late).
+const PARENTS_EVERY := 30
+var _highlight_tick := 0
+var _highlight_key := ""
+## The ships' hover box (on the HUD) and the ship the pointer has rested on, since when.
+var ship_box: HoverBox:
+	get:
+		if ship_box == null:
+			ship_box = HoverBox.new()
+		return ship_box
+var _ship_hover_key := ""
+var _ship_hover_since := 0.0
+var _ship_hover_tick := 0
+## The evaluation under the pointer (for the activity links): its body in the solar system,
+## looked up every SHIP_HOVER_EVERY frames; its row in the tree, looked up every frame, as is
+## the moon whose row is under the pointer ("" when none).
+var _hovered_evaluation := ""
+var _hovered_row_moon := ""
+var _link_hover_tick := 0
+## Whether the highlight is a picked body (the list's row, the followed one) rather than the server
+## the camera rests on when nothing is picked: only a picked body wears the marker.
+var _highlight_picked := false
+var hide_private_names: bool:
+	get:
+		return system.hide_private_names
 
 
 func _ready() -> void:
@@ -39,48 +175,349 @@ func _ready() -> void:
 	if options.error:
 		_fail("%s\n%s" % [options.error, Cli.USAGE])
 		return
+	for flag in options.ignored:
+		print("%s is ignored: %s" % [flag, Cli.RETIRED[flag]])
 	get_window().title = TITLE
 	get_window().size = options.size
 	if options.fullscreen:
 		get_window().mode = Window.MODE_FULLSCREEN
 	rig = CameraRig.new()
-	view = WorldView.new()
 	hud = Hud.new(options.banner, options.dect)
-	for child in [rig, view, hud]:
+	hud.feeds_requested.connect(_toggle_feeds)
+	hud.fleet_requested.connect(_on_fleet_requested)
+	hud.system_requested.connect(_switch_system)
+	for child in [rig, galaxy, hud]:
 		add_child(child)
-	log_stream = BuildLogStream.new()
-	log_stream.updated.connect(_on_log)
-	add_child(log_stream)
-	if options.file:
-		_open_file(options)
-	else:
-		_open_url(options)
+	for index in options.pairs.size():
+		_add_system(StarSystem.new(index, options.pairs[index]))
+	moon_overlay = MoonOverlay.new()
+	moon_overlay.host_selected.connect(_on_host_selected)
+	hud.attach_overlay(moon_overlay)
+	ring_labels = RingLabelOverlay.new()
+	ring_labels.shields = moon_overlay.shields
+	hud.attach_overlay(ring_labels)
+	controls_panel = ControlsPanel.new()
+	controls_panel.visible = false
+	controls_panel.configured = options.control_url != ""
+	controls_panel.requested.connect(_on_control_request)
+	controls_panel.toggled.connect(_on_controls_toggled)
+	controls_panel.escaped.connect(_escape)
+	controls_panel.job_picked.connect(_on_job_picked)
+	controls_panel.output.chunk_wanted.connect(_on_chunk_wanted)
+	controls_panel.build_of = _job_build_of
+	hud.attach_controls(controls_panel)
+	controls_panel.set_width(Settings.load_panel_width(ControlsPanel.WIDTH, settings_path))
+	controls_panel.width_changed.connect(func(new_width: float) -> void: Settings.save_panel_width(new_width, settings_path))
+	moon_overlay.shields.append(controls_panel)
+	moon_overlay.shields.append(controls_panel.tab)
+	moon_overlay.shields.append(controls_panel.handle)
+	hud.add_child(ship_box)
+	celestial_list = CelestialList.new()
+	celestial_list.visible = false
+	celestial_list.selected.connect(_on_celestial_selected)
+	celestial_list.closed.connect(_on_list_closed)
+	celestial_list.escaped.connect(_escape)
+	hud.attach_list(celestial_list)
+	moon_overlay.shields.append(celestial_list)
+	effects_overlay = EffectsOverlay.new()
+	hud.attach_overlay(effects_overlay)
+	tree_overlay.visible = false
+	hud.attach_overlay(tree_overlay)
+	_set_flat(options.flat or Settings.load_flat(false, settings_path), false)
+	for index in systems.size():
+		var pair: Cli.Connection = options.pairs[index]
+		var star := systems[index]
+		star.log_tail.token = pair.token
+		star.log_tail.updated.connect(_on_log.bind(star))
+		star.log_stream.base = pair.url
+		star.log_stream.token = pair.token
+		star.log_stream.updated.connect(_on_log_stream.bind(star))
+		if pair.events_url:
+			_open_events(pair, star)
+		if pair.fleet_url:
+			_open_fleet(pair, star)
+		if pair.control_url:
+			_open_control(pair, star)
+		if pair.url:
+			_open_url(pair, star)
+		elif options.file:
+			_open_file(options, star)
+	_apply_system_ui()
+	_apply_visibility()
+
+
+## A star system joins the galaxy (the first at the origin).
+func _add_system(star: StarSystem) -> void:
+	systems.append(star)
+	galaxy.add_child(star)
+	star.view.set_lens(systems.size() == 1)
+
+
+## The systems' titles and link tones for the title card.
+func _system_titles() -> PackedStringArray:
+	var titles := PackedStringArray()
+	for star in systems:
+		titles.append(star.world.title)
+	return titles
+
+
+func _system_tones() -> PackedStringArray:
+	var tones := PackedStringArray()
+	for star in systems:
+		tones.append(star.tone())
+	return tones
+
+
+## `,` and `.`, or the title card's arrows: the previous or next star system (around the ends).
+func _switch_system(direction: int) -> void:
+	if systems.size() < 2:
+		return
+	_go_to_system(posmod(current + direction, systems.size()), direction)
+
+
+## The console goes to system `index`: the one that was lets go of its log and its pick, the
+## galaxy flies the new one to the origin (snaps in the tree view), the panels, the list, the
+## band and the title card show it (the card sliding the arrow's way), the camera rests on its sun.
+func _go_to_system(index: int, direction: int) -> void:
+	if index == current or index < 0 or index >= systems.size():
+		return
+	var was := system
+	was.log_tail.stop()
+	was.log_stream.stop()
+	if controls_panel.desk.pending:
+		controls_panel.desk.cancel(ApiSource.now())
+	if was.fleet_moons:
+		was.fleet_moons.select("")
+	selected_host = ""
+	focus.release()
+	was.view.set_lens(false)
+	current = index
+	system.view.set_lens(true)
+	flight.start(galaxy.position, -system.offset_of(current), 0.0 if flat else SystemFlight.SECONDS)
+	galaxy.position = flight.at()
+	_apply_visibility()
+	_apply_system_ui()
+	hud.card_slide(direction)
+	hud.flash("system: %s" % world.title)
+
+
+## The shared panels show the current system: the controls panel its desk and jobs, the list its
+## queues, the band its fleet, the output pane starts over, the highlight is looked up again
+## and the tree lays its rows again.
+func _apply_system_ui() -> void:
+	controls_panel.configured = control_poll != null
+	controls_panel.desk.update(controls)
+	controls_panel.set_fleet_jobs(fleet.jobs)
+	controls_panel.clear_output()
+	celestial_list.queues = fleet.queues
+	if fleet_panel:
+		fleet_panel.show_fleet(fleet)
+	moon_overlay.band = fleet_panel
+	ring_labels.band = fleet_panel
+	_highlight_key = ""
+	TreeLayout.clear()
+	_tree_placed = {}
+	hud.set_systems(_system_titles(), current, _system_tones())
+
+
+## In the tree view only the current system shows (the tree is its rows); the solar view shows
+## every system in the galaxy.
+func _apply_visibility() -> void:
+	for index in systems.size():
+		systems[index].visible = not flat or index == current
+
+
+## Where the current system's bodies are against the origin: nothing at rest, the galaxy's
+## remaining slide while a flight runs (the overlays and hit tests add it).
+func _shift() -> Vector3:
+	return galaxy.position + StarSystem.offset_of(current)
 
 
 func _process(delta: float) -> void:
-	if not paused:
-		world.update(minf(delta, MAX_STEP))
-	transmission.update(delta)
-	_keep_focus()
-	focus.update(delta, _focused_position())
+	for star in systems:
+		star.tick(delta, minf(delta, MAX_STEP), paused, PARENTS_EVERY)
+	focus.update(delta, Vector3.ZERO if flat else _focused_position())
 	rig.anchor = focus.centre
+	rig.lift = flight.lift()
+	rig.bottom_cut = 0.0 if flat or TreeLayout.blend > 0.0 else hud.band_inset() / maxf(get_viewport().get_visible_rect().size.y, 1.0)
 	_auto_fit()
 	rig.follow(world.shake, delta)
-	view.draw(world, rig.global_position)
-	view.transmit(transmission)
+	galaxy.position = flight.step(delta)
+	_tree_step(delta)
+	for star in systems:
+		star.draw(rig.global_position, moon_overlay.visible)
+	moon_overlay.shift = _shift()
+	hud.set_shift(_shift())
+	moon_overlay.links = build_links
+	moon_overlay.world = world
+	moon_overlay.track(fleet_moons, fleet, rig, world.substituters)
+	if fleet_panel:
+		fleet_panel.moons = fleet_moons
+		fleet_panel.links = build_links
+		fleet_panel.world = world
+		fleet_panel.flat = flat
+	if fleet_moons:
+		fleet_moons.hovered = _hovered_moon()
+	_track_link_hover()
+	ring_labels.shift = _shift()
+	ring_labels.track(fleet_moons, rig, _focused_moons() if moon_overlay.visible else [], delta)
 	_watch_link()
-	_sync_log()
-	_hover = _hovered()
-	var shown := Focus.highlighted(_hover, focus.kind, focus.id)
-	var kind: String = shown.get("kind", "")
-	var id: String = shown.get("id", "")
-	hud.show_body(_card_of(kind, id, focus.is_on(kind, id)))
-	hud.body_panel.set_output_shown(_hover.is_empty() or focus.is_on(kind, id))
-	hud.show_selection(_locate(kind, id), world.time)
-	hud.draw(world, transmission, rig)
+	if control_poll:
+		control_state = controls.header(ApiSource.now())
+	_update_highlight()
+	_track_ship_hover()
+	effects_overlay.show_effects(effects, _locate, ApiSource.now())
+	effects_overlay.show_selection(_selection_spot(), ApiSource.now())
+	if control_poll and controls_panel.desk.wants_poll(ApiSource.now()):
+		control_poll.poll()
+	_fetch_result()
+	if controls_panel.visible:
+		controls_panel.refresh(ApiSource.now(), control_poll.failing_for() if control_poll else 0.0)
+	if celestial_list.visible and celestial_list.due(ApiSource.now()):
+		celestial_list.refresh(world, fleet_moons, ApiSource.now())
+	hud.set_system_box(_system_box())
+	hud.draw(world, transmission, rig, fleet if fleet_poll else null, control_state)
+
+
+## The activity links light up for the evaluation or the node under the pointer, the selected
+## node and the highlighted body (the list's row, the followed one): the hovered evaluation is
+## looked up every SHIP_HOVER_EVERY frames while links exist (in the tree, by its row).
+func _track_link_hover() -> void:
+	if build_links == null:
+		return
+	_link_hover_tick += 1
+	var any_links := not build_links.links.is_empty()
+	var in_tree := TreeLayout.blend >= 0.5
+	if in_tree or _link_hover_tick % SHIP_HOVER_EVERY == 0:
+		var mouse := get_viewport().get_mouse_position()
+		_hovered_evaluation = ""
+		_hovered_row_moon = ""
+		var row := _row_under(mouse)
+		if not row.is_empty():
+			if row["kind"] == "evaluation":
+				_hovered_evaluation = str(row["id"])
+			elif row["kind"] == "moon":
+				_hovered_row_moon = str(row["id"])
+		elif not in_tree and any_links and not moon_overlay.shielded(mouse):
+			var spot := Focus.nearest(_spots(false), mouse)
+			if not spot.is_empty() and spot["kind"] == "evaluation":
+				_hovered_evaluation = str(spot["id"])
+	if not any_links:
+		_hovered_evaluation = ""
+		if build_links.any_lit():
+			build_links.light([], [])
+		return
+	var lit := _focus_lit()
+	build_links.light(lit["evaluations"], lit["nodes"])
+
+
+## What is in focus this frame (Focus.lit): the hovered moon and evaluation and the held body;
+## never a selection the focus has left.
+func _focus_lit() -> Dictionary:
+	return Focus.lit(fleet_moons.hovered if fleet_moons else "", _hovered_row_moon, _hovered_evaluation, _highlight_key if _highlight_picked else "")
+
+
+## The held body's key as _update_highlight keeps it, from the focus alone (for a test without
+## the panels).
+func _update_highlight_key_for_test() -> void:
+	_highlight_picked = focus.active()
+	_highlight_key = "%s:%s" % [focus.kind, focus.id] if focus.active() else ""
+
+
+## The moons in focus: the hovered one (its disc, or its row in the tree) and the held body when
+## it is a moon (Focus.lit); their activity rings carry labels (RingLabelOverlay).
+func _focused_moons() -> Array:
+	return _focus_lit()["nodes"]
+
+
+## The moon under the pointer: its disc or a mote in the view, else its tile in the band ("" when
+## none): hovering a tile is hovering the moon (its links light, its ring carries its labels).
+func _hovered_moon() -> String:
+	if moon_overlay != null and moon_overlay.hover.get("kind", "") == "moon":
+		return str(moon_overlay.hover.get("id", ""))
+	return fleet_panel.hovered_host() if fleet_panel else ""
+
+
+## The current system's bodies on screen as one box (an empty rect while the tree is up or
+## nothing shows): the sun, the workers, the caches and every moon ring; the HUD's feeds keep
+## outside it.
+## The camera slides out to hold the whole system when the fleet arrives and whenever its moon
+## count crosses a doubling, its dispatchers are learnt, its moons' reach grows past a step
+## (FleetMoons.EXTENT_STEP: the families' orbits widen with their shells), its workers appear or
+## the fleet band's height changes (so a family on one worker never hangs off the edge); never
+## while a body is followed or the tree is up, and a wheel or pinch afterwards moves the camera
+## as ever.
+func _auto_fit() -> void:
+	if fleet_moons == null or flat or TreeLayout.blend > 0.0 or focus.active() or not rig.is_inside_tree():
+		return
+	var key := fleet_moons.fit_key() + [world.workers.is_empty(), roundi(hud.band_inset() / 24.0), roundi(World.ring_for(world.workers.size()) / FleetMoons.EXTENT_STEP)]
+	if key == _fit_key:
+		return
+	_fit_key = key
+	if fleet_moons.moons.is_empty():
+		return
+	var radius := system_radius()
+	var goal := rig.fit_to(radius, rig.bottom_cut)
+	print_verbose("auto-fit: %d moons reach %.1f, camera to %.1f" % [fleet_moons.moons.size(), radius, goal])
+
+
+## How far the system reaches from its centre: the sun, the workers (on the ring they ease to)
+## and caches with their glyphs, the moons by their layouts' targets (the biggest family on that
+## ring).
+func system_radius() -> float:
+	var radius := World.SUN_RADIUS * 1.6
+	var ring := World.ring_for(world.workers.size())
+	for worker in world.workers.values():
+		radius = maxf(radius, maxf(Vector3(worker.position).length(), ring) + WorldView.WORKER_RADIUS * 2.5)
+	for cache in world.caches.values():
+		radius = maxf(radius, Vector3(cache.position).length() + WorldView.CACHE_RADIUS)
+	if fleet_moons and moon_overlay.visible:
+		radius = maxf(radius, fleet_moons.extent_at(ring, world.workers.size()))
+	return radius
+
+
+func _system_box() -> Rect2:
+	if TreeLayout.blend > 0.0 or not rig.is_inside_tree():
+		return Rect2()
+	var points: Array[Vector3] = [Vector3.ZERO]
+	var radii: Array[float] = [World.SUN_RADIUS * 1.6]
+	for worker in world.workers.values():
+		points.append(worker.position)
+		radii.append(WorldView.WORKER_RADIUS * 2.5)
+	for cache in world.caches.values():
+		points.append(cache.position)
+		radii.append(WorldView.CACHE_RADIUS)
+	if fleet_moons and moon_overlay.visible:
+		for ring in fleet_moons.rings():
+			if ring["alpha"] > 0.0:
+				points.append(ring["centre"])
+				radii.append(ring["radius"] + 1.5)
+	return screen_box(points, radii, _shift(), rig)
+
+
+## The box around bodies at `points` with reaches `radii` (world units) as a camera sees them;
+## an empty rect when every one is behind it.
+static func screen_box(points: Array[Vector3], radii: Array[float], shift: Vector3, camera: Camera3D) -> Rect2:
+	var box := Rect2()
+	var first := true
+	for index in points.size():
+		var at: Vector3 = points[index] + shift
+		if camera.is_position_behind(at):
+			continue
+		var centre := camera.unproject_position(at)
+		var edge := camera.unproject_position(at + camera.global_basis.x * radii[index])
+		var reach := centre.distance_to(edge)
+		var rect := Rect2(centre - Vector2(reach, reach), Vector2(reach * 2.0, reach * 2.0))
+		box = rect if first else box.merge(rect)
+		first = false
+	return box
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+		if hud.scroll_log(event.position, Hud.WHEEL_LINES if event.button_index == MOUSE_BUTTON_WHEEL_UP else -Hud.WHEEL_LINES):
+			get_viewport().set_input_as_handled()
+		return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:
 			_press_at = event.position
@@ -89,13 +526,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if not event is InputEventKey or not event.pressed or event.echo:
 		return
-	if event.keycode == KEY_ESCAPE and focus.active():
-		focus.release()
+	if event.keycode == KEY_ESCAPE:
+		_escape()
+		get_viewport().set_input_as_handled()
 		return
-	if hud.body_panel.output_key(event.keycode):
-		return
-	if event.keycode == KEY_Y:
-		hud.body_panel.copy_shown()
+	if hud.log_key(event.keycode, get_viewport().get_mouse_position()) or _list_key(event.keycode) or _control_key(event.keycode):
+		get_viewport().set_input_as_handled()
 		return
 	match event.keycode:
 		KEY_SPACE:
@@ -106,204 +542,805 @@ func _unhandled_input(event: InputEvent) -> void:
 		KEY_MINUS, KEY_KP_SUBTRACT:
 			if file_source:
 				file_source.clock.shift_speed(-1)
+		KEY_F:
+			_set_flat(not flat)
+		KEY_COMMA:
+			_switch_system(-1)
+		KEY_PERIOD:
+			_switch_system(1)
+		KEY_G:
+			_toggle_feeds()
+		KEY_B:
+			_on_fleet_requested()
+		KEY_M:
+			if fleet_moons:
+				moon_overlay.visible = not moon_overlay.visible
 		KEY_F11:
 			var fullscreen := get_window().mode == Window.MODE_FULLSCREEN
 			get_window().mode = Window.MODE_WINDOWED if fullscreen else Window.MODE_FULLSCREEN
-		KEY_Q, KEY_ESCAPE:
+		KEY_Q:
 			get_tree().quit()
+
+
+## Esc closes what is open, topmost first: a pending arm's confirm box, then the panel opened last
+## (the list, the controls panel, the fleet panel). With nothing open it does nothing; it never
+## quits (`q` does).
+func _escape() -> void:
+	if controls_panel.visible and controls_panel.desk.pending:
+		controls_panel.desk.cancel(ApiSource.now())
+		return
+	match panels.top(_panel_showing):
+		"list":
+			celestial_list.close()
+		"controls":
+			controls_panel.toggle()
+		"fleet":
+			_show_fleet_panel(false)
+
+
+func _panel_showing(name: String) -> bool:
+	match name:
+		"list":
+			return celestial_list.visible
+		"controls":
+			return controls_panel.visible
+		"fleet":
+			return fleet_panel != null and fleet_panel.visible
+	return false
+
+
+func _open_events(pair: Cli.Connection, star: StarSystem) -> void:
+	star.events_poll = EventsPoll.new(pair.events_url, 1.0)
+	star.events_poll.events_ready.connect(_on_events.bind(star))
+	star.add_child(star.events_poll)
+
+
+## An answer of the event stream: the new lines join the headline feed (the first answer, the
+## backlog, only its newest few) and, after the first answer, each plays its class's effect on
+## every body it names that the view has.
+func _on_events(answer: Dictionary, star: StarSystem) -> void:
+	var fresh := star.operator_events.ingest(answer)
+	if not star.events_primed:
+		star.events_primed = true
+		for event in fresh.slice(maxi(fresh.size() - PRIME_LINES, 0)):
+			star.world.note(event.row(), event.cls, event.indent(), event.refs)
+		return
+	var now := ApiSource.now()
+	for event in fresh:
+		star.world.note(event.row(), event.cls, event.indent(), event.refs)
+		for ref in event.refs:
+			var body := OperatorEvents.resolve(ref, star.world, star.fleet_moons)
+			if not body.is_empty():
+				star.effects.play(event.cls, body["kind"], body["id"], now, event.seq)
+
+
+## Where a body is on screen for the effects: its centre and projected radius, {} when it is gone
+## or behind the camera.
+func _locate(kind: String, id: String) -> Dictionary:
+	var found: Variant = _position_of(kind, id)
+	if found == null or TreeLayout.alpha(kind, id) <= 0.0:
+		return {}
+	var at: Vector3 = found + _shift()
+	if rig.is_position_behind(at):
+		return {}
+	var center := rig.unproject_position(at)
+	var edge := rig.unproject_position(at + rig.global_basis.x * _radius_of(kind, id))
+	return {"center": center, "radius": center.distance_to(edge)}
+
+
+## A body's radius in the world now (its kind's, a moon its size; in the tree its row's pixels).
+func _radius_of(kind: String, id: String) -> float:
+	match kind:
+		"sun":
+			return TreeLayout.radius("sun", World.SUN_RADIUS)
+		"worker":
+			return TreeLayout.radius("worker", WorldView.WORKER_RADIUS)
+		"exec":
+			return TreeLayout.radius("vm", WorldView.MOON_RADIUS)
+		"cache":
+			return TreeLayout.radius("cache", WorldView.CACHE_RADIUS)
+		"evaluation":
+			return TreeLayout.radius("evaluation", WorldView.EVALUATION_RADIUS)
+		"build":
+			return TreeLayout.radius("build", WorldView.BUILD_RADIUS)
+		"moon":
+			var size: float = fleet_moons.moons[id].size if fleet_moons and fleet_moons.moons.has(id) else WorldView.MOON_RADIUS
+			return TreeLayout.radius("moon", size, TreeLayout.moon_pixels(size))
+		"beacon":
+			return TreeLayout.radius("beacon", WorldView.SUBSTITUTER_RADIUS)
+		"queue":
+			return TreeLayout.radius("queue", WorldView.QUEUE_RADIUS)
+		"ship":
+			return TreeLayout.radius("ship", WorldView.SHIP_RADIUS)
+	return 1.0
+
+
+## The tree view on or off: the view drops its flash at once and the bodies glide into their
+## rows (or back to their orbits) over the next frames; the selection stays as it is, the
+## camera rests on the server while the tree shows. The state is remembered unless told not
+## to (the start-up call).
+func _set_flat(on: bool, remember: bool = true) -> void:
+	flat = on
+	_feeds_open = not on
+	for star in systems:
+		star.view.set_flat(on)
+		if star.build_links:
+			star.build_links.settle()
+	tree_overlay.show_links([])
+	if is_inside_tree():
+		_apply_visibility()
+	if hud:
+		hud.flat = on
+		hud.set_feeds(on, on)
+		hud.flash("f: tree view %s" % ("on" if on else "off"))
+	if remember:
+		Settings.save_flat(on, settings_path)
+
+
+## `g` (or the tab) in either view: the feeds fold away, or unfold again (over the tree, or back
+## in their corners of the solar system). The tab stands in for folded feeds in both views and
+## stays beside them while the tree shows; the solar system starts with the feeds shown, the tree
+## with them folded.
+func _toggle_feeds() -> void:
+	_feeds_open = not _feeds_open
+	hud.set_feeds(not _feeds_open, flat or not _feeds_open)
+	hud.flash("g: log %s" % ("shown" if _feeds_open else "folded"))
+
+
+## The tree view's frame: the blend eases toward the view that is on. While any of the tree
+## shows, the rows are laid out again every TREE_EVERY frames in the room under the header
+## (TreeLayout.place), each row's slot glides to its place, and the slots are projected into
+## the world at the camera's depth for the bodies to glide to; the overlay fades with the blend.
+func _tree_step(delta: float) -> void:
+	var before := TreeLayout.blend
+	TreeLayout.blend = move_toward(before, 1.0 if flat else 0.0, delta / TREE_EASE)
+	if TreeLayout.blend <= 0.0:
+		if before > 0.0:
+			TreeLayout.clear()
+			_tree_placed = {}
+			tree_overlay.show_tree({}, 0.0)
+		return
+	_tree_tick += 1
+	if _tree_tick % TREE_EVERY == 0 or _tree_placed.is_empty():
+		var room := hud.tree_room()
+		_tree_placed = TreeLayout.place(TreeLayout.rows(world, fleet, fleet_moons if moon_overlay.visible else null, TreeLayout.capacity(room), build_links), room)
+		TreeLayout.aim(_tree_placed["slots"])
+	TreeLayout.settle(delta)
+	var lines: Array[Dictionary] = []
+	if flat:
+		lines = TreeLayout.link_lines(build_links, fleet_moons if moon_overlay.visible else null)
+	tree_overlay.show_links(lines, world.time)
+	var depth := rig.global_position.distance_to(rig.look_point())
+	TreeLayout.unit = rig.project_position(Vector2.ZERO, depth).distance_to(rig.project_position(Vector2.RIGHT, depth))
+	for key in TreeLayout.slots:
+		TreeLayout.targets[key] = rig.project_position(TreeLayout.slots[key], depth)
+	tree_overlay.show_tree(_tree_placed, TreeLayout.eased())
+
+
+## `b`, the band's toggle or its tab cycles the band: the strip, the strip with the host tiles, hidden.
+func _on_fleet_requested() -> void:
+	if fleet_panel:
+		_cycle_fleet_panel()
+
+
+func _cycle_fleet_panel() -> void:
+	if not fleet_panel.visible:
+		fleet_panel.details = false
+		_show_fleet_panel(true)
+		hud.flash("b: fleet strip")
+	elif not fleet_panel.details:
+		fleet_panel.details = true
+		hud.flash("b: fleet details")
+	else:
+		_show_fleet_panel(false)
+		hud.flash("b: fleet hidden")
+
+
+func _show_fleet_panel(on: bool) -> void:
+	fleet_panel.visible = on
+	if on:
+		panels.opened("fleet")
+	else:
+		panels.closed("fleet")
+
+
+func _on_controls_toggled(open: bool) -> void:
+	if open:
+		panels.opened("controls")
+	else:
+		panels.closed("controls")
+	_sync_log()
+	hud.flash("c: controls panel %s" % ("open (c again closes it)" if open else "closed"))
+
+
+func _on_list_closed() -> void:
+	panels.closed("list")
+	hud.flash("l: list closed")
 
 
 func _set_paused(value: bool) -> void:
 	paused = value
-	if file_source:
-		file_source.set_process(not paused)
-	elif not paused:
-		_reload_worker_and_evaluation_state()
+	for star in systems:
+		if star.file_source:
+			star.file_source.set_process(not paused)
+		elif not paused and star.metrics:
+			_reload_worker_and_evaluation_state(star)
 
 
-func _open_file(options: Cli) -> void:
+func _open_file(options: Cli, star: StarSystem) -> void:
 	var path := Cli.resolve_file_path(options.file)
 	if not FileAccess.file_exists(path):
 		_fail("cannot read %s" % path)
 		return
-	file_source = FileSource.new(path, options.speed)
-	file_source.event_received.connect(_on_event)
-	add_child(file_source)
+	star.file_source = FileSource.new(path, options.speed)
+	star.file_source.event_received.connect(_on_event.bind(star))
+	star.add_child(star.file_source)
 
 
-func _open_url(options: Cli) -> void:
-	if options.is_token_sent_unencrypted():
+func _open_url(pair: Cli.Connection, star: StarSystem) -> void:
+	if pair.is_token_sent_unencrypted():
 		push_warning("Don't send the API token unencrypted over http://. Use https:// for this host.")
-	var permission_check := GradientTokenPermissionCheck.new(options.url, options.token)
-	permission_check.gradient_token_refused.connect(_fail)
-	add_child(permission_check)
-	hide_private_names = options.hide_private_names
-	log_stream.base = options.url
-	log_stream.token = options.token
-	metrics = MetricsPoll.new(options.url, options.token, options.poll)
-	directory = NameDirectory.new(options.url, options.token, hide_private_names, world)
-	for source: ApiSource in [metrics, directory]:
-		_listen_effect_source(source)
-	transmission.connected = false
-	stream = WebSource.new(options.url, options.token)
-	stream.connection_changed.connect(_on_connection_changed)
-	stream.event_received.connect(_on_event)
-	add_child(stream)
+	var permission_check := GradientTokenPermissionCheck.new(pair.url, pair.token)
+	permission_check.gradient_token_refused.connect(_token_refused.bind(star))
+	star.add_child(permission_check)
+	star.hide_private_names = pair.hide_private_names
+	star.metrics = MetricsPoll.new(pair.url, pair.token, pair.poll)
+	star.directory = NameDirectory.new(pair.url, pair.token, pair.hide_private_names, star.world)
+	for source: ApiSource in [star.metrics, star.directory]:
+		_listen_effect_source(source, star)
+	star.transmission.connected = false
+	star.stream = WebSource.new(pair.url, pair.token)
+	star.stream.connection_changed.connect(_on_connection_changed.bind(star))
+	star.stream.event_received.connect(_on_event.bind(star))
+	star.add_child(star.stream)
 
 
-## The telemetry readout shows how long the API polls have failed; a long outage drops the event
-## stream so it reconnects as soon as the link is back.
-func _watch_link() -> void:
-	if not metrics:
+## The fleet feed of a system; the band at the bottom is one for all, showing the current
+## system's fleet.
+func _open_fleet(pair: Cli.Connection, star: StarSystem) -> void:
+	if fleet_panel == null:
+		_wire_fleet_panel(FleetPanel.new(pair.fleet_poll))
+	star.fleet_moons = FleetMoons.new()
+	star.log_tail.base = LogTail.bridge_base(pair.fleet_url)
+	star.fleet_poll = FleetPoll.new(pair.fleet_url, pair.fleet_poll)
+	star.fleet_poll.fleet_ready.connect(_on_fleet.bind(star))
+	star.fleet_poll.rows_ready.connect(_on_fleet_rows.bind(star))
+	star.add_child(star.fleet_poll)
+
+
+## The band is wired as the moons are: a tile's click goes to the moons' handler (the host is
+## selected and followed), its toggle cycles the band, and the overlays keep their clicks and
+## labels off it.
+func _wire_fleet_panel(panel: FleetPanel) -> void:
+	fleet_panel = panel
+	if hud:
+		hud.attach_fleet(panel)
+	panel.host_selected.connect(_on_host_selected)
+	panel.cycle_requested.connect(_cycle_fleet_panel)
+	if moon_overlay:
+		moon_overlay.band = panel
+	if ring_labels:
+		ring_labels.band = panel
+
+
+func _on_fleet(snapshot: Fleet, star: StarSystem) -> void:
+	star.fleet = snapshot
+	if snapshot.project != star.project:
+		star.set_project(snapshot.project)
+		hud.set_systems(_system_titles(), current, _system_tones())
+	for line in star.fleet_health.observe(snapshot, Time.get_unix_time_from_system()):
+		star.world.note(line["text"], line["tone"])
+	star.fleet_moons.dim = star.fleet_health.dim()
+	star.fleet_moons.worker_ring = star.world.worker_ring
+	star.fleet_moons.set_parents(snapshot.topology.parents(star.world))
+	star.fleet_moons.observe(snapshot, Time.get_unix_time_from_system())
+	star.build_links.observe(snapshot, star.world.evaluations, star.world.time)
+	star.world.observe_substitutions(snapshot.substitutions, snapshot.substitution_sources)
+	star.world.observe_cached(snapshot.cached)
+	star.world.observe_evaluations(snapshot.evaluations)
+	star.queue_bodies.place(snapshot.queues, star.world.time)
+	star.view.queues = snapshot.queues
+	star.view.queue_bodies = star.queue_bodies
+	if star == system:
+		controls_panel.set_fleet_jobs(snapshot.jobs)
+		celestial_list.queues = snapshot.queues
+		fleet_panel.show_fleet(snapshot)
+
+
+## The rows a lean feed serves beside its document: the substitutions and the cached builds.
+func _on_fleet_rows(kind: String, rows: Array, star: StarSystem) -> void:
+	if kind == "substitutions":
+		star.world.observe_substitutions(rows)
+	elif kind == "cached":
+		star.world.observe_cached(rows)
+
+
+## The control server: its state feeds the header's ops row and the controls panel (which exists
+## without it, and says so), a selected moon becomes its node.
+func _open_control(pair: Cli.Connection, star: StarSystem) -> void:
+	star.control_poll = ControlPoll.new(pair.control_url, pair.control_poll)
+	star.control_poll.state_ready.connect(_on_controls.bind(star))
+	star.control_poll.answered.connect(_on_control_answer.bind(star))
+	star.control_poll.fetched.connect(_on_control_result.bind(star))
+	star.add_child(star.control_poll)
+
+
+func _on_controls(snapshot: Controls, star: StarSystem) -> void:
+	star.controls = snapshot
+	_queue_modes(star)
+	if star != system:
 		return
-	transmission.reconnecting = metrics.failing_for()
-	if transmission.reconnecting >= STREAM_RESET_AFTER and not _stream_reset:
-		_stream_reset = true
-		stream.reset()
-	elif transmission.reconnecting == 0.0:
-		_stream_reset = false
+	controls_panel.desk.update(snapshot)
+	_control_news()
 
 
-func _fail(message: String) -> void:
-	printerr(message)
-	set_process(false)
-	get_tree().quit(2)
+## Each gate's mode from the console (QueueFacts.mode_of), read once per snapshot, never a frame.
+func _queue_modes(star: StarSystem) -> void:
+	star.view.queue_modes.clear()
+	for body in star.queue_bodies.ordered():
+		var mode := QueueFacts.mode_of(star.controls.autovon, star.controls.armed, body.id)
+		if mode:
+			star.view.queue_modes[body.id] = mode
 
 
-func _listen_effect_source(source: ApiSource) -> void:
-	source.effects_ready.connect(_on_effects)
-	add_child(source)
+func _on_control_request(path: String, body: Dictionary) -> void:
+	if control_poll:
+		control_poll.post(path, body)
+	else:
+		controls_panel.desk.answer(path, false, {"error": "no control server: start with --control-url"}, ApiSource.now())
 
 
-func _on_connection_changed(connected: bool) -> void:
-	transmission.connected = connected
-	if connected:
-		_reload_worker_and_evaluation_state()
-
-
-func _reload_worker_and_evaluation_state() -> void:
-	metrics.poll()
-	directory.request_active_evaluations()
-
-
-func _on_event(event: Dictionary) -> void:
-	if paused:
+## An answer lands on the desk (which may hand back the arm that waited for a select: it goes
+## out at once) and the panel redraws at once (the ARMED toggle must not wait for the next poll).
+func _on_control_answer(path: String, ok: bool, answer: Dictionary, star: StarSystem) -> void:
+	if star != system:
 		return
-	if hide_private_names:
-		event = EventParser.copy_without_name_fields(event)
-	_on_effects(EventParser.parse(event))
-	if directory:
-		directory.observe(event)
-		if event.get("event") == "stream.lagged":
-			_reload_worker_and_evaluation_state()
+	controls_panel.send(controls_panel.desk.answer(path, ok, answer, ApiSource.now()))
+	_control_news()
+	if controls_panel.visible:
+		controls_panel.refresh(ApiSource.now(), control_poll.failing_for() if control_poll else 0.0)
 
 
-func _on_effects(effects: Array) -> void:
-	if paused:
+## Once a fired control is done, its whole answer is read from the server for the output pane
+## (the outcome line under the control is its summary).
+func _fetch_result() -> void:
+	var due := controls_panel.desk.result_due()
+	if due.is_empty() or control_poll == null:
 		return
-	for effect in effects:
-		world.apply(effect)
-		if effect is Effects.WorkerMessage:
-			transmission.receive(effect.size)
+	control_poll.fetch("/control/result?control=%s&target=%s&limit=%d" % [str(due["control"]).uri_encode(), str(due["target"]).uri_encode(), OutputPane.WINDOW_MAX / 2])
 
 
-## The camera slides out to hold the whole ring whenever the workers' ring takes a new size (a
-## crowd widens it, World.ring_for), never while a body is held; the resting ring keeps the
-## resting framing, and a wheel or pinch afterwards moves the camera as ever.
-func _auto_fit() -> void:
-	if focus.active():
+## The newest window of the answer lands in the output pane (a followed log gives way to it until
+## the highlight moves); the pane pages back through the rest (`_on_chunk_wanted`). A read that
+## failed changes nothing.
+func _on_control_result(_path: String, ok: bool, answer: Dictionary, star: StarSystem) -> void:
+	if not ok or star != system:
 		return
-	var ring := World.ring_for(world.ring_workers())
-	if is_equal_approx(ring, _fit_ring):
+	var source := {"kind": "result", "seq": int(answer.get("seq", 0))}
+	if source != controls_panel.output.source:
+		log_tail.stop()
+	var what := ("%s %s" % [str(answer.get("control", "")), str(answer.get("target", ""))]).strip_edges()
+	var at := str(answer.get("at", ""))
+	var note := at.get_slice(" ", at.get_slice_count(" ") - 1)  # the clock of a "MM-DD H:MMPM" stamp
+	controls_panel.show_window(what, source, answer, "answer" if Controls._flag(answer.get("ok", true)) else "error", note)
+
+
+## The output pane nears an edge of its window: the chunk beyond it comes from the text's source,
+## the bridge for a log (the tail fetches it), the control server for an answer (`from` NEWEST
+## asks for the newest window).
+func _on_chunk_wanted(from: int, limit: int) -> void:
+	var source: Dictionary = controls_panel.output.source
+	match str(source.get("kind", "")):
+		"log":
+			if log_tail.following():
+				log_tail.fetch(from, limit)
+		"result":
+			if control_poll:
+				var window := "&limit=%d" % limit if from < 0 else "&from=%d&limit=%d" % [from, limit]
+				control_poll.fetch("/control/result?seq=%d%s" % [int(source.get("seq", 0)), window])
+
+
+## The output pane follows the highlighted build's or exec job's log while the controls panel shows:
+## through the bridge that serves the fleet feed when the connection has one, else a build's log
+## straight from the API (an exec job's needs the bridge); any other highlight, or the panel
+## closing, stops it.
+func _sync_log() -> void:
+	var kind: String = controls_panel.desk.highlight["kind"]
+	var wanted := LogTail.uuid_of(controls_panel.desk.highlight["id"]) if controls_panel.visible and kind in LogTail.KINDS else ""
+	var tailed := log_tail.base != ""
+	if wanted == "" or (not tailed and kind != "build"):
+		if log_tail.following() or log_stream.following():
+			log_tail.stop()
+			log_stream.stop()
+			controls_panel.clear_output()
 		return
-	_fit_ring = ring
-	rig.fit_ring(ring, World.WORKER_RING)
+	if tailed:
+		if log_tail.follows(kind, wanted):
+			return
+		log_tail.follow(kind, wanted)
+	else:
+		if log_stream.follows(wanted):
+			return
+		log_stream.follow(wanted)
+	if log_tail.following() or log_stream.following():
+		controls_panel.show_output(_log_caption(), "", "live", "waiting", _log_source())
 
 
-## A click on the view: the body under the pointer (a worker, a cache, an evaluation or one of its
-## builds) is held and its card shows; the same body again releases it.
-func _click(point: Vector2) -> void:
-	var spot := Focus.nearest(_spots(), point)
-	if not spot.is_empty():
-		focus.toggle(spot["kind"], spot["id"])
+func _log_source() -> Dictionary:
+	return {"kind": "log", "id": log_tail.id if log_tail.following() else log_stream.id}
 
 
-## The body under the pointer ({kind, id}, {} for none): not over the panel or its hover box, and
-## the builds only while there are no more than HOVER_BUILD_LIMIT of them.
-func _hovered() -> Dictionary:
-	var mouse := get_viewport().get_mouse_position()
-	if not get_viewport().get_visible_rect().has_point(mouse) or hud.body_panel.covers(mouse):
+func _log_caption() -> String:
+	return "log · %s" % controls_panel.desk.highlight["name"]
+
+
+## A job row clicked in the controls panel: when the fleet feed names a build the job builds now
+## that the view knows, the camera follows that build (its card, controls and log then show).
+func _on_job_picked(job: Dictionary) -> void:
+	var key := _job_build_of(job)
+	if key == "":
+		return
+	if not focus.is_on("build", key):
+		focus.toggle("build", key)
+	hud.flash("job %s → %s" % [job.get("id", ""), world.names.get(key.get_slice("/", 1), "build")])
+
+
+## The view's build a job builds now, for the panel's tiles: "" when the feed names none it knows.
+func _job_build_of(job: Dictionary) -> String:
+	return JobFacts.build_of(world, job)
+
+
+## The API's stream lands whole each time (the text so far): the window takes it as one document.
+func _on_log_stream(state: Dictionary, star: StarSystem) -> void:
+	if star != system:
+		return
+	var error: String = state["error"]
+	var done: bool = state["done"]
+	var text: String = state["text"]
+	var document := {"from": 0, "text": text, "cursor": text.length(), "head": 0, "done": done, "error": error}
+	controls_panel.show_window(_log_caption(), _log_source(), document, "error" if error else ("done" if done else "live"), error)
+
+
+func _on_log(state: Dictionary, star: StarSystem) -> void:
+	if star != system:
+		return
+	var error: String = LogTail.error_text(state["error"])
+	var done: bool = state["done"]
+	var document := {"from": state["from"], "text": state["text"], "cursor": maxi(int(state["cursor"]), 0), "head": state["head"],
+					 "done": done, "error": state["error"]}
+	controls_panel.show_window(_log_caption(), _log_source(), document, "error" if error else ("done" if done else "live"), error)
+
+
+## What the desk has for the feed: a fire sent, its outcome, a refusal.
+func _control_news() -> void:
+	for line in controls_panel.desk.take_news():
+		world.note(line["text"], line["tone"])
+
+
+## What the controls follow: the list's row, else the body the camera follows, else the server the
+## camera rests on; never the body under the pointer, since a hover must not move what an armed
+## key acts on. Its facts are looked up when it changes and again every FACTS_EVERY frames.
+func _update_highlight() -> void:
+	_highlight_tick += 1
+	var row := celestial_list.current() if celestial_list.visible else null
+	var list_row := {"kind": row.kind, "id": row.id} if row else {}
+	var highlighted := ControlDesk.highlighted(list_row, focus.kind, focus.id, focus.active())
+	_highlight_picked = not list_row.is_empty() or focus.active()
+	var kind: String = highlighted["kind"]
+	var id: String = highlighted["id"]
+	var key := "%s:%s" % [kind, id]
+	if key == _highlight_key and _highlight_tick % FACTS_EVERY != 0:
+		return
+	var moved := key != _highlight_key
+	_highlight_key = key
+	if kind == "ship":
+		# a followed ship wears the marker; the panel shows its queue (the card with the entry
+		# outlined, the AUTOVON controls on the picked entry)
+		kind = "queue"
+		id = QueueBodies.repo_of(id)
+	var entry := Celestials.describe(world, fleet_moons, kind, id, fleet.queues) if kind else null
+	var role: String = fleet.topology.role_of(id, world)["role"] if kind == "worker" else ""
+	controls_panel.desk.set_highlight(kind, id, entry.name if entry else id, Celestials.facts(world, entry, fleet, fleet_moons, build_links), role, entry.label if entry else "")
+	match kind:
+		"moon":
+			controls_panel.show_card("moon", HostFacts.of(world, fleet, fleet_moons, id, build_links))
+		"worker":
+			controls_panel.show_card("worker", WorkerFacts.of(world, fleet, id))
+		"sun":
+			controls_panel.show_card("sun", ServerFacts.of(world, transmission))
+		"exec":
+			controls_panel.show_card("exec", ExecFacts.of(world, id))
+		"cache":
+			controls_panel.show_card("cache", CacheFacts.of(world, fleet, id))
+		"evaluation":
+			controls_panel.show_card("evaluation", EvaluationFacts.of(world, id, fleet, build_links, fleet_moons))
+		"queue":
+			controls_panel.show_card("queue", QueueFacts.of(fleet, id, world))
+		"build":
+			controls_panel.show_card("build", BuildFacts.of(world, id))
+		"beacon":
+			controls_panel.show_card("beacon", BeaconFacts.of(world, id))
+		_:
+			controls_panel.show_card("", {})
+	if moved:
+		_sync_log()
+
+
+## The highlighted body on screen for the selection marker ({center, radius}); {} when nothing is
+## picked, the body is off screen, or the marker has no place: it shows what the controls panel and
+## the list are about, and in the tree view it always marks the picked row (the bare solar system
+## stays clean).
+func _selection_spot() -> Dictionary:
+	if not marker_shown(controls_panel.visible, celestial_list.visible, flat):
 		return {}
-	var spot := Focus.nearest(_spots(_build_count() <= HOVER_BUILD_LIMIT), mouse)
-	return {"kind": spot["kind"], "id": spot["id"]} if not spot.is_empty() else {}
+	if not _highlight_picked or _highlight_key.is_empty():
+		return {}
+	var kind := _highlight_key.get_slice(":", 0)
+	var id := _highlight_key.substr(kind.length() + 1)
+	return _locate(kind, id)
 
 
-func _build_count() -> int:
-	var count := 0
-	for evaluation in world.evaluations.values():
-		count += evaluation.builds.size()
-	return count
+## Whether the selection marker may show: with the controls panel or the list open, or in the tree
+## view, where a click's pick is always marked.
+static func marker_shown(controls_open: bool, list_open: bool, tree: bool) -> bool:
+	return controls_open or list_open or tree
 
 
-## Every body on screen as {kind, id, center, radius} in screen pixels.
-func _spots(with_builds: bool = true) -> Array[Dictionary]:
+## The list's keys: `l` opens or closes it; while it shows, its navigation keys (and Esc)
+## go to it. True when the key was taken.
+func _list_key(keycode: int) -> bool:
+	if keycode == KEY_L:
+		celestial_list.toggle()
+		if celestial_list.visible:
+			panels.opened("list")
+			hud.flash("l: list open (type to filter, enter selects, esc closes)")
+		return true
+	if not celestial_list.visible:
+		return false
+	return celestial_list.key(keycode)
+
+
+## A row chosen in the list: the camera locks on that body and it is the highlighted one (a moon
+## also becomes the control server's node).
+func _on_celestial_selected(kind: String, id: String, name: String) -> void:
+	if kind == "moon":
+		if not focus.is_on("moon", id):
+			_on_host_selected(id)
+	elif kind == "ship":
+		_pick_ship(id)
+	else:
+		if focus.kind == "moon" and fleet_moons:
+			selected_host = fleet_moons.select("")
+		focus.fall_back(kind, id)
+	hud.flash("following %s %s" % [kind, name])
+
+
+## The controls panel's keys: `c` shows or hides it; while it shows, the desk's keys (`a`, the
+## controls' own), the page keys (PageUp/PageDown, Home/End scroll it), the output pane's
+## (`[` and `]` page it), the job tiles' (Up/Down, Tab, Enter) and `y` (copies the shown card's id)
+## go to it. True when the key was taken.
+func _control_key(keycode: int) -> bool:
+	var key := Controls.key_name(keycode)
+	if key == Controls.KEY_PANEL:
+		controls_panel.toggle()
+		return true
+	if not controls_panel.visible:
+		return false
+	if controls_panel.scroll_key(keycode) or controls_panel.output_key(keycode) or controls_panel.job_key(keycode):
+		return true
+	if key == "Y":
+		var what := controls_panel.copy_shown()
+		hud.flash("copied %s" % what if what else "nothing to copy")
+		return true
+	return controls_panel.key_press(key, ApiSource.now())
+
+
+## A click on a moon (or on the host's tile in the fleet band) selects its host and follows it (and
+## names it to the control server); a second click on the same one clears both.
+func _on_host_selected(name: String) -> void:
+	var on := focus.toggle("moon", name)
+	selected_host = fleet_moons.select(name if on else "")
+	if on and control_poll:
+		controls_panel.send(controls_panel.desk.select_node(name))
+
+
+func _release_focus() -> void:
+	if focus.kind == "moon" and fleet_moons:
+		selected_host = fleet_moons.select("")
+	focus.release()
+
+
+## A click on the view: the body under the pointer (the server, a worker, a cache, an evaluation or
+## one of its builds) becomes the focus; the same body again releases it. Moons are the overlay's.
+func _click(point: Vector2) -> void:
+	var row := _row_under(point)
+	if not row.is_empty():
+		_click_body(str(row["kind"]), str(row["id"]))
+		return
+	var spot := Focus.nearest(_spots(), point)
+	if spot.is_empty():
+		return
+	_click_body(spot["kind"], spot["id"])
+
+
+## A click on a body (its glyph, or its row's label in the tree): a ship is picked (see
+## _pick_ship); a slurm node is selected as from the band; a lit guest's row stands for its exec
+## job; anything else is followed, or let go when it was followed already.
+func _click_body(kind: String, id: String) -> void:
+	if kind == "vm":
+		var vm = world.vms.get(id)
+		if vm == null or not vm.lit or vm.job_id == "":
+			return
+		kind = "exec"
+		id = vm.job_id
+	if kind == "ship":
+		_pick_ship(id)
+		return
+	if kind == "moon":
+		_on_host_selected(id)
+		return
+	if focus.kind == "moon" and fleet_moons:
+		selected_host = fleet_moons.select("")
+	focus.toggle(kind, id)
+
+
+## The tree row under a point while the tree shows (its glyph or its label), {} otherwise: the
+## label counts as the body in the tree, for a click as for a hover.
+func _row_under(point: Vector2) -> Dictionary:
+	if TreeLayout.blend < 0.5 or not tree_overlay.visible or moon_overlay.shielded(point):
+		return {}
+	return tree_overlay.row_at(point)
+
+
+## A click on a ship (or Enter on its row): the entry is picked on the server with its queue, as a
+## click on the lane tile does, and the camera follows the pull request's evaluation when the view
+## has it, else the ship itself.
+func _pick_ship(id: String) -> void:
+	var found := queue_bodies.ship_of(id)
+	if found.is_empty():
+		return
+	var ship: QueueBodies.Ship = found["ship"]
+	var body: QueueBodies.Body = found["body"]
+	if control_poll:
+		controls_panel.send(controls_panel.desk.pick_entry(body.id, body.label, ship.entry))
+	if focus.kind == "moon" and fleet_moons:
+		selected_host = fleet_moons.select("")
+	if ship.evaluation and world.evaluations.has(ship.evaluation):
+		focus.fall_back("evaluation", ship.evaluation)
+	else:
+		focus.fall_back("ship", id)
+
+
+## The ships under the pointer: the spots of the ships alone (the hover box's hit test).
+func _ship_spots() -> Array[Dictionary]:
 	var spots: Array[Dictionary] = []
-	for worker in world.workers.values():
-		_spot(spots, "worker", worker.id, worker.position, _radius_of("worker", worker.id))
-	for cache in world.caches.values():
-		_spot(spots, "cache", cache.id, cache.position, WorldView.CACHE_RADIUS)
-	for evaluation in world.evaluations.values():
-		_spot(spots, "evaluation", evaluation.id, evaluation.position, WorldView.EVALUATION_RADIUS)
-		if not with_builds:
-			continue
-		for build in evaluation.visible_builds():
-			_spot(spots, "build", "%s/%s" % [evaluation.id, build.id], build.position, WorldView.BUILD_RADIUS)
+	var radius := _radius_of("ship", "")
+	for found in queue_bodies.ships():
+		_spot(spots, "ship", found["id"], TreeLayout.at("ship", found["id"], found["ship"].at), radius)
 	return spots
 
 
-func _spot(spots: Array[Dictionary], kind: String, id: String, at: Vector3, radius: float) -> void:
-	if rig.is_position_behind(at):
+## A ship under the pointer gets a hover box with its entry's facts after HoverBox.DWELL, beside
+## it (a click on the box copies them); the box alone, never the highlight: a hover changes nothing
+## an action key acts on. The box stays put once shown, and stays while it keeps for the pointer
+## (on the box, crossing to it, or its grace, HoverBox.keeps); it goes once the pointer has left
+## the ship and the box.
+func _track_ship_hover() -> void:
+	_ship_hover_tick += 1
+	if _ship_hover_tick % SHIP_HOVER_EVERY != 0:
+		return
+	var mouse := get_viewport().get_mouse_position()
+	var now := ApiSource.now()
+	if ship_box.keeps(mouse, now):
+		return
+	var spot := {} if moon_overlay.shielded(mouse) else Focus.nearest(_ship_spots(), mouse)
+	var row := _row_under(mouse)
+	if not row.is_empty() and str(row["kind"]) == "ship":
+		var slot: Vector2 = row["slot"]
+		var left: float = slot.x - float(row["radius"])
+		spot = {"kind": "ship", "id": str(row["id"]), "center": slot, "radius": float(row["radius"]), "avoid": Rect2(left, slot.y - tree_overlay.pitch / 2.0, float(row["right"]) - left, tree_overlay.pitch)}
+	var key: String = spot["id"] if not spot.is_empty() else ""
+	if key != _ship_hover_key:
+		_ship_hover_key = key
+		_ship_hover_since = now
+		ship_box.hide_box()
+		return
+	if key == "" or ship_box.visible or now - _ship_hover_since < HoverBox.DWELL:
+		return
+	var found := queue_bodies.ship_of(key)
+	if found.is_empty():
+		return
+	var around := Rect2(spot["center"] - Vector2.ONE * spot["radius"], Vector2.ONE * spot["radius"] * 2.0)
+	ship_box.show_lines(QueueFacts.tip_of(found["ship"].entry, found["body"].count), around, spot.get("avoid", around), get_viewport().get_visible_rect(), now)
+
+
+func _spots(with_builds: bool = true) -> Array[Dictionary]:
+	var spots: Array[Dictionary] = []
+	_spot(spots, "sun", "", World.server_position(), _radius_of("sun", ""))
+	var worker_radius := _radius_of("worker", "")
+	for worker in world.workers.values():
+		_spot(spots, "worker", worker.id, worker.position, worker_radius)
+	var exec_radius := _radius_of("exec", "")
+	for moon in world.vms.values():
+		if moon.lit and moon.job_id:
+			_spot(spots, "exec", moon.job_id, moon.position, exec_radius, "vm", moon.id)
+	var cache_radius := _radius_of("cache", "")
+	for cache in world.caches.values():
+		_spot(spots, "cache", cache.id, cache.position, cache_radius)
+	var beacon_radius := _radius_of("beacon", "")
+	for beacon in world.substituters.ordered():
+		_spot(spots, "beacon", beacon.id, beacon.position, beacon_radius)
+	var queue_radius := _radius_of("queue", "")
+	var gate_size := WorldView.gate_size(queue_radius, TreeLayout.blend)
+	for body in queue_bodies.ordered():
+		var index := spots.size()
+		_spot(spots, "queue", body.id, body.position, queue_radius)
+		if spots.size() > index:
+			# the whole gate is the target: its pylons, portal and labels, not the hub's disc alone
+			var box := _box_of(WarpGate.extent_points(body.position, gate_size))
+			if box.has_area():
+				spots[index]["box"] = box
+	for found in queue_bodies.ships():
+		_spot(spots, "ship", found["id"], TreeLayout.at("ship", found["id"], found["ship"].at), _radius_of("ship", ""))
+	var evaluation_radius := _radius_of("evaluation", "")
+	var build_radius := _radius_of("build", "")
+	for evaluation in world.evaluations.values():
+		_spot(spots, "evaluation", evaluation.id, evaluation.position, evaluation_radius)
+		if not with_builds:
+			continue
+		for build in evaluation.builds.values():
+			_spot(spots, "build", "%s/%s" % [evaluation.id, build.id], build.position, build_radius)
+	return spots
+
+
+## The screen box around world `points` (a body that is more than a disc), PICK_MARGIN wider; an
+## empty box when any point is behind the eye.
+func _box_of(points: PackedVector3Array) -> Rect2:
+	var box := Rect2()
+	for index in points.size():
+		var at: Vector3 = points[index] + _shift()
+		if rig.is_position_behind(at):
+			return Rect2()
+		var on_screen := rig.unproject_position(at)
+		box = Rect2(on_screen, Vector2.ZERO) if index == 0 else box.expand(on_screen)
+	return box.grow(PICK_MARGIN)
+
+
+## A body the tree has no row for (faded out with the tree) is not on screen: no hover, no click.
+## The tree knows a body by its own row (an exec job by its guest's) when given.
+func _spot(spots: Array[Dictionary], kind: String, id: String, p_at: Vector3, radius: float, tree_kind: String = "", tree_id: String = "") -> void:
+	var at := p_at + _shift()
+	if rig.is_position_behind(at) or TreeLayout.alpha(tree_kind if tree_kind else kind, tree_id if tree_kind else id) <= 0.0:
 		return
 	var center := rig.unproject_position(at)
 	var edge := rig.unproject_position(at + rig.global_basis.x * radius)
 	spots.append({"kind": kind, "id": id, "center": center, "radius": maxf(center.distance_to(edge), 3.0)})
 
 
-## A body's radius in the world now.
-func _radius_of(kind: String, id: String) -> float:
-	match kind:
-		"worker":
-			var worker: Bodies.Worker = world.workers.get(id)
-			if worker and worker.is_proxy_worker:
-				return WorldView.PROXY_ASTEROID_RADIUS
-			return WorldView.WORKER_RADIUS * (worker.attach_amount if worker else 1.0)
-		"cache":
-			return WorldView.CACHE_RADIUS
-		"evaluation":
-			return WorldView.EVALUATION_RADIUS
-	return WorldView.BUILD_RADIUS
-
-
-## Whether a body is in the world now.
-func _has_body(kind: String, id: String) -> bool:
-	return _position_of(kind, id) != null
-
-
-## Where the held body is now (the server when none is held); a body gone this very frame keeps
-## the place it was last seen.
+## Where the followed body is now; a body that left the world hands the lock to its parent or the
+## central body (never empty space), and this frame keeps the last place it was seen.
 func _focused_position() -> Vector3:
-	if not focus.active():
-		return World.server_position()
+	if focus.kind == "":
+		return Vector3.ZERO
 	var at: Variant = _position_of(focus.kind, focus.id)
-	return at if at != null else focus.anchor
+	if at != null:
+		return at
+	_fall_back()
+	return focus.anchor
 
 
 ## Where a body is in the world now; null when it is not there.
 func _position_of(kind: String, id: String) -> Variant:
 	match kind:
+		"sun":
+			return World.server_position()
 		"worker":
 			if world.workers.has(id):
 				return world.workers[id].position
+		"exec":
+			var guest := VmMoons.moon_of(world, id)
+			if guest:
+				return guest.position
 		"cache":
 			if world.caches.has(id):
 				return world.caches[id].position
@@ -314,66 +1351,98 @@ func _position_of(kind: String, id: String) -> Variant:
 			var parts := id.split("/", true, 1)
 			if parts.size() == 2 and world.evaluations.has(parts[0]) and world.evaluations[parts[0]].builds.has(parts[1]):
 				return world.evaluations[parts[0]].builds[parts[1]].position
+		"moon":
+			if fleet_moons and fleet_moons.moons.has(id):
+				return fleet_moons.moons[id].position
+		"beacon":
+			if world.substituters.entries.has(id):
+				return world.substituters.entries[id].position
+		"queue":
+			if queue_bodies.has(id):
+				return queue_bodies.position_of(id)
+		"ship":
+			var at: Variant = queue_bodies.ship_at(id)
+			if at != null:
+				return TreeLayout.at("ship", id, at)
 	return null
 
 
-## Where a body is on screen for the marker ({center, radius}); {} when it is gone or behind the
-## camera.
-func _locate(kind: String, id: String) -> Dictionary:
-	var at: Variant = _position_of(kind, id)
-	if at == null or rig.is_position_behind(at):
-		return {}
-	var center := rig.unproject_position(at)
-	var edge := rig.unproject_position(at + rig.global_basis.x * _radius_of(kind, id))
-	return {"center": center, "radius": center.distance_to(edge)}
-
-
-## A picked body that left the world hands the pick to its parent (a build's evaluation) when
-## that is still here, else releases it.
-func _keep_focus() -> void:
-	if not focus.active() or _has_body(focus.kind, focus.id):
-		return
+## The followed body is gone: follow its parent (a build's evaluation) when that is still here,
+## else the central body, easing over from where the body was.
+func _fall_back() -> void:
+	if focus.kind == "moon" and fleet_moons:
+		selected_host = fleet_moons.select("")
 	var parent := Focus.parent_of(focus.kind, focus.id)
-	if parent[0] and _has_body(parent[0], parent[1]):
-		focus.fall_back(parent[0], parent[1])
-	else:
-		focus.release()
+	if parent[0] == "evaluation" and not world.evaluations.has(parent[1]):
+		parent = Focus.parent_of("", "")
+	focus.fall_back(parent[0], parent[1])
 
 
-## The output pane follows the picked build's log straight from the API (a replay has none); any
-## other pick, or none, stops it.
-func _sync_log() -> void:
-	var wanted := BuildLogStream.uuid_of(focus.id) if focus.kind == "build" else ""
-	if wanted == "":
-		if log_stream.following():
-			log_stream.stop()
-			hud.body_panel.clear_output()
+## The telemetry readout shows how long the API polls have failed; a long outage drops the event
+## stream so it reconnects as soon as the link is back, and the fleet band shows its own outage.
+func _watch_link() -> void:
+	for star in systems:
+		if star.metrics:
+			star.transmission.reconnecting = star.metrics.failing_for()
+			if star.transmission.reconnecting >= STREAM_RESET_AFTER and not star.stream_reset:
+				star.stream_reset = true
+				star.stream.reset()
+			elif star.transmission.reconnecting == 0.0:
+				star.stream_reset = false
+	if fleet_panel:
+		fleet_panel.show_outage(fleet_poll.failing_for() if fleet_poll else 0.0)
+
+
+func _fail(message: String) -> void:
+	printerr(message)
+	set_process(false)
+	get_tree().quit(2)
+
+
+## A server refused a token: the sole system quits the console (as it always did); one of
+## several goes dark with the refusal under its sun, the others go on.
+func _token_refused(message: String, star: StarSystem) -> void:
+	if systems.size() == 1:
+		_fail(message)
 		return
-	if log_stream.follows(wanted):
+	printerr(message)
+	star.refused = message
+	hud.set_systems(_system_titles(), current, _system_tones())
+
+
+func _listen_effect_source(source: ApiSource, star: StarSystem) -> void:
+	source.effects_ready.connect(_on_effects.bind(star))
+	star.add_child(source)
+
+
+func _on_connection_changed(connected: bool, star: StarSystem) -> void:
+	star.transmission.connected = connected
+	hud.set_systems(_system_titles(), current, _system_tones())
+	if connected:
+		_reload_worker_and_evaluation_state(star)
+
+
+func _reload_worker_and_evaluation_state(star: StarSystem) -> void:
+	star.metrics.poll()
+	star.directory.request_active_evaluations()
+
+
+func _on_event(event: Dictionary, star: StarSystem) -> void:
+	if paused:
 		return
-	log_stream.follow(wanted)
-	if log_stream.following():
-		hud.body_panel.show_output(_log_caption(), "", "live", "waiting")
+	if star.hide_private_names:
+		event = EventParser.copy_without_name_fields(event)
+	_on_effects(EventParser.parse(event), star)
+	if star.directory:
+		star.directory.observe(event)
+		if event.get("event") == "stream.lagged":
+			_reload_worker_and_evaluation_state(star)
 
 
-func _log_caption() -> String:
-	return "log · %s" % BuildFacts.name_of(focus.id.get_slice("/", 1))
-
-
-func _on_log(state: Dictionary) -> void:
-	var error: String = state["error"]
-	hud.body_panel.show_output(_log_caption(), state["text"], "error" if error else ("done" if state["done"] else "live"), error)
-
-
-## The card of a body ({} for none): its facts drawn as rows, SELECTED on the held body's.
-func _card_of(kind: String, id: String, selected: bool = false) -> Dictionary:
-	match kind:
-		"worker":
-			return WorkerFacts.card(WorkerFacts.of(world, id), selected)
-		"cache":
-			return CacheFacts.card(CacheFacts.of(world, id), selected)
-		"evaluation":
-			return EvaluationFacts.card(EvaluationFacts.of(world, id), selected)
-		"build":
-			return BuildFacts.card(BuildFacts.of(world, id), selected)
-	return {}
+func _on_effects(effects_: Array, star: StarSystem) -> void:
+	if paused:
+		return
+	for effect in effects_:
+		star.world.apply(effect)
+		if effect is Effects.WorkerMessage:
+			star.transmission.receive(effect.size)

@@ -7,6 +7,21 @@ class_name Bodies
 const UNSTABLE_CPU := 90.0
 const TERMINAL_PHASES := ["completed", "failed", "aborted"]
 const MAX_NAME_LENGTH := 48
+## The band above the server where the caches sit: the instance's caches (satellites) on its far
+## half, the binary caches substituted from (stacks) on its near half, on the same circle, which
+## widens as either half fills so neighbours stay CACHE_BAND_SPACING apart.
+const CACHE_BAND_CENTER := Vector3(0.0, 17.0, 0.0)
+const CACHE_BAND_RADIUS := 18.0
+const CACHE_BAND_SPACING := 14.0
+
+
+## The slot of the index-th of `count` bodies on one half of the cache band: evenly spread over
+## the half-circle, the far half (behind the server from the default view) or the near one.
+static func band_slot(index: int, count: int, far: bool) -> Vector3:
+	var radius := maxf(CACHE_BAND_RADIUS, CACHE_BAND_SPACING * (count + 1) / PI)
+	var angle := PI * (index + 1) / (count + 1)
+	var side := -1.0 if far else 1.0
+	return CACHE_BAND_CENTER + Vector3(cos(angle), 0.0, sin(angle)) * radius * side
 
 
 static func repository_label(repository: String) -> String:
@@ -28,7 +43,13 @@ class Worker:
 	var target: float
 	var angle: float
 	var heat := 1.0
-	var position := Vector3.ZERO
+	var _orbit := Vector3.ZERO
+	## Where the worker is: on its ring, or gliding to its row of the tree view.
+	var position: Vector3:
+		get:
+			return TreeLayout.at("worker", id, _orbit)
+		set(value):
+			_orbit = value
 	var cpu: Variant = null
 	var smoothed_cpu := 0.0
 	var network: Variant = null
@@ -57,10 +78,15 @@ class Worker:
 
 class Cache:
 	var id: String
-	var position := Vector3.ZERO
+	var _orbit := Vector3.ZERO
+	var position: Vector3:
+		get:
+			return TreeLayout.at("cache", id, _orbit)
+		set(value):
+			_orbit = value
 	var flash := 1.0
-	## Paths stored here this session.
-	var stored := 0
+	## Builds whose dot landed here this session.
+	var landed := 0
 	var born: float
 
 	func _init(p_id: String, p_born: float) -> void:
@@ -76,6 +102,8 @@ class Offer:
 
 class Build:
 	var id: String
+	## The evaluation the build belongs to (its tree row's key is "<evaluation>/<build>").
+	var evaluation_id := ""
 	var derivation_build: String
 	var state := "created"
 	var index: int
@@ -84,18 +112,34 @@ class Build:
 	var flash := 1.0
 	var incoming := false
 	var absorbed := false
+	## Whether the build's output is stored in a binary cache (the fleet feed's `cached` rows name
+	## the derivation build; a substituted build counts as stored) and the world time the dot
+	## learned it, once the build has fallen into its evaluation: the dot fades out from then over
+	## World.CACHED_FADE seconds and leaves. A build active again (a retry) gets its dot back.
+	var stored := false
+	var stored_at := 0.0
+	var alpha := 1.0
+	## The id of the binary cache the stored dot flies into ("" while it fades where it is).
+	var bound := ""
+	## World time the build failed (failed, dependency failed, timed out, aborted), -1 while it has
+	## not: the dot fades out in its orbit over World.DEAD_FADE seconds from then and leaves.
+	var dead_at := -1.0
 
 	var position: Vector3:
 		get:
-			return electron.position
+			return TreeLayout.at("build", "%s/%s" % [evaluation_id, id], electron.position)
 
 	var visible: bool:
 		get:
-			return state != "created" and not incoming and not absorbed
+			return state != "created" and not incoming and not absorbed and alpha > 0.0
 
 	var finished: bool:
 		get:
 			return state in EventParser.GOOD or state in EventParser.BAD or state == "skipped"
+
+	var dying: bool:
+		get:
+			return dead_at >= 0.0
 
 	func _init(p_id: String, p_index: int, p_electron: Electron) -> void:
 		id = p_id
@@ -119,7 +163,7 @@ class Vm:
 
 	var position: Vector3:
 		get:
-			return electron.position
+			return TreeLayout.at("vm", id, electron.position)
 
 	func _init(p_id: String, p_worker_id: String, p_electron: Electron) -> void:
 		id = p_id
@@ -145,6 +189,8 @@ class Evaluation:
 	var group: String
 	var electron: Electron
 	var builds := {}
+	var build_states := {}
+	var state_counts := {}
 	var uploads := {}
 	var shards := {}
 	var ended_shards := {}
@@ -156,7 +202,7 @@ class Evaluation:
 
 	var position: Vector3:
 		get:
-			return electron.position
+			return TreeLayout.at("evaluation", id, electron.position)
 
 	var finished: bool:
 		get:
@@ -179,7 +225,26 @@ class Evaluation:
 		group = p_group
 		electron = p_electron
 
-	## A building evaluation wears an animated indicator under the body instead of the phase's word.
+	## Exact bookkeeping of every build the events mentioned, dots or not.
+	func count(build_id: String, state: String) -> void:
+		var previous: String = build_states.get(build_id, "")
+		if previous == state:
+			return
+		if previous:
+			state_counts[previous] -= 1
+			if state_counts[previous] == 0:
+				state_counts.erase(previous)
+		state_counts[state] = state_counts.get(state, 0) + 1
+		build_states[build_id] = state
+
+	func status_line() -> String:
+		return phase
+
+	## The status under the body: the phase, except that a building evaluation shows an animated
+	## indicator instead of the word.
+	func status_text() -> String:
+		return "" if animated() else status_line()
+
 	func animated() -> bool:
 		return phase == "building"
 
@@ -197,6 +262,11 @@ class Headline:
 	var born: float
 	var subject: String
 	var fallback: String
+	## The column the text starts at (the kind/state or timestamp/tag columns before it): the
+	## feed hangs wrapped lines under it.
+	var indent := 0
+	## The bodies the line names, {kind, id} each, for a line from the operator's event stream.
+	var refs: Array[Dictionary] = []
 
 	func _init(p_text: String, p_tone: String, p_born: float, p_subject: String = "", p_fallback: String = "") -> void:
 		text = p_text

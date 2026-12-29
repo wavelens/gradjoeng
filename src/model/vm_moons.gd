@@ -108,6 +108,11 @@ static func _moon(world: World, id: String, worker_id: String) -> Bodies.Vm:
 	return moon
 
 
+## The moon an exec job lights (null while it has none).
+static func moon_of(world: World, job_id: String) -> Bodies.Vm:
+	return _moon_of(world, job_id)
+
+
 static func _moon_of(world: World, job_id: String) -> Bodies.Vm:
 	for moon in world.vms.values():
 		if moon.job_id == job_id:

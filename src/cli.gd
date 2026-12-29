@@ -5,7 +5,11 @@
 class_name Cli
 extends RefCounted
 
-const USAGE := "usage: gradjoeng (--file FILE | --url URL) [--token-file FILE | --token TOKEN] [--hide-private-names] [--poll SECONDS] [--speed SPEED] [--size WIDTHxHEIGHT] [--banner DECT] [--fullscreen]"
+const USAGE := "usage: gradjoeng (--file FILE | --url URL) [--token-file FILE | --token TOKEN] [--hide-private-names] [--poll SECONDS] [--fleet-url URL] [--fleet-poll SECONDS] [--control-url URL] [--control-poll SECONDS] [--events-url URL] [--url URL [--token-file FILE | --token TOKEN] [...]]... [--speed SPEED] [--size WIDTHxHEIGHT] [--banner DECT] [--fullscreen] [--flat|--tree]"
+## The feeds a bridge serves beside the Gradient API, under the one `--url`, unless given on their own.
+const FLEET_PATH := "/fleet"
+const CONTROL_PATH := "/control"
+const EVENTS_PATH := "/events"
 const LOCAL_HOSTS := ["localhost", "127.0.0.1", "[::1]"]
 
 var file := ""
@@ -19,59 +23,173 @@ var size := Vector2i(1280, 800)
 var fullscreen := false
 var banner := false
 var dect := ""
+var fleet_url := ""
+var fleet_poll := 5.0
+var control_url := ""
+var control_poll := 5.0
+var events_url := ""
+var flat := false
 var error := ""
+## Options of earlier versions that are accepted and do nothing (each named once at start).
+var ignored: Array[String] = []
+## The connections, in the order typed: each `--url` starts one, and the token, feed and poll
+## flags after it belong to it (those before the first `--url`, or with `--file`, to the first).
+## The fields above mirror the first connection, so one connection reads as it always did.
+var pairs: Array[Connection] = []
+## The options gone since, kept as no-ops so a saved command still launches.
+const RETIRED := {"--dot-ratio": "every build gets its dot now"}
+const URL_FORM := "^https?://[^/?#@]+(/[^?#@]*)?$"
+const FEED_FORM := "^https?://[^/?#@]+(/[^#@]*)?$"
+
+
+## One connection of the console: a Gradient server with its token, and the feeds beside it (the
+## fleet feed, the control server, the event stream, derived from the server's URL when not
+## given). The first may be a replay instead (no server, feeds allowed).
+class Connection:
+	var url := ""
+	var token := ""
+	var token_file := ""
+	var hide_private_names := false
+	var poll := 5.0
+	var fleet_url := ""
+	var fleet_poll := 5.0
+	var control_url := ""
+	var control_poll := 5.0
+	var events_url := ""
+
+	func validate() -> String:
+		if token and token_file:
+			return "--token and --token-file are exclusive"
+		if (token or token_file or hide_private_names) and not url:
+			return "--token, --token-file and --hide-private-names require --url"
+		if url and not RegEx.create_from_string(URL_FORM).search(url):
+			return "--url needs http:// or https:// and a host, without user, query and fragment"
+		if fleet_url and not RegEx.create_from_string(FEED_FORM).search(fleet_url):
+			return "--fleet-url needs http:// or https:// and a host, without user and fragment"
+		if control_url and not RegEx.create_from_string(URL_FORM).search(control_url):
+			return "--control-url needs http:// or https:// and a host, without user, query and fragment"
+		if events_url and not RegEx.create_from_string(URL_FORM).search(events_url):
+			return "--events-url needs http:// or https:// and a host, without user, query and fragment"
+		return ""
+
+	## One port serves everything: with `--url` alone, the fleet feed, the control server and the
+	## event feed are that server's `/fleet`, `/control` and `/events` (a flag given on its own wins).
+	func derive_feeds() -> void:
+		if url.is_empty():
+			return
+		var base := url.rstrip("/")
+		if fleet_url.is_empty():
+			fleet_url = base + FLEET_PATH
+		if control_url.is_empty():
+			control_url = base + CONTROL_PATH
+		if events_url.is_empty():
+			events_url = base + EVENTS_PATH
+
+	func read_token() -> String:
+		token = FileAccess.get_file_as_string(Cli.resolve_file_path(token_file)).strip_edges()
+		if token.is_empty():
+			return "Cannot read --token-file %s or the file is empty" % token_file
+		return "Multiple lines in --token-file %s" % token_file if "\n" in token else ""
+
+	func is_token_sent_unencrypted() -> bool:
+		var host := url.trim_prefix("http://").get_slice("/", 0)
+		if not host.ends_with("]"):
+			host = host.left(host.rfind(":")) if ":" in host else host
+		return token != "" and url.begins_with("http://") and host not in LOCAL_HOSTS
 
 
 static func parse(arguments: PackedStringArray) -> Cli:
 	var options := Cli.new()
+	var pair := Connection.new()
+	options.pairs.append(pair)
 	var index := 0
 	while index < arguments.size() and not options.error:
 		var flag := arguments[index]
 		index += 1
 		if flag == "--fullscreen":
 			options.fullscreen = true
+		elif flag == "--flat" or flag == "--tree":
+			options.flat = true
 		elif flag == "--hide-private-names":
-			options.hide_private_names = true
+			pair.hide_private_names = true
+		elif RETIRED.has(flag.get_slice("=", 0)):
+			options.ignored.append(flag.get_slice("=", 0))
+			if not flag.contains("=") and index < arguments.size() and not arguments[index].begins_with("--"):
+				index += 1
 		elif index >= arguments.size() or arguments[index].begins_with("--"):
 			options.error = "%s needs a value" % flag.get_slice("=", 0)
 		else:
-			options._assign(flag, arguments[index])
+			if flag == "--url" and pair.url:
+				pair = Connection.new()
+				options.pairs.append(pair)
+			options._assign(flag, arguments[index], pair)
 			index += 1
 	if not options.error:
 		options.error = options._validate()
-	if not options.error and options.token_file:
-		options.error = options._read_token()
+	for connection in options.pairs:
+		if options.error:
+			break
+		connection.derive_feeds()
+		if connection.token_file:
+			options.error = connection.read_token()
+	options._mirror()
 	return options
+
+
+## The fields of the first connection, on the options themselves.
+func _mirror() -> void:
+	var first := pairs[0]
+	url = first.url
+	token = first.token
+	token_file = first.token_file
+	hide_private_names = first.hide_private_names
+	poll = first.poll
+	fleet_url = first.fleet_url
+	fleet_poll = first.fleet_poll
+	control_url = first.control_url
+	control_poll = first.control_poll
+	events_url = first.events_url
 
 
 static func resolve_file_path(path: String) -> String:
 	return path if path.is_absolute_path() else OS.get_environment("PWD").path_join(path)
 
 
+## Whether any connection sends its token over plain http to a host that is not this machine.
 func is_token_sent_unencrypted() -> bool:
-	var host := url.trim_prefix("http://").get_slice("/", 0)
-	if not host.ends_with("]"):
-		host = host.left(host.rfind(":")) if ":" in host else host
-	return token != "" and url.begins_with("http://") and host not in LOCAL_HOSTS
+	for connection in pairs:
+		if connection.is_token_sent_unencrypted():
+			return true
+	return false
 
 
-func _assign(flag: String, value: String) -> void:
+func _assign(flag: String, value: String, pair: Connection) -> void:
 	match flag:
 		"--file":
 			file = value
 		"--url":
-			url = value
+			pair.url = value
 		"--token":
-			token = value
+			pair.token = value
 		"--token-file":
-			token_file = value
+			pair.token_file = value
 		"--speed":
 			speed = _read_positive_number(flag, value)
 		"--poll":
-			poll = _read_positive_number(flag, value)
+			pair.poll = _read_positive_number(flag, value)
 		"--banner":
 			banner = true
 			dect = value
+		"--fleet-url":
+			pair.fleet_url = value
+		"--fleet-poll":
+			pair.fleet_poll = _read_positive_number(flag, value)
+		"--control-url":
+			pair.control_url = value
+		"--control-poll":
+			pair.control_poll = _read_positive_number(flag, value)
+		"--events-url":
+			pair.events_url = value
 		"--size":
 			size = Vector2i(value.get_slice("x", 0).to_int(), value.get_slice("x", 1).to_int())
 			if "%dx%d" % [size.x, size.y] != value or size.x < 1 or size.y < 1:
@@ -88,21 +206,12 @@ func _read_positive_number(flag: String, value: String) -> float:
 
 
 func _validate() -> String:
-	if not file and not url:
+	if file.is_empty() and pairs[0].url.is_empty():
 		return "missing --url or --file"
-	if file and url:
+	if file and pairs[0].url:
 		return "--file and --url are exclusive"
-	if token and token_file:
-		return "--token and --token-file are exclusive"
-	if (token or token_file or hide_private_names) and not url:
-		return "--token, --token-file and --hide-private-names require --url"
-	if url and not RegEx.create_from_string("^https?://[^/?#@]+(/[^?#@]*)?$").search(url):
-		return "--url needs http:// or https:// and a host, without user, query and fragment"
+	for connection in pairs:
+		var problem := connection.validate()
+		if problem:
+			return problem
 	return ""
-
-
-func _read_token() -> String:
-	token = FileAccess.get_file_as_string(resolve_file_path(token_file)).strip_edges()
-	if token.is_empty():
-		return "Cannot read --token-file %s or the file is empty" % token_file
-	return "Multiple lines in --token-file %s" % token_file if "\n" in token else ""

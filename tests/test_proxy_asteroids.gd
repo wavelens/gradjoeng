@@ -68,7 +68,7 @@ func test_added_workers_stay_on_the_normal_orbit_close_to_their_proxy() -> void:
 	var proxy: Bodies.Worker = world.workers["p1"]
 	for index in 5:
 		var worker: Bodies.Worker = world.workers["v%d" % index]
-		near(worker.position.length(), World.WORKER_RING, 0.01)
+		near(worker.position.length(), world.worker_ring, 0.01, "on the workers' ring, not the proxy's orbit")
 		check(angle_between(worker, proxy) <= ProxyAsteroids.MAX_NEIGHBOR_ANGLE * 2.0 + 1e-4, "v%d stays close" % index)
 	near(angle_between(world.workers["v2"], proxy), 0.0, 1e-4, "centred on the proxy")
 

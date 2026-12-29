@@ -41,8 +41,8 @@ static func beacon(phase: float, flash: float) -> Color:
 	return Palette.shade(NAVIGATION, maxf(0.1, maxf(blink, flash)))
 
 
-func place(at: Vector3, time: float, flash: float) -> void:
-	transform = Transform3D(Basis.looking_at(-at, Vector3.UP).scaled(Vector3.ONE * SIZE), at)
+func place(at: Vector3, time: float, flash: float, size: float = SIZE) -> void:
+	transform = Transform3D(Basis.looking_at(-at, Vector3.UP).scaled(Vector3.ONE * size), at)
 	_beacon.albedo_color = Palette.shade(beacon(time, flash), 3.0)
 
 

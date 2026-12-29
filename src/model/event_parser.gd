@@ -23,7 +23,7 @@ static func parse(event: Dictionary) -> Array:
 		"evaluation":
 			return _evaluation(name, content)
 		"build":
-			return _build(name, content)
+			return _build(name, content, text(event, "at"))
 		"worker":
 			return _worker(name, content)
 		"graph":
@@ -133,12 +133,12 @@ static func _evaluation_display_name(content: Dictionary) -> String:
 	return Bodies.repository_label(text(content, "repository"))
 
 
-static func _build(name: String, content: Dictionary) -> Array:
+static func _build(name: String, content: Dictionary, at: String = "") -> Array:
 	var build := text(content, "build_id")
 	if not build:
 		return []
 	var state := lookup(BUILD_STATES, content.get("status"), suffix(name))
-	var effects: Array = [Effects.BuildChanged.new(build, text(content, "evaluation_id"), state, text(content, "derivation_build"))]
+	var effects: Array = [Effects.BuildChanged.new(build, text(content, "evaluation_id"), state, text(content, "derivation_build"), Timestamps.parse(at) if at else 0.0)]
 	if tone_of(state) != "info":
 		effects.append(Effects.Headline.new("build      %s {0}" % state.rpad(10), tone_of(state), build, short(build)))
 	return effects

@@ -26,6 +26,7 @@
     };
   in {
     packages = {
+      iosevka-fonts = pkgs.callPackage ./nix/packages/iosevka-fonts.nix { };
       gradjoeng = pkgs.callPackage ./nix/packages/gradjoeng.nix { };
       release = pkgs.gradjoeng;
       default = pkgs.gradjoeng;
@@ -35,6 +36,7 @@
 
     devShells.default = pkgs.mkShell {
       packages = [ pkgs.godot ];
+      GRADJOENG_FONT_DIR = "${self.packages.${system}.iosevka-fonts}/share/fonts/truetype";
     };
   }));
 }

@@ -5,11 +5,18 @@
 class_name SpriteBatch
 extends MultiMeshInstance3D
 ## Camera-facing instances (quads, or ribbon strips bent by the shader) drawn in one call; rebuilt every frame from a flat instance buffer.
+## The instance data packs points and plain numbers into the instance matrix (a ribbon's two ends in
+## the basis columns, its dash phase in the origin column; a comet's whole path in the basis), which
+## a parent's translation would corrupt (it moves only the origin column), so the batch is top-level
+## and draws in the world's space: `offset` (the view's place in the world, set_offset) is added to
+## every point as it is written, and the culling bounds move with it.
 
 const STRIDE := 20
 const WORLD_BOUNDS := AABB(Vector3(-200, -200, -200), Vector3(400, 400, 400))
 
 var _buffer := PackedFloat32Array()
+## Where the batch's view sits in the world, added to every point written (see above).
+var offset := Vector3.ZERO
 var _count := 0
 
 
@@ -25,8 +32,20 @@ func _init(shader: Shader, mesh: Mesh = null) -> void:
 	multimesh.use_custom_data = true
 	multimesh.mesh = mesh
 	material_override = material
+	top_level = true
 	custom_aabb = WORLD_BOUNDS
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+## Moves the batch's points (and its culling bounds) to a view at `at` in the world.
+func set_offset(at: Vector3) -> void:
+	offset = at
+	custom_aabb = AABB(WORLD_BOUNDS.position + at, WORLD_BOUNDS.size)
+
+
+## `points` (a basis whose columns are points, as a comet's path) moved by `by`.
+static func shifted_points(points: Basis, by: Vector3) -> Basis:
+	return Basis(points.x + by, points.y + by, points.z + by)
 
 
 static func strip(segments: int) -> ArrayMesh:
@@ -48,11 +67,16 @@ static func strip(segments: int) -> ArrayMesh:
 	return mesh
 
 
+## The batch's brightness (1 as drawn, less while the system is dimmed).
+var dim := 1.0
+
+
 func begin() -> void:
 	_count = 0
 
 
-func add(at: Vector3, radius: float, color: Color, custom: Color = Color(0, 0, 0, 0)) -> void:
+func add(p_at: Vector3, radius: float, color: Color, custom: Color = Color(0, 0, 0, 0)) -> void:
+	var at := p_at + offset
 	var i := _reserve()
 	var size := radius * 2.0
 	_buffer[i] = size
@@ -70,7 +94,18 @@ func add(at: Vector3, radius: float, color: Color, custom: Color = Color(0, 0, 0
 	_tint(i, color, custom)
 
 
+## An instance with a frame (`basis`: vectors) at the point `origin`.
 func add_frame(basis: Basis, origin: Vector3, color: Color, custom: Color = Color(0, 0, 0, 0)) -> void:
+	_write(basis, origin + offset, color, custom)
+
+
+## An instance whose matrix carries points (`path`: a basis whose columns are points, as a comet's)
+## and plain numbers (`facts`, in the origin column, as a comet's tail, progress and size).
+func add_path(path: Basis, facts: Vector3, color: Color, custom: Color = Color(0, 0, 0, 0)) -> void:
+	_write(shifted_points(path, offset), facts, color, custom)
+
+
+func _write(basis: Basis, origin: Vector3, color: Color, custom: Color) -> void:
 	var i := _reserve()
 	for row in 3:
 		_buffer[i + row * 4] = basis.x[row]
@@ -88,9 +123,9 @@ func _reserve() -> int:
 
 
 func _tint(i: int, color: Color, custom: Color) -> void:
-	_buffer[i + 12] = color.r
-	_buffer[i + 13] = color.g
-	_buffer[i + 14] = color.b
+	_buffer[i + 12] = color.r * dim
+	_buffer[i + 13] = color.g * dim
+	_buffer[i + 14] = color.b * dim
 	_buffer[i + 15] = color.a
 	_buffer[i + 16] = custom.r
 	_buffer[i + 17] = custom.g

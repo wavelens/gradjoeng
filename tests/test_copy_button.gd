@@ -3,9 +3,9 @@
 # SPDX-License-Identifier: MIT
 
 extends Suite
-## The copy buttons: the glyph copies its text through the clipboard call and flashes, a card with
-## a `copy` shows one in its caption's corner, the output pane copies its whole text or the page in
-## view, the hover box copies its lines, and `y` copies the shown card's id.
+## The copy buttons: the glyph copies its text through the clipboard call and flashes, every card
+## names what its button takes, the output pane copies its whole text or the page in view, the
+## hover box copies its lines, and `y` copies the shown card's id.
 
 
 func test_the_button_copies_its_text_and_flashes() -> void:
@@ -35,7 +35,17 @@ func test_the_button_copies_its_text_and_flashes() -> void:
 	button.free()
 
 
-func test_a_card_with_a_copy_shows_the_button_in_its_corner() -> void:
+func test_every_card_kind_names_what_its_button_takes() -> void:
+	equal(ControlsPanel.copy_of("build", {"id": "e/b", "build_id": "0000-1"}), {"what": "the build's id", "text": "0000-1"})
+	equal(ControlsPanel.copy_of("evaluation", {"id": "ev-1"})["text"], "ev-1")
+	equal(ControlsPanel.copy_of("exec", {"id": "exec:j-1"})["text"], "j-1", "the exec job's id without the feed's prefix")
+	equal(ControlsPanel.copy_of("worker", {"id": "w-1", "name": "w"})["text"], "w-1")
+	equal(ControlsPanel.copy_of("moon", {"name": "n2"}), {"what": "the host's name", "text": "n2"})
+	equal(ControlsPanel.copy_of("cache", {"name": "store"})["text"], "store")
+	equal(ControlsPanel.copy_of("beacon", {"name": "mirror"})["text"], "mirror")
+	equal(ControlsPanel.copy_of("sun", {"link": "http://127.0.0.1:3300"})["text"], "http://127.0.0.1:3300")
+	equal(ControlsPanel.copy_of("job", {"id": "7", "name": "Nix Build - hello"}), {"what": "the job's id and name", "text": "7 Nix Build - hello"})
+	equal(ControlsPanel.copy_of("heal", {}), {}, "a group card: nothing to copy")
 	var card_ := FactCard.new()
 	card_.show_card({"caption": {"name": "x", "color": Color.WHITE, "text": "", "badge": ""}, "rows": [], "tooltip": ""})
 	check(not card_.copy_button.visible, "a card without a copy: no button")
@@ -44,29 +54,38 @@ func test_a_card_with_a_copy_shows_the_button_in_its_corner() -> void:
 	check(card_.copy_button.visible, "a card with one: the button")
 	equal(card_.copy_button.position, Vector2(280.0 - CopyButton.SIZE, 0.0), "in the caption's corner")
 	equal(card_.copy_button.text(), "id-1")
-	equal(card_.copy_button.what, "the id")
 	card_.free()
 
 
 func test_the_panel_hovers_the_card_button_and_y_copies_the_shown_id() -> void:
-	var panel_ := BodyPanel.new()
-	equal(panel_.copy_shown(), "", "no card shown: nothing copied")
-	panel_.show_card({"caption": {"name": "w1", "color": Color.WHITE, "text": "connected", "badge": ""}, "rows": [], "tooltip": "", "copy": {"what": "the worker's id", "text": "w1-id"}})
-	check(panel_.card.visible and panel_.card.copy_button.visible, "the card has its button")
+	var panel_ := ControlsPanel.new()
+	var script: GDScript = load("res://tests/test_controls.gd")
+	var controls := Controls.parse(script.snapshot())
+	controls.received = 100.0
+	panel_.desk.update(controls)
+	panel_.desk.set_highlight("moon", "n2", "n2")
+	panel_.show_card("moon", {"name": "n2", "state": "mixed", "partition": "p", "cpus_alloc": 4, "cpus_total": 16, "jobs": 1, "disk_pct": -1, "pool": ["idle", "allocated"], "own": 0, "gate": {}, "gate_status": "", "activity": "", "building": []})
+	panel_.refresh(100.0)
+	check(panel_.card.visible and panel_.card.copy_button.visible, "the host's card has its button")
 	panel_.card.size = Vector2(280.0, panel_.card.custom_minimum_size.y)
 	var at := panel_.card.global_position + panel_.card.copy_button.position + Vector2(3.0, 3.0)
 	var target := panel_.hover_target(at)
-	equal(Array(target.get("lines", [])), ["copy the worker's id", "w1-id"], "the button is a hover target")
+	equal(Array(target.get("lines", [])), ["copy the host's name", "n2"], "the button is a hover target")
 	var taken: Array[String] = []
 	panel_.card.copy_button.clipboard = func(text: String) -> void: taken.append(text)
-	equal(panel_.copy_shown(), "the worker's id", "y: the shown card's id")
-	equal(taken, ["w1-id"] as Array[String])
-	panel_.track_hover(100.0, at)
-	panel_.track_hover(100.0 + 2.0 * HoverBox.DWELL, at)
+	equal(panel_.copy_shown(), "the host's name", "y: the shown card's id")
+	equal(taken, ["n2"] as Array[String])
+	panel_._pointer = at
+	panel_.refresh(100.0 + 2.0 * HoverBox.DWELL)
+	panel_.refresh(100.0 + 4.0 * HoverBox.DWELL)
 	check(panel_.hover_box.visible, "the box shows for the button")
-	equal(Array(panel_.hover_box.lines)[0], "copy the worker's id")
 	var on_box := panel_.hover_box.global_position + Vector2(4.0, 4.0)
 	equal(panel_.hover_target(on_box)["key"], panel_.hover_target(at)["key"], "the pointer on the box keeps the target, so the box can be clicked")
+	panel_.desk.set_highlight("sun", "server", "server")
+	panel_.refresh(110.0)
+	equal(panel_.copy_shown(), "", "no card shown: nothing copied")
+	panel_.hover_box.free()
+	panel_.tab.free()
 	panel_.free()
 
 
@@ -75,12 +94,12 @@ func test_a_click_on_the_hover_box_copies_its_lines() -> void:
 	var taken: Array[String] = []
 	box.clipboard = func(text: String) -> void: taken.append(text)
 	check(not box.copy(), "an empty box: nothing")
-	box.show_lines(PackedStringArray(["build b1", "building"]), Rect2(900.0, 100.0, 10.0, 10.0), Rect2(846.0, 0.0, 296.0, 648.0), Rect2(0.0, 0.0, 1152.0, 648.0))
+	box.show_lines(PackedStringArray(["job 7", "hello"]), Rect2(900.0, 100.0, 10.0, 10.0), Rect2(846.0, 0.0, 296.0, 648.0), Rect2(0.0, 0.0, 1152.0, 648.0))
 	var release := InputEventMouseButton.new()
 	release.button_index = MOUSE_BUTTON_LEFT
 	release.pressed = false
 	box._gui_input(release)
-	equal(taken, ["build b1\nbuilding"] as Array[String], "a click: the lines, one each")
+	equal(taken, ["job 7\nhello"] as Array[String], "a click: the lines, one each")
 	check(box.flashing(), "and the flash")
 	box.free()
 

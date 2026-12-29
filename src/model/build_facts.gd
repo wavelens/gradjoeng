@@ -5,8 +5,8 @@
 class_name BuildFacts
 extends RefCounted
 ## A build by the numbers for its card: its state, its evaluation, the worker it runs on and for
-## how long, what became of its output. A build's id for the pick is "<evaluation>/<build>".
-## Pure: of() gathers, card() draws.
+## how long, whether its output is stored and in which cache. The build's id is its tree row's
+## key, "<evaluation>/<build>". Pure: of() gathers, card() draws.
 
 
 static func of(world: World, id: String) -> Dictionary:
@@ -23,25 +23,21 @@ static func of(world: World, id: String) -> Dictionary:
 	var worker_state := ""
 	if worker:
 		worker_state = "offline" if not worker.connected else ("unstable" if worker.unstable else "connected")
-	return {"id": id, "build_id": build_id, "name": name_of(build_id), "state": build.state, "finished": build.finished,
-		"evaluation_id": evaluation_id, "evaluation": evaluation.label, "evaluation_phase": evaluation.phase,
-		"worker": world.worker_label(worker) if worker else "", "worker_state": worker_state,
+	var cache: Bodies.Cache = world.caches.get(build.bound) if build.bound else null
+	return {"id": id, "build_id": build_id, "name": world.names.get(build_id, "build %s" % build_id.substr(0, 8)), "state": build.state,
+		"finished": build.finished, "evaluation_id": evaluation_id, "evaluation": Celestials.evaluation_name(world, evaluation),
+		"evaluation_phase": evaluation.phase, "worker": world.worker_label(worker) if worker else "", "worker_state": worker_state,
 		"on_worker": world.time - build.last_assigned_at if worker and build.last_assigned_at > 0.0 else -1.0,
-		"incoming": build.incoming, "derivation_build": build.derivation_build}
+		"stored": build.stored, "cache": world.cache_label(cache) if cache else "", "incoming": build.incoming,
+		"derivation_build": build.derivation_build}
 
 
-## A build has no name of its own in the events: the first eight characters of its id.
-static func name_of(build_id: String) -> String:
-	return "build %s" % build_id.substr(0, 8)
-
-
-## The card: the caption (the build's name in its state's colour, the state), then the state as a
-## dot, its evaluation as a pip in the evaluation's phase colour, the worker it runs on as a dot
-## in the worker's link colour with the time on it (or that it sits in its evaluation), and its
-## output as a dot: built, fetched from a cache (or streaking in from one), lost to a failure, or
-## still to come. SELECTED marks the held body's card (the pointer previews the others); the
-## clipboard glyph copies the build's id.
-static func card(data: Dictionary, selected: bool = false) -> Dictionary:
+## The card: the caption (the build's name in its state's colour, the state, SELECTED while the
+## server holds it), then the state as a dot, its evaluation as a pip in the evaluation's phase
+## colour, the worker it runs on as a dot in the worker's link colour with the time on it (or
+## that it sits in its evaluation), and its output as a dot: stored in which cache, streaking in
+## from a substituter, or not stored yet.
+static func card(data: Dictionary, selected: bool = false, verdict: Dictionary = {}) -> Dictionary:
 	if data.is_empty():
 		return {}
 	var state := str(data.get("state", ""))
@@ -56,17 +52,17 @@ static func card(data: Dictionary, selected: bool = false) -> Dictionary:
 		var text := worker if on_worker < 0.0 else "%s · %s" % [worker, CardRows.age(on_worker)]
 		rows.append(CardRows.dot("worker", WorkerFacts.state_color(str(data.get("worker_state", ""))), text))
 	else:
-		rows.append(CardRows.dot("worker", FactCard.DIM, "in its evaluation"))
-	var output := "still to come"
-	var output_color := FactCard.DIM
-	if state == "substituted":
-		output = "streaking in from a cache" if data.get("incoming", false) else "fetched from a cache"
-		output_color = color
-	elif state in EventParser.GOOD:
-		output = "built"
+		rows.append(CardRows.dot("worker", ControlsPanel.DIM, "in its evaluation"))
+	var output := "not stored yet"
+	var output_color := ControlsPanel.DIM
+	if data.get("stored", false):
+		var cache := str(data.get("cache", ""))
+		output = "stored in %s" % cache if cache else "stored"
 		output_color = Palette.STORE
-	elif state in EventParser.BAD or state == "skipped":
-		output = "none · %s" % state
-		output_color = color
+	elif data.get("incoming", false):
+		output = "streaking in"
+		output_color = Palette.state("substituted")
 	rows.append(CardRows.dot("output", output_color, output))
-	return {"caption": caption, "rows": rows, "tooltip": "", "copy": {"what": "the build's id", "text": str(data.get("build_id", ""))}}
+	if not verdict.is_empty():
+		rows.append(HealFacts.verdict_row(verdict))
+	return {"caption": caption, "rows": rows, "tooltip": str(verdict.get("sig", ""))}

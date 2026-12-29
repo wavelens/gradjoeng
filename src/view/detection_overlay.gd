@@ -41,7 +41,12 @@ func track(world: World, camera: Camera3D) -> void:
 	queue_redraw()
 
 
-func _add(camera: Camera3D, at: Vector3, radius: float, age: float, kind: String, name: String) -> void:
+## Where the system's bodies are against their own origin (the galaxy's shift while a flight runs).
+var shift := Vector3.ZERO
+
+
+func _add(camera: Camera3D, p_at: Vector3, radius: float, age: float, kind: String, name: String) -> void:
+	var at := p_at + shift
 	if not Detection.active(age) or camera.is_position_behind(at):
 		return
 	var center := camera.unproject_position(at)

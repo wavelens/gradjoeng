@@ -10,16 +10,32 @@ const SUN_RADIUS := 6.25
 const FLARE_COLOR := Color("ff5a1e")
 const WORKER_RING := 40.0
 ## The workers' ring widens past WORKER_RING when they crowd it: neighbours keep WORKER_PITCH
-## apart (the chord between them: room for each worker's own orbits and its label on both sides),
-## so the ring grows with the count (ring_for) and `worker_ring` eases to it.
-const WORKER_PITCH := 14.0
+## apart (room for a family of fleet moons on each side), so the ring grows with the count
+## (ring_for) and `worker_ring` eases to it.
+const WORKER_PITCH := 26.0
 const WORKER_SPIN := 0.04
+## The evaluations' orbits around the server: EVAL_ORBIT for the first lane, EVAL_LANE more per
+## lane, four lanes (inside the fleet's pool rings, see FleetMoons.RING_BASE).
+const EVAL_ORBIT := 14.0
+const EVAL_LANE := 2.4
+const EVAL_LANES := 4
+## A build's orbit around its evaluation: BUILD_ORBIT for the first, wider by the root of its index.
+const BUILD_ORBIT := 0.8
 const WORKER_ORBIT_MAX := 5.5
-const CACHE_ARC_CENTER := Vector3(0.0, 17.0, 0.0)
-const CACHE_ARC := 18.0
-const CACHE_SPACING := 14.0
-## Where the external substituter's beacon sits: at the rim, beyond the worker ring.
-const SUBSTITUTER_RING := 54.0
+const CACHE_ARC_CENTER := Bodies.CACHE_BAND_CENTER
+const CACHE_ARC := Bodies.CACHE_BAND_RADIUS
+const CACHE_SPACING := Bodies.CACHE_BAND_SPACING
+const SKY := 60.0
+## How long a substituted build waits for the feed to name its source before it streaks from the
+## unresolved beacon with a `feed/<build>` label of its own: the bridge sweeps its database every
+## 10 s but a sweep can take a minute, and the feed is polled every 5 s. Without a feed it never waits.
+const SUBSTITUTION_GRACE := 90.0
+## Builds that streaked from the unresolved beacon, by substitution key, each with its label: a row
+## that names one later moves its streak to the real source.
+const UNNAMED_REMEMBERED := 500
+## Feed rows remembered by derivation build, so a substitution the feed named before the event streaks at once
+## (a lean feed serves each row once, so the memory spans a busy day).
+const SUBSTITUTIONS_REMEMBERED := 20000
 const EVAL_LINGER := 10.0
 const EVAL_FADE := 3.0
 const EVAL_STALE := 30.0
@@ -28,8 +44,13 @@ const CALM_DELAY := 30.0
 const CALM_FADE := 1.5
 const PUSH_DROUGHT := 600.0
 const MAX_FX := 2500
-const MAX_HEADLINES := 9
+## Comets in flight for one worker at most: a chatty worker's traffic thins to this, so a big
+## fleet's messages never bury the system.
+const WORKER_FX := 24
+const MAX_HEADLINES := 14
 const MAX_MESSAGES := 14
+## Lines of each feed kept for the log over the tree (the solar system shows the newest MAX_* of them).
+const LOG_KEPT := 500
 const MESSAGE_GAP := 0.005
 const PUSH_GAPS := [0.0, 0.001]
 const MESSAGE_LAG := 2.0
@@ -48,21 +69,46 @@ const SHOCK_TIME := 0.8
 const LINK_FADE := 1.2
 const OFFLINE_VISIBLE_SECONDS := 300.0
 const SCORE_HALF := 600.0
+## Seconds a build's dot takes to fade out once its output is stored in a cache (or substituted).
+const CACHED_FADE := 1.2
+## Derivation builds the fleet feed named as cached, remembered at most this many.
+const CACHED_REMEMBERED := 5000
+## Seconds a failed build's dot fades out in its orbit before it leaves (a retry brings it back).
+const DEAD_FADE := 60.0
+## Evaluations the feed or an event said are aborted, remembered so their builds' late events draw nothing.
+const ABORTED_REMEMBERED := 1000
 
 var time := 0.0
+## The system's name: the console's title, or the project its fleet feed names (the header, the
+## sun's label, the tree's root and the list say it).
+var title := Header.TITLE
+## The derivation builds (or build ids) the fleet feed reported as stored in a cache, oldest first,
+## each with the name of the cache that holds it ("" when the feed did not say).
+var cached_ids := {}
+## The evaluations known to be aborted (the feed's rows or an event), newest last.
+var aborted_ids := {}
 var shake := 0.0
-## The substituter beacon's pulse (1 when a streak leaves it) and how many substitutions came from
-## it or from a cache.
-var substituter_flash := 0.0
-var substitutions := {"external": 0, "cache": 0}
+## The sources substituted builds streak in from (a beacon each, made on first use), how many streaks
+## came per kind, the feed's rows by derivation build, the builds waiting for the feed to name their
+## source, and whether a feed has ever reported (without one nothing waits).
+var substituters := Substituters.new()
+## The fleet's moons and the activity links (the owner sets them; null without a fleet feed): a
+## substituted build streaks to the host or worker whose store takes it (SubstitutionLanding).
+var moons: FleetMoons = null
+var links: BuildLinks = null
+var substitutions := {}
+var substitution_rows := {}
+var pending_substitutions := {}
+var substitutions_fed := false
+var unnamed_streaks := {}
 var core_flash := 0.0
 var calm := 0.0
 var drought := 0.0
 var workers := {}
-## The radius of the workers' ring now (ring_for the goal, eased in _update_workers).
-var worker_ring := WORKER_RING
 var removed_worker_times := {}
 var evaluations := {}
+## The radius of the workers' ring now (ring_for the goal, eased in _update_workers).
+var worker_ring := WORKER_RING
 var caches := {}
 var vms := {}
 var exec_jobs := {}
@@ -76,6 +122,8 @@ var offers := {}
 var pacing := {}
 var backlog := []
 var fx := []
+## Worker id -> its comets in flight (WORKER_FX at most).
+var fx_by_worker := {}
 var headlines: Array[Bodies.Headline] = []
 var messages: Array[Bodies.Headline] = []
 
@@ -84,8 +132,9 @@ var banner: float:
 		return clampf(maxf(calm - CALM_DELAY, drought - PUSH_DROUGHT) / CALM_FADE, 0.0, 1.0)
 
 
-static func substituter_position() -> Vector3:
-	return Vector3(-SUBSTITUTER_RING * 0.82, 3.0, -SUBSTITUTER_RING * 0.57)
+## Where the server is: the origin, or gliding to the root row of the tree view.
+static func server_position() -> Vector3:
+	return TreeLayout.at("sun", "", Vector3.ZERO)
 
 
 ## The radius of the ring `count` workers share: WORKER_RING, or wider so that neighbours stay
@@ -94,10 +143,6 @@ static func ring_for(count: int) -> float:
 	if count < 2:
 		return WORKER_RING
 	return maxf(WORKER_RING, WORKER_PITCH / (2.0 * sin(PI / count)))
-
-
-static func server_position() -> Vector3:
-	return Vector3.ZERO
 
 
 static func worker_host(worker_id: String) -> String:
@@ -152,8 +197,9 @@ func apply(effect: Variant) -> void:
 	elif effect is Effects.CachesListed:
 		_list_caches(effect.caches)
 	elif effect is Effects.Headline:
-		headlines.push_front(Bodies.Headline.new(effect.text, effect.tone, time, effect.subject, effect.fallback))
-		headlines.resize(mini(headlines.size(), MAX_HEADLINES))
+		var line := Bodies.Headline.new(effect.text, effect.tone, time, effect.subject, effect.fallback)
+		line.indent = maxi(effect.text.find("{0}"), 0)
+		_headline(line)
 
 
 func update(dt: float) -> void:
@@ -161,7 +207,12 @@ func update(dt: float) -> void:
 	_release()
 	shake *= pow(0.02, dt)
 	core_flash *= pow(0.08, dt)
-	substituter_flash *= pow(0.1, dt)
+	substituters.update(dt)
+	substituters.expire(time)
+	for entry in substituters.entries.values():
+		if entry.folded and caches.has(entry.folded):
+			entry.position = caches[entry.folded].position
+	_expire_pending_substitutions()
 	calm = 0.0 if _workers_busy() else calm + dt
 	drought += dt
 	_update_workers(dt)
@@ -175,7 +226,23 @@ func update(dt: float) -> void:
 	for effect in current:
 		if effect.update(dt):
 			alive.append(effect)
+		elif effect is Comet and effect.owner:
+			fx_by_worker[effect.owner] = maxi(comets_of(effect.owner) - 1, 0)
 	fx = alive + fx
+
+
+## A line of the operator's event stream joins the headlines as it comes (newest first, like the
+## server's own), in its class's tone, with the bodies it names.
+func note(text: String, tone: String, indent: int = 0, refs: Array[Dictionary] = []) -> void:
+	var line := Bodies.Headline.new(text, tone, time)
+	line.indent = indent
+	line.refs = refs
+	_headline(line)
+
+
+func _headline(line: Bodies.Headline) -> void:
+	headlines.push_front(line)
+	headlines.resize(mini(headlines.size(), LOG_KEPT))
 
 
 func describe(line: Bodies.Headline) -> String:
@@ -241,13 +308,17 @@ func spawn(effects: Array) -> void:
 	fx.append_array(effects)
 
 
-func spawn_comet_along_points(points: Array, color: Color, size: float, duration: float, bend: float, arrive: Callable) -> void:
+## A comet along `points` (callables), leg by leg, `duration` in all; the first leg is `owner`'s
+## (one comet in flight counts for the worker it belongs to).
+func spawn_comet_along_points(points: Array, color: Color, size: float, duration: float, bend: float, arrive: Callable, owner: String = "") -> void:
 	var rest := points.slice(1)
 	var leg_duration := duration / rest.size()
 	var next := arrive
 	if rest.size() > 1:
 		next = func() -> void: spawn_comet_along_points(rest, color, size, duration - leg_duration, bend, arrive)
-	spawn([Comet.new(points[0], rest[0], color, size, leg_duration, bend, next)])
+	var comet := Comet.new(points[0], rest[0], color, size, leg_duration, bend, next)
+	comet.owner = owner
+	spawn([comet])
 
 
 func spawn_shockwave_legs(points: Array, color: Color, duration: float, arrive: Callable = Callable(), strength: float = 1.0) -> void:
@@ -290,7 +361,7 @@ func _message(message: Effects.WorkerMessage) -> void:
 	if message.size > 0:
 		line += "  " + byte_size(message.size)
 	messages.push_front(Bodies.Headline.new(line, message.kind, time, worker.id, "worker %s" % worker.id.substr(0, 8)))
-	messages.resize(mini(messages.size(), MAX_MESSAGES))
+	messages.resize(mini(messages.size(), LOG_KEPT))
 	if message.kind in ACTIVITY:
 		calm = 0.0
 	if message.kind in OFFER_MESSAGE_KINDS:
@@ -299,7 +370,7 @@ func _message(message: Effects.WorkerMessage) -> void:
 	if message.kind in JOB_OFFER_REPLIES and offers.has(worker.id):
 		_answer(worker)
 		return
-	if fx.size() > MAX_FX:
+	if fx.size() > MAX_FX or comets_of(worker.id) >= WORKER_FX:
 		return
 	if VmMoons.exec_message(self, message, worker):
 		return
@@ -314,7 +385,13 @@ func _message(message: Effects.WorkerMessage) -> void:
 	var route := RandomNumberGenerator.new()
 	route.seed = hash("%s:%s:%s" % [message.worker_id, message.job_id, message.kind]) if message.job_id else randi()
 	var size := Comet.size_from_byte_count(message.size)
-	spawn_comet_along_points(points, Palette.message(message.kind), size, route.randf_range(0.55, 0.9), route.randf_range(-0.3, 0.3), arrive)
+	fx_by_worker[worker.id] = comets_of(worker.id) + 1
+	spawn_comet_along_points(points, Palette.message(message.kind), size, route.randf_range(0.55, 0.9), route.randf_range(-0.3, 0.3), arrive, worker.id)
+
+
+## The comets in flight for a worker.
+func comets_of(worker_id: String) -> int:
+	return int(fx_by_worker.get(worker_id, 0))
 
 
 func _workers_connected(cpu_loads: Dictionary) -> void:
@@ -361,6 +438,10 @@ func _evaluation_changed(change: Effects.EvaluationChanged) -> void:
 	if change.phase == evaluation.phase:
 		return
 	evaluation.phase = change.phase
+	if change.phase == "aborted":
+		_abort_builds(evaluation)
+	elif change.phase not in Bodies.TERMINAL_PHASES:
+		aborted_ids.erase(evaluation.id)
 	if change.phase not in WORKER_PHASES:
 		_send_home(evaluation)
 		SplitEvaluation.merge(self, evaluation)
@@ -380,11 +461,15 @@ func _evaluation_changed(change: Effects.EvaluationChanged) -> void:
 
 func _build_changed(change: Effects.BuildChanged) -> void:
 	var evaluation_id: String = change.evaluation_id if change.evaluation_id else build_owner.get(change.build_id, "")
+	if aborted_ids.has(evaluation_id) and change.state in UNFINISHED_BUILD_STATES:
+		return  # the evaluation is aborted: a late queued or building event draws no dot
 	if not evaluations.has(evaluation_id):
 		if not evaluation_id or change.state not in UNFINISHED_BUILD_STATES:
 			return
 		_evaluation(evaluation_id).phase = "building"
 	var evaluation: Bodies.Evaluation = evaluations[evaluation_id]
+	evaluation.count(change.build_id, change.state)
+	build_owner[change.build_id] = evaluation.id
 	var build := _build(evaluation, change.build_id)
 	if change.derivation_build:
 		_link_derivation(build, change.derivation_build)
@@ -392,6 +477,10 @@ func _build_changed(change: Effects.BuildChanged) -> void:
 		return
 	var restarted := build.finished
 	build.state = change.state
+	build.alpha = 1.0
+	build.dead_at = time if change.state in EventParser.BAD else -1.0
+	if not build.finished:
+		build.stored = false
 	if restarted and not build.finished:
 		build.absorbed = false
 		build.electron.jump(evaluation_host(evaluation.id), follow(evaluation.electron), _build_orbit(build.index))
@@ -416,45 +505,262 @@ func _build_changed(change: Effects.BuildChanged) -> void:
 		spawn([Ripple.new(func() -> Vector3: return build.position, color, 1.3, 0.8, 0.05)])
 
 
-## A substituted build streaks in on a comet: from a cache of the instance when the evaluation
-## uploads to one (any cache known, else), in the state's colour; otherwise from the external
-## substituter's beacon at the rim, in the substituter's own colour, and the beacon pulses. The API
-## reports only the transition to substituted, not the substitution in flight nor its source.
+## The fleet feed's word on which builds have an output in a binary cache of the instance: their
+## dots vanish once the build has finished and fallen into its evaluation (an active build keeps
+## its dot until then; a substituted build counts as stored without a row).
+func observe_cached(rows: Array) -> void:
+	for row in rows:
+		if row is Fleet.Cached and not row.build.is_empty():
+			cached_ids[row.build] = row.cache
+	while cached_ids.size() > CACHED_REMEMBERED:
+		cached_ids.erase(cached_ids.keys()[0])
+
+
+## The fleet feed's word on the evaluations' status: an evaluation the view holds as active that
+## the feed's database shows finished settles (completed, failed, aborted) without the fanfare of
+## a live transition, and an aborted one loses its unfinished dots at once; later queued or
+## building events of an aborted evaluation draw nothing (the event stream never repeats an
+## abort, so a view that connected after it would keep those dots in orbit for good). The feed
+## makes no bodies of its own.
+func observe_evaluations(rows: Array) -> void:
+	for row in rows:
+		if not row is Fleet.EvaluationStatus or row.id.is_empty():
+			continue
+		if row.status == "aborted":
+			_remember_aborted(row.id)
+		if evaluations.has(row.id) and row.status in Bodies.TERMINAL_PHASES and not evaluations[row.id].finished:
+			_settle(evaluations[row.id], row.status)
+
+
+func _settle(evaluation: Bodies.Evaluation, phase: String) -> void:
+	evaluation.phase = phase
+	evaluation.idle = minf(evaluation.idle, EVAL_LINGER)
+	_send_home(evaluation)
+	SplitEvaluation.merge(self, evaluation)
+	if phase == "aborted":
+		_abort_builds(evaluation)
+	for build in evaluation.builds.values():
+		_send_build_home(evaluation, build)
+
+
+## An aborted evaluation's unfinished builds are aborted too: their dots leave at once, the counts say so.
+func _abort_builds(evaluation: Bodies.Evaluation) -> void:
+	_remember_aborted(evaluation.id)
+	for build in evaluation.builds.values().duplicate():
+		if not build.finished:
+			evaluation.count(build.id, "aborted")
+			build.state = "aborted"
+			_drop_build(evaluation, build)
+
+
+func _remember_aborted(evaluation_id: String) -> void:
+	aborted_ids[evaluation_id] = true
+	while aborted_ids.size() > ABORTED_REMEMBERED:
+		aborted_ids.erase(aborted_ids.keys()[0])
+
+
+## A dot leaves for good (the counts keep the build): nothing its derivation build was tied to stays.
+func _drop_build(evaluation: Bodies.Evaluation, build: Bodies.Build) -> void:
+	_unlink_derivation(build)
+	dispatched.erase(build.derivation_build)
+	assigned_evaluation.erase(build.derivation_build)
+	evaluation.builds.erase(build.id)
+
+
+## A stored dot leaves: into the binary cache body that holds it when the view has one of that
+## name (it flies there and vanishes on arrival), else it fades where it is.
+func _mark_stored(build: Bodies.Build, cache_name: String = "") -> void:
+	if build.stored:
+		return
+	build.stored = true
+	build.stored_at = time
+	var cache := _cache_named(cache_name)
+	if cache:
+		build.bound = cache.id
+		build.electron.jump("cache:%s" % cache.id, func() -> Vector3: return cache.position, Orbit.new(0.0, 0.0, 0.0, 0.0))
+
+
+func _cache_named(name: String) -> Bodies.Cache:
+	if name.is_empty():
+		return null
+	for cache in caches.values():
+		if cache_label(cache).nocasecmp_to(name) == 0:
+			return cache
+	return null
+
+
+## A dot lands in its cache: the cache lights up and sparks mark the arrival.
+func _land(build: Bodies.Build) -> void:
+	var cache: Bodies.Cache = caches.get(build.bound)
+	if cache:
+		cache.flash = 1.0
+		cache.landed += 1
+		spawn(Spark.burst(cache.position, Palette.STORE, 10, 3.0, 0.8))
+
+
+## How many builds the evaluations hold now.
+func build_count() -> int:
+	var count := 0
+	for evaluation in evaluations.values():
+		count += evaluation.builds.size()
+	return count
+
+
+## A substituted build streaks in on a comet from its source. The API reports only the transition,
+## not the source: the fleet feed names it (where the server's probe found the build), so the build
+## waits, hidden, until the feed's row arrives or SUBSTITUTION_GRACE runs out. Without a feed it
+## streaks at once: from a cache of the instance the evaluation uploads to (any cache known, else)
+## in the state's colour, or from the unknown-source beacon.
 func _substitute(evaluation: Bodies.Evaluation, build: Bodies.Build, color: Color) -> void:
-	var external := substitution_external(evaluation)
-	var tint := Palette.SUBSTITUTER if external else color
-	if external:
-		substituter_flash = 1.0
-		substitutions["external"] += 1
-	else:
-		substitutions["cache"] += 1
 	build.incoming = true
-	var arrive := func() -> void:
-		build.incoming = false
-		build.flash = 1.0
-		spawn(Spark.burst(build.position, tint, 18, 3.8, 0.9))
-	spawn([Comet.new(_substitution_source(evaluation), func() -> Vector3: return build.position, tint, 0.085, randf_range(1.0, 1.4), randf_range(-0.3, 0.3), arrive)])
+	var key := substitution_key(build)
+	if substitution_rows.has(key):
+		_streak(evaluation, build, color, substitution_rows[key])
+	elif substitutions_fed:
+		pending_substitutions[key] = {"evaluation": evaluation, "build": build, "color": color, "since": time}
+	else:
+		_streak(evaluation, build, color, null)
 
 
-## The caches a substitution for the evaluation may come from: the ones it uploads to, else every
-## cache known.
+static func substitution_key(build: Bodies.Build) -> String:
+	return build.derivation_build if build.derivation_build else build.id
+
+
+## The fleet feed's substitutions: every row's source appears (its beacon, the first time), a row
+## names the source of a build still waiting, and the feed's totals reach the legend.
+func observe_substitutions(rows: Array, totals: Array = []) -> void:
+	substitutions_fed = true
+	for row in rows:
+		if not row is Fleet.Substitution or row.build.is_empty():
+			continue
+		var known: Fleet.Substitution = substitution_rows.get(row.build)
+		if known == null or (known.kind == Substituters.UNRESOLVED and row.kind != Substituters.UNRESOLVED):
+			substitution_rows[row.build] = row
+			substituters.observe(row.source, row.kind, time)
+			var cache := cache_for_source(row.source, row.cache_id if row.kind == "cache" else "")
+			if cache:
+				substituters.fold(row.source, cache.id)
+		if pending_substitutions.has(row.build):
+			var waiting: Dictionary = pending_substitutions[row.build]
+			pending_substitutions.erase(row.build)
+			_streak(waiting["evaluation"], waiting["build"], waiting["color"], row)
+		elif unnamed_streaks.has(row.build) and row.kind != Substituters.UNRESOLVED:
+			var label := str(unnamed_streaks[row.build])
+			unnamed_streaks.erase(row.build)
+			_reattribute(row, label)
+	while substitution_rows.size() > SUBSTITUTIONS_REMEMBERED:
+		substitution_rows.erase(substitution_rows.keys()[0])
+	for total in totals:
+		if total is Dictionary and total.get("source"):
+			substituters.set_total(str(total["source"]), str(total.get("kind", "")), int(total.get("count", 0)), time)
+	_fold_sources()
+
+
+## A build the feed did not name within the grace streaks in from the unresolved beacon under its
+## own label, and is remembered with it so a late row can still name it (as is a build the feed
+## named with an unresolved label: a later row that names its source moves the streak).
+func _expire_pending_substitutions() -> void:
+	for key in pending_substitutions.keys():
+		var waiting: Dictionary = pending_substitutions[key]
+		if time - waiting["since"] >= SUBSTITUTION_GRACE:
+			pending_substitutions.erase(key)
+			_streak(waiting["evaluation"], waiting["build"], waiting["color"], null, true)
+			unnamed_streaks[key] = feed_label(waiting["build"])
+			while unnamed_streaks.size() > UNNAMED_REMEMBERED:
+				unnamed_streaks.erase(unnamed_streaks.keys()[0])
+
+
+## The label of a build the feed named no source for: identifying, by its substitution key.
+static func feed_label(build: Bodies.Build) -> String:
+	return "%s feed/%s" % [Substituters.UNRESOLVED, substitution_key(build).left(8)]
+
+
+## A late row for a build that streaked from the unresolved beacon: the streak moves to the row's
+## source (the beacon or the cache body it is folded into lights), the unresolved beacon loses it
+## and its label, and the counts follow; the comet has flown, nothing flies again.
+func _reattribute(row: Fleet.Substitution, label: String = "") -> void:
+	substituters.unstreak(Substituters.UNRESOLVED, label)
+	substitutions["unresolved"] = int(substitutions.get("unresolved", 0)) - 1
+	if substitutions["unresolved"] <= 0:
+		substitutions.erase("unresolved")
+	substitutions[row.kind] = int(substitutions.get(row.kind, 0)) + 1
+	substituters.streak(row.source, row.kind, row.name, time)
+	var cache := cache_for_source(row.source, row.cache_id if row.kind == "cache" else "")
+	if cache:
+		cache.flash = 1.0
+		substituters.fold(row.source, cache.id)
+
+
+## The streak itself: from the cache body when the source is a binary cache the view knows (by the
+## feed's id or by name; or, unnamed and without a feed, a cache the evaluation uploads to), in
+## the state's colour, the cache lit and the source's count kept on it; else from the source's
+## stack in the stack's own colour, which pulses and remembers the name. It lands where the
+## download goes (SubstitutionLanding): on the fleet host whose store takes it (its ring bursts
+## and it counts the landing), on the worker evaluating it (heated), else on the build's dot.
+func _streak(evaluation: Bodies.Evaluation, build: Bodies.Build, color: Color, row: Fleet.Substitution, unnamed: bool = false) -> void:
+	var kind := row.kind if row else Substituters.UNRESOLVED
+	var source := row.source if row else feed_label(build)
+	var name := row.name if row else ""
+	var tint := color
+	var from: Callable
+	var cache: Bodies.Cache = null
+	if row:
+		cache = cache_for_source(row.source, row.cache_id if row.kind == "cache" else "")
+	if cache == null and row == null and not unnamed:
+		var sources := _substitution_caches(evaluation)
+		if not sources.is_empty():
+			cache = sources.pick_random()
+			kind = "cache"
+	if cache:
+		var body := cache
+		from = func() -> Vector3: return body.position
+		body.flash = 1.0
+		if row:
+			substituters.streak(source, kind, name, time)
+			substituters.fold(source, body.id)
+	else:
+		var entry := substituters.streak(source, kind, name, time)
+		tint = entry.color
+		from = func() -> Vector3: return entry.position
+		if entry.id == Substituters.UNRESOLVED and not unnamed:
+			unnamed_streaks[substitution_key(build)] = ("%s · %s" % [name, source]) if name else source
+			while unnamed_streaks.size() > UNNAMED_REMEMBERED:
+				unnamed_streaks.erase(unnamed_streaks.keys()[0])
+	substitutions[kind] = int(substitutions.get(kind, 0)) + 1
+	var landing := SubstitutionLanding.resolve(row, evaluation, workers, moons, links)
+	var target: Callable
+	var arrive: Callable
+	match landing["kind"]:
+		"moon":
+			var moon: FleetMoons.Moon = moons.moons[landing["id"]]
+			target = func() -> Vector3: return moon.position
+			arrive = func() -> void:
+				build.incoming = false
+				build.flash = 1.0
+				moon.flash = 1.0
+				moon.landed += 1
+				spawn(Spark.burst(moon.position, tint, 18, 3.8, 0.9))
+		"worker":
+			var worker: Bodies.Worker = workers[landing["id"]]
+			target = func() -> Vector3: return worker.position
+			arrive = func() -> void:
+				build.incoming = false
+				build.flash = 1.0
+				worker.heat = 1.0
+				spawn(Spark.burst(worker.position, tint, 18, 3.8, 0.9))
+		_:
+			target = func() -> Vector3: return build.position
+			arrive = func() -> void:
+				build.incoming = false
+				build.flash = 1.0
+				spawn(Spark.burst(build.position, tint, 18, 3.8, 0.9))
+	spawn([Comet.new(from, target, tint, 0.085, randf_range(1.0, 1.4), randf_range(-0.3, 0.3), arrive)])
+
+
+## The caches a substitution for the evaluation may come from: the ones it uploads to, else every cache known.
 func _substitution_caches(evaluation: Bodies.Evaluation) -> Array:
 	var sources: Array = evaluation.uploads.keys().filter(func(id: String): return caches.has(id)).map(func(id: String): return caches[id])
 	return sources if not sources.is_empty() else caches.values()
-
-
-## Whether a substitution for the evaluation comes from outside the instance (no cache to credit).
-func substitution_external(evaluation: Bodies.Evaluation) -> bool:
-	return _substitution_caches(evaluation).is_empty()
-
-
-func _substitution_source(evaluation: Bodies.Evaluation) -> Callable:
-	var sources := _substitution_caches(evaluation)
-	if not sources.is_empty():
-		var cache: Bodies.Cache = sources.pick_random()
-		return func() -> Vector3: return cache.position
-	var beacon := substituter_position()
-	return func() -> Vector3: return beacon
 
 
 func _dispatch(dispatch: Effects.JobDispatched) -> void:
@@ -590,9 +896,11 @@ func _send_home(evaluation: Bodies.Evaluation) -> void:
 		evaluation.electron.jump(SERVER, server_position, _server_orbit(evaluation.slot, evaluation.group))
 
 
+## A build returns to its evaluation: a finished one falls to the centre (and is absorbed there), an
+## active or a failed one to its orbit (a failed dot fades out there).
 func _send_build_home(evaluation: Bodies.Evaluation, build: Bodies.Build) -> void:
 	var host := evaluation_host(evaluation.id)
-	if build.finished:
+	if build.finished and not build.dying:
 		build.electron.jump(host, follow(evaluation.electron), Orbit.new(0.0, 0.0, 0.0, 0.0))
 	elif build.electron.host != host:
 		build.electron.jump(host, follow(evaluation.electron), _build_orbit(build.index))
@@ -627,7 +935,6 @@ func _erupt() -> void:
 
 func _store(cache_id: String) -> void:
 	var cache := _cache(cache_id)
-	cache.stored += 1
 	var arrive := func() -> void: cache.flash = 1.0
 	spawn([Comet.new(server_position, func() -> Vector3: return cache.position, Palette.STORE, 0.1, 1.3, randf_range(-0.2, 0.2), arrive)])
 
@@ -642,16 +949,39 @@ func _cache(cache_id: String) -> Bodies.Cache:
 	if not caches.has(cache_id):
 		caches[cache_id] = Bodies.Cache.new(cache_id, time)
 		_place_caches()
+		_fold_sources()
 	return caches[cache_id]
+
+
+## The binary cache body a substitution source is: the one the feed names by id, else the one
+## whose name is the source's (case aside); null when the view has no such body.
+func cache_for_source(source: String, cache_id: String = "") -> Bodies.Cache:
+	if cache_id and caches.has(cache_id):
+		return caches[cache_id]
+	if source.is_empty():
+		return null
+	for cache in caches.values():
+		if cache_label(cache).nocasecmp_to(source) == 0 or names.get(cache.id, "").nocasecmp_to(source) == 0:
+			return cache
+	return null
+
+
+## Every source that is a binary cache the view draws is folded into that body (a body or a name
+## may come after the source was first seen).
+func _fold_sources() -> void:
+	for entry in substituters.entries.values():
+		if entry.folded:
+			continue
+		var cache := cache_for_source(entry.display)
+		if cache:
+			substituters.fold(entry.id, cache.id)
 
 
 func _place_caches() -> void:
 	var ids := caches.keys()
 	ids.sort()
-	var radius := maxf(CACHE_ARC, CACHE_SPACING * (ids.size() + 1) / PI)
 	for index in ids.size():
-		var angle := PI * (index + 1) / (ids.size() + 1)
-		caches[ids[index]].position = CACHE_ARC_CENTER + Vector3(-cos(angle), 0.0, -sin(angle)) * radius
+		caches[ids[index]].position = Bodies.band_slot(index, ids.size(), true)
 
 
 func worker_body(worker_id: String) -> Bodies.Worker:
@@ -660,6 +990,15 @@ func worker_body(worker_id: String) -> Bodies.Worker:
 		ProxyAsteroids.assign_orbit_target_angles(self)
 		_place_worker(workers[worker_id])
 	return workers[worker_id]
+
+
+## The workers on the ring: every one but the proxies (asteroids on a lower orbit).
+func ring_workers() -> int:
+	var count := 0
+	for worker in workers.values():
+		if not worker.is_proxy_worker:
+			count += 1
+	return count
 
 
 func _remove_offline_worker(worker: Bodies.Worker) -> void:
@@ -714,7 +1053,9 @@ func _build(evaluation: Bodies.Evaluation, build_id: String) -> Bodies.Build:
 	if not evaluation.builds.has(build_id):
 		var index := evaluation.builds.size()
 		var electron := Electron.new(evaluation_host(evaluation.id), follow(evaluation.electron), _build_orbit(index), evaluation.position, 0.0)
-		evaluation.builds[build_id] = Bodies.Build.new(build_id, index, electron)
+		var build := Bodies.Build.new(build_id, index, electron)
+		build.evaluation_id = evaluation.id
+		evaluation.builds[build_id] = build
 		build_owner[build_id] = evaluation.id
 	return evaluation.builds[build_id]
 
@@ -742,7 +1083,7 @@ func _electrons_on(host: String) -> int:
 
 
 func _server_orbit(slot: int, group: String) -> Orbit:
-	var radius := 13.0 + 2.2 * (slot % 4)
+	var radius := EVAL_ORBIT + EVAL_LANE * (slot % EVAL_LANES)
 	var speed := Orbit.kepler_speed(radius, 1 if slot % 2 else -1)
 	return Orbit.new(radius, 0.08 + 0.08 * (slot % 3), slot * GOLDEN_ANGLE, speed, _formation_phase(group, speed))
 
@@ -755,22 +1096,13 @@ func _formation_phase(group: String, speed: float) -> float:
 
 
 func _build_orbit(index: int) -> Orbit:
-	var radius := 0.65 + 0.17 * sqrt(index)
+	var radius := BUILD_ORBIT + 0.17 * sqrt(index)
 	return Orbit.new(radius, 0.7, index * GOLDEN_ANGLE, Orbit.kepler_speed(radius, 1) * 1.6, randf() * TAU)
 
 
 func _worker_orbit(worker_id: String) -> Orbit:
 	var radius := 2.6 + 0.7 * (_electrons_on(worker_host(worker_id)) % 5)
 	return Orbit.new(radius, randf_range(0.3, 0.9), randf() * TAU, Orbit.kepler_speed(radius, 1) * 1.3, randf() * TAU)
-
-
-## The workers on the ring (the proxies sit on their own ring inside it).
-func ring_workers() -> int:
-	var count := 0
-	for worker in workers.values():
-		if not worker.is_proxy_worker:
-			count += 1
-	return count
 
 
 func _update_workers(dt: float) -> void:
@@ -802,7 +1134,25 @@ func _update_evaluations(dt: float) -> void:
 			continue
 		evaluation.electron.update(dt)
 		SplitEvaluation.update(evaluation, dt)
-		for build in evaluation.builds.values():
+		for build in evaluation.builds.values().duplicate():
+			if build.dying:
+				build.alpha = 1.0 - clampf((time - build.dead_at) / DEAD_FADE, 0.0, 1.0)
+				if build.alpha <= 0.0:
+					_drop_build(evaluation, build)  # it failed and faded out: the dot leaves, the counts stay exact
+					continue
+			if build.absorbed and not build.stored and (build.state == "substituted" or cached_ids.has(build.derivation_build) or cached_ids.has(build.id)):
+				_mark_stored(build, "" if build.state == "substituted" else str(cached_ids.get(build.derivation_build, cached_ids.get(build.id, ""))))
+			if build.stored and build.bound:
+				build.electron.update(dt)
+				if build.electron.hop >= 1.0:
+					_land(build)
+					evaluation.builds.erase(build.id)  # its output is stored: the dot went into the cache, the counts stay exact
+				continue
+			if build.stored:
+				build.alpha = 1.0 - clampf((time - build.stored_at) / CACHED_FADE, 0.0, 1.0)
+				if build.alpha <= 0.0:
+					evaluation.builds.erase(build.id)  # its output is stored: the dot leaves, the counts stay exact
+					continue
 			build.flash *= pow(0.1, dt)
 			build.electron.update(dt)
 			_absorb(evaluation, build)
@@ -825,8 +1175,9 @@ func _absorb(evaluation: Bodies.Evaluation, build: Bodies.Build) -> void:
 
 func _retire(evaluation: Bodies.Evaluation) -> void:
 	evaluations.erase(evaluation.id)
+	for build_id in evaluation.build_states:
+		build_owner.erase(build_id)
 	for build in evaluation.builds.values():
-		build_owner.erase(build.id)
 		_unlink_derivation(build)
 	for derivation_build in assigned_evaluation.keys():
 		if assigned_evaluation[derivation_build] == evaluation.id:

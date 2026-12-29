@@ -4,26 +4,54 @@
 
 class_name EvaluationFacts
 extends RefCounted
-## An evaluation by the numbers for its card: its phase, its builds by state, the shards it split
-## into, the worker that evaluates it, the caches it uploads to, how long it has been quiet
-## against when it fades. Pure: of() gathers, card() draws.
+## An evaluation by the numbers for its card: its phase, its builds by state (the exact counts
+## of every build the events named, dots or not), the shards it split into, the worker that
+## evaluates it, the caches it uploads to, how long it has been quiet against when it fades.
+## Pure: of() gathers, card() draws.
 
 const ACTIVE := ["building", "retrying"]
 const QUEUED := ["queued", "created", "waiting"]
 
 
-static func of(world: World, id: String) -> Dictionary:
+## With the fleet feed, `queue` is the merge-queue entry the evaluation stands for (QueueFacts.link_of;
+## {} without one), and `nodes` the fleet hosts building for it now (BuildLinks): one per node, with the
+## jobs and builds behind it, whether every one is a shared build, the pool's colour and the hover lines.
+static func of(world: World, id: String, fleet: Fleet = null, links: BuildLinks = null, moons: FleetMoons = null) -> Dictionary:
 	if world == null or not world.evaluations.has(id):
 		return {}
 	var evaluation: Bodies.Evaluation = world.evaluations[id]
 	var counts := {}
-	for build in evaluation.builds.values():
-		counts[build.state] = int(counts.get(build.state, 0)) + 1
+	var total := 0
+	for state in evaluation.state_counts:
+		counts[str(state)] = int(evaluation.state_counts[state])
+		total += int(evaluation.state_counts[state])
 	var worker: Bodies.Worker = world.workers.get(evaluation.primary_worker)
-	return {"id": id, "name": evaluation.label, "phase": evaluation.phase, "finished": evaluation.finished, "busy": evaluation.busy,
-		"counts": counts, "total": evaluation.builds.size(), "shards": evaluation.shards.size(), "ended_shards": evaluation.ended_shards.size(),
-		"uploads": evaluation.uploads.size(), "worker": world.worker_label(worker) if worker else "", "idle": evaluation.idle,
-		"fade": world._get_evaluation_fade_delay(evaluation), "age": world.time - evaluation.born, "tips": tips_of(world, evaluation)}
+	return {"id": id, "name": Celestials.evaluation_name(world, evaluation), "phase": evaluation.phase,
+		"finished": evaluation.finished, "busy": evaluation.busy, "counts": counts, "total": total, "dots": evaluation.builds.size(),
+		"shards": evaluation.shards.size(), "ended_shards": evaluation.ended_shards.size(), "uploads": evaluation.uploads.size(),
+		"worker": world.worker_label(worker) if worker else "", "idle": evaluation.idle,
+		"fade": world._get_evaluation_fade_delay(evaluation), "age": world.time - evaluation.born, "tips": tips_of(world, evaluation),
+		"queue": QueueFacts.link_of(fleet, world, id), "nodes": nodes_of(links, moons, id)}
+
+
+## The fleet hosts an evaluation builds on: [{node, jobs, builds, shared, color, tip}] by node name.
+static func nodes_of(links: BuildLinks, moons: FleetMoons, id: String) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	if links == null:
+		return result
+	for link in links.of_evaluation(id):
+		var moon: FleetMoons.Moon = moons.moons.get(link.node) if moons else null
+		var tip := PackedStringArray([link.node + (" · shared build" if link.shared else "")])
+		for index in mini(link.jobs.size(), 3):
+			var line := "job %s" % link.jobs[index]
+			if index < link.builds.size():
+				line += " · " + link.builds[index]
+			tip.append(line)
+		if link.jobs.size() > 3:
+			tip.append("+%d more" % (link.jobs.size() - 3))
+		result.append({"node": link.node, "jobs": link.jobs.duplicate(), "builds": link.builds.duplicate(), "shared": link.shared,
+			"color": moons.color_of(moon) if moon else Palette.kind("moon"), "tip": tip})
+	return result
 
 
 ## The hover lines behind the pips: the builds by their rows (active, queued, good, bad: the
@@ -42,7 +70,7 @@ static func tips_of(world: World, evaluation: Bodies.Evaluation) -> Dictionary:
 		elif build.state in EventParser.BAD:
 			row = "bad"
 		if row:
-			tips[row].append(PackedStringArray([BuildFacts.name_of(build.id), build.state]))
+			tips[row].append(PackedStringArray([str(world.names.get(build.id, "build %s" % build.id.left(8))), build.state]))
 	for shard_id in evaluation.shards:
 		var shard: Bodies.Shard = evaluation.shards[shard_id]
 		var worker: Bodies.Worker = world.workers.get(shard.worker_id)
@@ -60,23 +88,20 @@ static func sum(counts: Dictionary, states: Array) -> int:
 	return total
 
 
-static func plural(count: int, word: String) -> String:
-	return "%d %s%s" % [count, word, "" if count == 1 else "s"]
-
-
 ## The card: the caption (the evaluation's name in its phase's colour, the phase and the build
-## count), then the finished share as a bar (red once a build failed), a pip per active, queued,
-## good and bad build, a pip per shard with how many ended, the evaluating worker as a dot, a pip
-## per cache uploaded to, and how long it has been quiet as a bar that fills towards its fade.
-## SELECTED marks the held body's card (the pointer previews the others); the clipboard glyph
-## copies the evaluation's id.
+## count, SELECTED while the server holds it), then the finished share as a bar (red once a build
+## failed), a pip per active, queued, good and bad build, a pip per shard with how many ended, the
+## evaluating worker as a dot, a tile per fleet host building for it in the pool's colour (outlined
+## when its own dispatch builds there, plain for a shared build), a pip per cache uploaded to, its merge-queue entry as a pip in the
+## entry's state colour when the evaluation stands for a queued pull request, and how long it has
+## been quiet as a bar that fills towards its fade.
 static func card(data: Dictionary, selected: bool = false) -> Dictionary:
 	if data.is_empty():
 		return {}
 	var phase := str(data.get("phase", ""))
-	var color := Palette.state(phase)
+	var color: Color = Palette.state(phase) if Palette.STATES.has(phase) else Palette.kind("evaluation")
 	var total := int(data.get("total", 0))
-	var caption := {"name": str(data.get("name", "")), "color": color, "text": "%s · %s" % [phase, plural(total, "build")], "badge": "SELECTED" if selected else ""}
+	var caption := {"name": str(data.get("name", "")), "color": color, "text": "%s · %s" % [phase, ServerFacts.plural(total, "build")], "badge": "SELECTED" if selected else ""}
 	var counts: Dictionary = data.get("counts", {})
 	var active := sum(counts, ACTIVE)
 	var queued := sum(counts, QUEUED)
@@ -92,13 +117,22 @@ static func card(data: Dictionary, selected: bool = false) -> Dictionary:
 	rows.append(CardRows.pips("bad", bad, Palette.state("failed"), str(bad), "dot", tips.get("bad", [])))
 	var shards := int(data.get("shards", 0))
 	if shards > 0:
-		rows.append(CardRows.pips("shards", shards, Palette.SHARD, "%d · %d done" % [shards, int(data.get("ended_shards", 0))], "square", tips.get("shards", [])))
+		rows.append(CardRows.pips("shards", shards, Palette.SHARD, "%d · %d done" % [shards, int(data.get("ended_shards", 0))], "square", data.get("tips", {}).get("shards", [])))
 	var worker := str(data.get("worker", ""))
 	if worker:
-		rows.append(CardRows.dot("worker", Palette.WORKER, worker))
+		rows.append(CardRows.dot("worker", Palette.kind("worker"), worker))
+	var nodes: Array = data.get("nodes", [])
+	if not nodes.is_empty():
+		var cells: Array[Dictionary] = []
+		for entry in nodes:
+			cells.append(CardRows.tile(entry["color"], true, not bool(entry.get("shared", false)), false, PackedStringArray(entry.get("tip", []))))
+		rows.append(CardRows.tiles("nodes", cells, "%d" % nodes.size()))
 	var uploads := int(data.get("uploads", 0))
 	if uploads > 0:
-		rows.append(CardRows.pips("uploads", uploads, Palette.CACHE, str(uploads), "dot", tips.get("uploads", [])))
+		rows.append(CardRows.pips("uploads", uploads, Palette.kind("cache"), str(uploads), "dot", data.get("tips", {}).get("uploads", [])))
+	var link: Dictionary = data.get("queue", {})
+	if not link.is_empty():
+		rows.append(QueueFacts.pip_row(link))
 	var idle := float(data.get("idle", 0.0))
-	rows.append(CardRows.bar("quiet", idle / maxf(float(data.get("fade", 1.0)), 1.0), FactCard.DIM, CardRows.age(idle), PackedStringArray(["quiet for %s" % CardRows.age(idle), "fades after %s" % CardRows.age(float(data.get("fade", 0.0)))])))
-	return {"caption": caption, "rows": rows, "tooltip": "", "copy": {"what": "the evaluation's id", "text": str(data.get("id", ""))}}
+	rows.append(CardRows.bar("quiet", idle / maxf(float(data.get("fade", 1.0)), 1.0), ControlsPanel.DIM, CardRows.age(idle), PackedStringArray(["quiet for %s" % CardRows.age(idle), "fades after %s" % CardRows.age(float(data.get("fade", 0.0)))])))
+	return {"caption": caption, "rows": rows, "tooltip": ""}
