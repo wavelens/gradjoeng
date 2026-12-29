@@ -8,7 +8,8 @@ extends RefCounted
 ## dashboard's first press, with the server's own confirm text and the exact command the second
 ## press runs), the notice line and what every press means. A press on an action's key arms it; the
 ## same key again while the window is open fires it; another key arms that one instead; `A` toggles
-## ARMED. Every step that changes something is a request for the control server, `{path, body}`,
+## ARMED. A control that changes nothing (`direct`) runs on the first press: its arm's answer sends
+## the fire, with no confirm and no window. Every step that changes something is a request for the control server, `{path, body}`,
 ## which the caller sends (ControlPoll.post) and answers through answer(). Pure, no nodes.
 
 const PATH_ARM := "/control/arm"
@@ -270,6 +271,13 @@ func activate(id: String, now: float) -> Dictionary:
 	return {"path": PATH_ARM, "body": {"control": action.id}}
 
 
+## Whether a control runs on its first press: it changes nothing and takes no text line, so there
+## is nothing to confirm (the arm still goes out, as the server's protocol asks, and its answer
+## sends the fire at once).
+static func direct(action: Controls.Action) -> bool:
+	return action != null and not action.mutates and not action.reason and action.prompt == ""
+
+
 ## Whether the action's button may be pressed: the server allows it, or the server only lacks the
 ## selection the console makes for it on the press (the highlighted body fits what it needs) and
 ## ARMED is on when the action changes something. The server's other guards stand.
@@ -286,8 +294,8 @@ func usable_hint(action: Controls.Action) -> String:
 	if not usable(action):
 		return action.hint
 	if not action.enabled:
-		return "selects %s first" % highlight["name"] + (", then arms" if action.two_press else "")
-	return "runs on the second press" if action.two_press else ""
+		return "selects %s first" % highlight["name"] + (", then arms" if action.two_press and not direct(action) else "")
+	return "runs on the second press" if action.two_press and not direct(action) else ""
 
 
 ## The select the server needs before the action can target the highlighted body: a highlighted
@@ -408,6 +416,12 @@ func answer(path: String, ok: bool, answer_: Dictionary, now: float) -> Dictiona
 	match path:
 		PATH_ARM:
 			var action := controls.action_of(str(answer_.get("control", "")))
+			if direct(action):
+				pending = null
+				awaiting = PATH_FIRE
+				_requested = action.id
+				_notify("", false, now)
+				return {"path": PATH_FIRE, "body": {"control": action.id}}
 			pending = Controls.pending_from(answer_, now, action.key if action else "")
 			pending.reason = action.reason if action else false
 			pending.prompt = action.prompt if action else ""

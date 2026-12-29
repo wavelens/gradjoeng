@@ -222,7 +222,6 @@ func test_the_outcome_line_sits_under_the_fired_control() -> void:
 	var panel_ := panel()
 	panel_.desk.press("i", 100.0)
 	panel_.desk.answer("/control/arm", true, {"control": "inspect", "target": "n1", "confirm": "lab: I inspects n1", "runs": "kubectl get pod w-n1", "seconds": 10.0}, 100.5)
-	panel_.desk.press("I", 101.0)
 	panel_.desk.answer("/control/fire", true, {"control": "inspect", "target": "n1", "started": true}, 101.5)
 	panel_.refresh(103.5)
 	equal(panel_.outcome_labels["inspect"].text, "↳ running… 2 s")
