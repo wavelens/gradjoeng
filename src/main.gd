@@ -906,7 +906,9 @@ func _on_list_closed() -> void:
 
 func _set_paused(value: bool) -> void:
 	paused = value
+	hud.flash("space: paused (workers, evaluations and builds stand still until space resumes)" if paused else "space: resumed, catching up")
 	for star in systems:
+		star.transmission.paused = paused
 		if star.file_source:
 			star.file_source.set_process(not paused)
 		elif not paused and star.metrics:

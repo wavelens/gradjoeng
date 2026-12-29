@@ -151,6 +151,8 @@ static func evaluation_rows(world: World) -> Array[Dictionary]:
 
 
 static func link_text(transmission: Transmission) -> Dictionary:
+	if transmission.paused:
+		return segment("PAUSED · space resumes", "warn", {"kind": "dot", "tone": "warn"})
 	if not transmission.connected:
 		return segment("NO SIGNAL", "bad", {"kind": "dot", "tone": "bad"})
 	if transmission.reconnecting > 0.0:

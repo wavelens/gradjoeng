@@ -1445,3 +1445,20 @@ func test_a_crowd_of_dots_moves_in_turns_and_still_arrives() -> void:
 	var hops: Array = small.evaluations["e2"].builds.values().map(func(build: Bodies.Build) -> float: return build.electron.hop)
 	small.update(0.1)
 	check(small.evaluations["e2"].builds.values().all(func(build: Bodies.Build) -> bool: return build.electron.hop > hops[build.index]), "a small evaluation moves every dot every step")
+
+
+func test_a_paused_world_lets_what_was_lit_fade() -> void:
+	var world := World.new()
+	world.apply(Effects.CacheStored.new("c1"))
+	var row := Fleet.Substitution.new()
+	row.build = "d1"
+	row.source = "cache.example"
+	row.kind = "upstream"
+	world.observe_substitutions([row])
+	var beacon: Substituters.Entry = world.substituters.ordered()[0]
+	equal(beacon.flash, 1.0, "a source the feed just named is lit")
+	var before := world.time
+	for i in 120:
+		world.settle(1.0 / 60.0)
+	check(beacon.flash < 0.02 and world.caches["c1"].flash < 0.02, "two paused seconds on it has faded: %.3f" % beacon.flash)
+	equal(world.time, before, "and no time has passed")

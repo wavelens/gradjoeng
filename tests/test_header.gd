@@ -176,3 +176,11 @@ func test_a_stale_feed_gets_a_calm_feed_row() -> void:
 	equal(labels(rows), ["x86", "feed", "evals", "link", "clock"])
 	equal(value(rows, "feed"), "fleet stale 73s", "a live feed's row carries its own staleness")
 	equal(rows[1]["segments"][0]["tone"], "warn", "calm amber, not an error")
+
+
+func test_a_paused_console_says_so_on_the_link_row() -> void:
+	var transmission := Transmission.new()
+	transmission.paused = true
+	equal([Header.link_text(transmission)["text"], Header.link_text(transmission)["tone"]], ["PAUSED · space resumes", "warn"])
+	transmission.paused = false
+	check(Header.link_text(transmission)["text"] != "PAUSED · space resumes", "and not once resumed")

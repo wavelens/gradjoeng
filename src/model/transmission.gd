@@ -15,6 +15,9 @@ const DEGRADED := 0.25
 const RATE_SMOOTHING := 0.5
 const UNITS := ["bps", "kbps", "Mbps", "Gbps", "Tbps"]
 
+## Whether the console is paused (space): the link row says so, since a paused console drops
+## what the stream and the polls bring.
+var paused := false
 var glitch := 0.0
 var connected := true
 ## Seconds the API polls have gone unanswered, 0 while they answer.
