@@ -435,6 +435,17 @@ func attach_controls(panel: ControlsPanel) -> void:
 
 
 ## A short line under the header box, fading over FLASH_SECONDS: a key that was heard says so.
+## While the console is paused: the clock's text as it stood (the header shows it instead of the
+## running time) and the real seconds of the frame (the engine's own are zero then; the panels'
+## slides still answer a key with it). "" and -1 otherwise.
+var frozen_clock := ""
+var frame_delta := -1.0
+
+
+func _frame_delta() -> float:
+	return frame_delta if frame_delta >= 0.0 else get_process_delta_time()
+
+
 func flash(text: String) -> void:
 	if _flash == null:
 		return
@@ -442,7 +453,7 @@ func flash(text: String) -> void:
 	_flash.position = Vector2(HEADER_AT.x, _header.position.y + _header.size.y + 6.0)
 	_flash.visible = true
 	_flash.modulate.a = 1.0
-	_flash_until = Time.get_unix_time_from_system() + FLASH_SECONDS
+	_flash_until = ApiSource.now() + FLASH_SECONDS
 
 
 func flashing() -> bool:
@@ -623,9 +634,9 @@ func _build_banner() -> void:
 func draw(world: World, transmission: Transmission, camera: Camera3D, fleet: Fleet = null, control: Dictionary = {}, feed_state: String = FeedGate.LIVE, controls_shown: bool = true) -> void:
 	_detections.track(world, camera)
 	set_title(world.title)
-	_last_rows = Header.rows(Time.get_time_string_from_system(), fleet, world, transmission, control, feed_state)
+	_last_rows = Header.rows(frozen_clock if frozen_clock else Time.get_time_string_from_system(), fleet, world, transmission, control, feed_state)
 	_fill_rows(_last_rows)
-	_step_slide(get_process_delta_time())
+	_step_slide(_frame_delta())
 	var legend := Header.legend(world, flat, feed_state in [FeedGate.WAITING, FeedGate.LIVE], controls_shown)
 	if _legend.text != legend:
 		_legend.text = legend
@@ -640,11 +651,11 @@ func draw(world: World, transmission: Transmission, camera: Camera3D, fleet: Fle
 	if _list:
 		_list.set_inset(bottom)
 	if _flash.visible:
-		var left := _flash_until - Time.get_unix_time_from_system()
+		var left := _flash_until - ApiSource.now()
 		_flash.modulate.a = clampf(left / FLASH_SECONDS * 2.0, 0.0, 1.0)
 		_flash.visible = left > 0.0
 	var log := log_over_tree()
-	var clock := Time.get_unix_time_from_system() - world.time if log else -1.0
+	var clock := ApiSource.now() - world.time if log else -1.0
 	var feed_rows := mini(fit_rows(_heights(_headlines), feed_room()), LOG_ROWS if log else World.MAX_HEADLINES)
 	var traffic_rows := mini(fit_rows(_heights(_messages), traffic_room()), LOG_ROWS if log else World.MAX_MESSAGES)
 	var feed_offset := log_offset("feed", world.headlines, feed_rows) if log else 0
@@ -658,7 +669,7 @@ func draw(world: World, transmission: Transmission, camera: Camera3D, fleet: Fle
 	if _feed_due("traffic", _feed_key(_messages, world.messages, traffic_rows, traffic_offset, traffic_width(), log), real):
 		_fill(_messages, world.messages, world.time, MESSAGE_FADE, Palette.message, world.describe, traffic_width(), false, log, traffic_offset, clock, true, traffic_rows)
 	place_feeds()
-	_fold_feeds(get_process_delta_time())
+	_fold_feeds(_frame_delta())
 	if _banner:
 		_banner.visible = world.banner > 0.0
 		_banner.modulate.a = world.banner

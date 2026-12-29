@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: MIT
 
 shader_type canvas_item;
+// The console's own clock (seconds; it stands while the console is paused), in place of TIME.
+global uniform float view_clock;
 
 uniform sampler2D screen : hint_screen_texture, filter_linear_mipmap, repeat_disable;
 uniform float distortion = 0.08;
@@ -41,14 +43,14 @@ float tear(float row, float seed) {
 
 vec2 downlink(vec2 uv, vec2 pixel_size, float seed) {
 	vec2 pixel = uv / pixel_size;
-	float wobble = (random(vec2(floor(pixel.y / 3.0), floor(TIME * 24.0))) - 0.5) * jitter;
+	float wobble = (random(vec2(floor(pixel.y / 3.0), floor(view_clock * 24.0))) - 0.5) * jitter;
 	uv.x += (tear(pixel.y, seed) + wobble) * pixel_size.x;
 	return uv;
 }
 
 void fragment() {
 	float aspect = SCREEN_PIXEL_SIZE.y / SCREEN_PIXEL_SIZE.x;
-	float seed = floor(TIME * RESEED);
+	float seed = floor(view_clock * RESEED);
 	vec2 uv = downlink(SCREEN_UV, SCREEN_PIXEL_SIZE, seed);
 	float spread = dispersion + glitch * 0.03;
 	vec3 color = vec3(
@@ -62,6 +64,6 @@ void fragment() {
 	color *= 1.0 - vignette * smoothstep(0.25, 1.05, length(offset) * 1.25);
 	color *= 1.0 - scanlines * (0.5 + 0.5 * sin(pixel.y * 3.14159));
 	color += step(0.99997, random(floor(pixel))) * 0.35;
-	color += (random(pixel * 0.731 + fract(TIME)) - 0.5) * (grain + glitch * 0.06);
+	color += (random(pixel * 0.731 + fract(view_clock)) - 0.5) * (grain + glitch * 0.06);
 	COLOR = vec4(color, 1.0);
 }

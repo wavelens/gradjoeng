@@ -34,8 +34,13 @@ static func rows(list: Variant) -> Array:
 	return list.filter(func(row): return row is Dictionary) if list is Array else []
 
 
+## The clock every poll, panel and countdown reads: the system's, or the moment the console was
+## paused at while it is paused (`frozen_at` >= 0), so nothing ages during a pause.
+static var frozen_at := -1.0
+
+
 static func now() -> float:
-	return Time.get_unix_time_from_system()
+	return frozen_at if frozen_at >= 0.0 else Time.get_unix_time_from_system()
 
 
 ## Seconds the API has failed to answer, 0 while it answers.

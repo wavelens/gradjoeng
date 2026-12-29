@@ -104,8 +104,13 @@ func at_home() -> bool:
 	return goal_yaw == 0.0 and goal_pitch == PITCH
 
 
+## While true the slow sway stands (a paused console): the camera moves only as it is told to.
+var still := false
+
+
 func follow(shake: float, delta: float) -> void:
-	_time += delta
+	if not still:
+		_time += delta
 	distance = lerpf(distance, goal_distance, 1.0 - exp(-delta / ZOOM_SETTLE))
 	var ease := 1.0 - exp(-delta / HOME_SETTLE)
 	yaw = lerp_angle(yaw, goal_yaw, ease)

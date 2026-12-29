@@ -20,6 +20,9 @@ const COST_KEY := 36
 const COST_EVERY := 20
 const COST_DROPS := {"worker": 6.0, "moon": 6.0, "evaluation": 22.0, "cache": 26.0, "ship": 8.0, "build": 6.0}
 
+## The random seed of every paused frame (the same numbers each frame: nothing drawn flickers).
+const PAUSE_SEED := 20260101
+
 var galaxy: Node3D:
 	get:
 		if galaxy == null:
@@ -40,6 +43,10 @@ var transmission: Transmission:
 	get:
 		return system.transmission
 var paused := false
+var _pause_ticks := 0
+## The shaders' clock (the global `view_clock`): the seconds the console ran unpaused.
+const VIEW_CLOCK := &"view_clock"
+var _view_clock := 0.0
 var file_source: FileSource:
 	get:
 		return system.file_source
@@ -359,6 +366,11 @@ func _shift() -> Vector3:
 
 
 func _process(delta: float) -> void:
+	if paused:
+		_paused_frame()
+		return
+	_view_clock += delta
+	RenderingServer.global_shader_parameter_set(VIEW_CLOCK, _view_clock)
 	for star in systems:
 		star.tick(delta, minf(delta, MAX_STEP), paused, PARENTS_EVERY)
 	focus.update(delta, Vector3.ZERO if flat else _focused_position())
@@ -401,6 +413,43 @@ func _process(delta: float) -> void:
 		controls_panel.refresh(ApiSource.now(), control_poll.failing_for() if control_poll else 0.0)
 	if celestial_list.visible and celestial_list.due(ApiSource.now()):
 		celestial_list.refresh(world, fleet_moons, ApiSource.now())
+	hud.set_system_box(_system_box())
+	hud.draw(world, transmission, rig, fleet if system.feed.shown() else null, control_state, system.feed.state(), control_poll != null)
+
+
+## A frame of a paused console. Nothing on screen moves or ages: the worlds do not step, no
+## feed, poll or stream answer is taken (the handlers drop them), every clock stands at the
+## moment of the pause (ApiSource.frozen_at, the header's clock) and the engine's time stands
+## too (the shaders', the timers'). What still answers is the operator: the camera (drag, zoom,
+## a pick, eased on the frame's real seconds), the hover boxes, the panels and the list. The
+## bodies are drawn again each frame from the standing worlds, for the camera's new place, with
+## the same random numbers every time so nothing flickers.
+func _paused_frame() -> void:
+	var ticks := Time.get_ticks_usec()
+	var real := clampf((ticks - _pause_ticks) / 1000000.0, 0.0, MAX_STEP)
+	_pause_ticks = ticks
+	hud.frame_delta = real
+	focus.update(real, Vector3.ZERO if flat else _focused_position())
+	rig.anchor = focus.centre
+	rig.follow(0.0, real)
+	seed(PAUSE_SEED)
+	for star in systems:
+		star.draw(rig.global_position, moon_overlay.visible, rig.global_basis.y)
+	moon_overlay.shift = _shift()
+	hud.set_shift(_shift())
+	moon_overlay.track(fleet_moons, fleet, rig, world.substituters)
+	if fleet_moons:
+		fleet_moons.hovered = _hovered_moon()
+	ring_labels.shift = _shift()
+	ring_labels.track(fleet_moons, rig, _focused_moons() if moon_overlay.visible else [], 0.0)
+	if cost_overlay.visible:
+		cost_overlay.tree = TreeLayout.blend > 0.5
+		cost_overlay.track(rig, _shift(), _cost_place)
+	_update_highlight()
+	effects_overlay.show_effects(effects, _locate, ApiSource.now())
+	effects_overlay.show_selection(_selection_spot(), ApiSource.now())
+	if controls_panel.visible:
+		controls_panel.refresh(ApiSource.now(), control_poll.failing_for() if control_poll else 0.0)
 	hud.set_system_box(_system_box())
 	hud.draw(world, transmission, rig, fleet if system.feed.shown() else null, control_state, system.feed.state(), control_poll != null)
 
@@ -733,6 +782,8 @@ func _on_events_absent(reason: String, star: StarSystem) -> void:
 ## backlog, only its newest few) and, after the first answer, each plays its class's effect on
 ## every body it names that the view has.
 func _on_events(answer: Dictionary, star: StarSystem) -> void:
+	if paused:
+		return  # a paused console takes nothing in; resuming asks again
 	var fresh := star.operator_events.ingest(answer)
 	if not star.events_primed:
 		star.events_primed = true
@@ -906,13 +957,34 @@ func _on_list_closed() -> void:
 
 func _set_paused(value: bool) -> void:
 	paused = value
-	hud.flash("space: paused (workers, evaluations and builds stand still until space resumes)" if paused else "space: resumed, catching up")
+	if paused:
+		# the clocks stand first, so the line that says so stands with them
+		ApiSource.frozen_at = Time.get_unix_time_from_system()
+		hud.frozen_clock = Time.get_time_string_from_system()
+		_pause_ticks = Time.get_ticks_usec()
+		Engine.time_scale = 0.0
+		rig.still = true
+		hud.flash("space: paused, nothing moves or updates until space resumes")
+	else:
+		ApiSource.frozen_at = -1.0
+		hud.frozen_clock = ""
+		hud.frame_delta = -1.0
+		Engine.time_scale = 1.0
+		rig.still = false
+		randomize()
+		hud.flash("space: resumed, reading the current state")
 	for star in systems:
 		star.transmission.paused = paused
 		if star.file_source:
 			star.file_source.set_process(not paused)
 		elif not paused and star.metrics:
 			_reload_worker_and_evaluation_state(star)
+		if not paused:
+			# what the pause dropped is asked for again: the fleet and the controls as they are now
+			if star.fleet_poll:
+				star.fleet_poll.poll()
+			if star.control_poll:
+				star.control_poll.poll()
 
 
 func _open_file(options: Cli, star: StarSystem) -> void:
@@ -999,6 +1071,8 @@ func _wire_fleet_panel(panel: FleetPanel) -> void:
 
 
 func _on_fleet(snapshot: Fleet, star: StarSystem) -> void:
+	if paused:
+		return  # a paused console takes nothing in; resuming asks again
 	star.feed.observe_answer()
 	if star.fleet_moons == null:
 		_show_fleet_layers(star)
@@ -1028,6 +1102,8 @@ func _on_fleet(snapshot: Fleet, star: StarSystem) -> void:
 
 ## The rows a lean feed serves beside its document: the substitutions and the cached builds.
 func _on_fleet_rows(kind: String, rows: Array, star: StarSystem) -> void:
+	if paused:
+		return  # a paused console takes nothing in; resuming asks again
 	if kind == "substitutions":
 		star.world.observe_substitutions(rows)
 	elif kind == "cached":
@@ -1058,6 +1134,8 @@ func _on_control_absent(reason: String, star: StarSystem) -> void:
 
 
 func _on_controls(snapshot: Controls, star: StarSystem) -> void:
+	if paused:
+		return  # a paused console takes nothing in; resuming asks again
 	star.controls = snapshot
 	_queue_modes(star)
 	if star != system:
@@ -1184,6 +1262,8 @@ func _job_build_of(job: Dictionary) -> String:
 
 ## The API's stream lands whole each time (the text so far): the window takes it as one document.
 func _on_log_stream(state: Dictionary, star: StarSystem) -> void:
+	if paused:
+		return  # a paused console takes nothing in; resuming asks again
 	if star != system:
 		return
 	var error: String = state["error"]
@@ -1194,6 +1274,8 @@ func _on_log_stream(state: Dictionary, star: StarSystem) -> void:
 
 
 func _on_log(state: Dictionary, star: StarSystem) -> void:
+	if paused:
+		return  # a paused console takes nothing in; resuming asks again
 	if star != system:
 		return
 	var error: String = LogTail.error_text(state["error"])

@@ -202,7 +202,7 @@ With `--events-url` (or `--url` through a bridge that serves `/events`; a server
 
 | Key | Action |
 |---|---|
-| `space` | Pause; afterwards a live view skips to the current state |
+| `Space` | Pause or resume. Paused, nothing on screen moves or updates (the worlds, the effects, the shaders, the clocks, the feeds and the polls all stand; the link row says `PAUSED`); the camera, the hover boxes, the panels and the list still answer. What arrives during a pause is dropped, and resuming reads the current state again (workers, active evaluations, the fleet feed, the controls); headlines of the paused time are not replayed |
 | `y` | Copy the shown card's id |
 | `[` / `]` | Page the output pane (a highlighted build's log, a control's answer) |
 | `\` | Follow the end of the log again, or hold the view |

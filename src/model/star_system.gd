@@ -169,8 +169,6 @@ func tick(delta: float, step: float, paused: bool, parents_every: int) -> void:
 	if not paused:
 		world.update(step)
 		queue_bodies.tick(step)
-	else:
-		world.settle(step)
 	transmission.update(delta)
 	if fleet_moons:
 		parents_tick += 1

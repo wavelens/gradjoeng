@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: MIT
 
 shader_type spatial;
+// The console's own clock (seconds; it stands while the console is paused), in place of TIME.
+global uniform float view_clock;
 render_mode unshaded, shadows_disabled;
 
 #include "res://src/shaders/noise.gdshaderinc"
@@ -64,12 +66,12 @@ void vertex() {
 }
 
 void fragment() {
-	float spin = TIME * rotation;
+	float spin = view_clock * rotation;
 	vec3 p = vec3(cos(spin) * local.x - sin(spin) * local.z, local.y, sin(spin) * local.x + cos(spin) * local.z);
 
-	float heat = temperature(p + flow(p, TIME * flow_speed) * 0.06, TIME);
+	float heat = temperature(p + flow(p, view_clock * flow_speed) * 0.06, view_clock);
 
-	float spots = smoothstep(0.62, 0.72, fbm3(p * 1.8 + vec3(4.0, 1.5, TIME * 0.002)));
+	float spots = smoothstep(0.62, 0.72, fbm3(p * 1.8 + vec3(4.0, 1.5, view_clock * 0.002)));
 	heat *= 1.0 - spots * 0.8;
 
 	float mu = clamp(dot(NORMAL, VIEW), 0.0, 1.0);

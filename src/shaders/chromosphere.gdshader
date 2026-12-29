@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: MIT
 
 shader_type spatial;
+// The console's own clock (seconds; it stands while the console is paused), in place of TIME.
+global uniform float view_clock;
 render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled;
 
 #include "res://src/shaders/billboard.gdshaderinc"
@@ -22,7 +24,7 @@ void fragment() {
 		discard;
 	}
 	vec2 around = p / max(length(p), 1e-4);
-	float spicules = noise3(vec3(around * 420.0, TIME * 0.3));
+	float spicules = noise3(vec3(around * 420.0, view_clock * 0.3));
 	float rim = exp(-(r - 1.0) * 180.0) * (0.5 + 0.9 * spicules);
 	ALBEDO = vec3(0.8, 0.06, 0.02) * rim * energy;
 	ALPHA = 1.0;

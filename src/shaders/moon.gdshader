@@ -8,6 +8,8 @@
 // terminator at the allocated share (phase), the pool's colour in the soil and on the lit limb,
 // dark when drained, red seams when down.
 shader_type spatial;
+// The console's own clock (seconds; it stands while the console is paused), in place of TIME.
+global uniform float view_clock;
 render_mode unshaded, cull_disabled, shadows_disabled;
 
 #include "res://src/shaders/billboard.gdshaderinc"
@@ -63,7 +65,7 @@ void fragment() {
 	float salt = fract(seed * 2.0);
 	vec3 normal = vec3(p.x, -p.y, sqrt(1.0 - r * r));
 	// the surface turns about the moon's axis, each at its own pace
-	float turn = TIME * (0.08 + 0.12 * salt);
+	float turn = view_clock * (0.08 + 0.12 * salt);
 	float c = cos(turn);
 	float s = sin(turn);
 	vec3 n = vec3(normal.x * c - normal.z * s, normal.y, normal.x * s + normal.z * c);
@@ -87,7 +89,7 @@ void fragment() {
 	if (cracked > 0.5) {
 		float seam = abs(p.y - 0.35 * sin(p.x * 6.0 + seed * 20.0)) + abs(p.x * 0.25 - 0.2 * sin(p.y * 9.0 + seed * 7.0)) * 0.6;
 		float crack = 1.0 - smoothstep(0.04, 0.09, seam);
-		color = mix(color, vec3(0.9, 0.18, 0.22), crack * (0.6 + 0.4 * sin(TIME * 3.0)));
+		color = mix(color, vec3(0.9, 0.18, 0.22), crack * (0.6 + 0.4 * sin(view_clock * 3.0)));
 	}
 	// the lit limb glows in the pool's colour, a thin atmosphere
 	color += tint.rgb * pow(1.0 - normal.z, 3.0) * 0.55 * lit * (1.0 - dark);

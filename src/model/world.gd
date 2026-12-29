@@ -270,16 +270,6 @@ func update(dt: float) -> void:
 	fx = alive + fx
 
 
-## A step of a paused console: nothing moves and no time passes, but what was lit fades, so a
-## body the feed lights while the console is paused (a substituter it just named) does not blaze
-## for the whole pause.
-func settle(dt: float) -> void:
-	core_flash *= pow(0.08, dt)
-	substituters.update(dt)
-	for cache in caches.values():
-		cache.flash *= pow(0.1, dt)
-
-
 ## A line of the operator's event stream joins the headlines as it comes (newest first, like the
 ## server's own), in its class's tone, with the bodies it names.
 func note(text: String, tone: String, indent: int = 0, refs: Array[Dictionary] = []) -> void:

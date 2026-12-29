@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: MIT
 
 shader_type spatial;
+// The console's own clock (seconds; it stands while the console is paused), in place of TIME.
+global uniform float view_clock;
 render_mode unshaded, shadows_disabled;
 
 #include "res://src/shaders/noise.gdshaderinc"
@@ -73,6 +75,6 @@ void fragment() {
 	vec3 rock = mix(BASALT, DUST, smoothstep(0.35, 0.65, grain)) * (0.7 + 0.3 * smoothstep(0.7, 1.1, length(here)));
 	vec3 color = rock * (SUNLIGHT * 1.3 * lambert + AMBIENT * (1.5 + heat));
 	color = mix(color, vec3(dot(color, vec3(0.299, 0.587, 0.114))), offline);
-	color *= 1.0 - 0.6 * offline * step(0.8, hash13(vec3(floor(FRAGCOORD.y / 3.0), floor(TIME * 24.0), 3.0)));
+	color *= 1.0 - 0.6 * offline * step(0.8, hash13(vec3(floor(FRAGCOORD.y / 3.0), floor(view_clock * 24.0), 3.0)));
 	ALBEDO = color * energy;
 }

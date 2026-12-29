@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: MIT
 
 shader_type canvas_item;
+// The console's own clock (seconds; it stands while the console is paused), in place of TIME.
+global uniform float view_clock;
 
 const int MAX_GLITCHES = 8;
 const float TEAR = 60.0;
@@ -36,7 +38,7 @@ void fragment() {
 	if (s <= 0.0) {
 		COLOR = texture(TEXTURE, UV);
 	} else {
-		float tick = floor(TIME * 30.0);
+		float tick = floor(view_clock * 30.0);
 		float row = floor(pixel.y / mix(3.0, 14.0, random(vec2(tick, 1.0))));
 		float tear = step(1.0 - s * 0.6, random(vec2(row, tick))) * (random(vec2(row, tick + 7.0)) - 0.5) * TEAR * s;
 		vec2 at = pixel + vec2(tear, 0.0);

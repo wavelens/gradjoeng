@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: MIT
 
 shader_type spatial;
+// The console's own clock (seconds; it stands while the console is paused), in place of TIME.
+global uniform float view_clock;
 render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled;
 
 #include "res://src/shaders/noise.gdshaderinc"
@@ -29,11 +31,11 @@ void vertex() {
 void fragment() {
 	float along = UV.x;
 	float across = abs(UV.y * 2.0 - 1.0);
-	float strands = pow(noise3(vec3(UV.y * 6.0, along * 6.0 - TIME * 0.35, COLOR.b * 7.0)), 2.0);
+	float strands = pow(noise3(vec3(UV.y * 6.0, along * 6.0 - view_clock * 0.35, COLOR.b * 7.0)), 2.0);
 	float body = pow(max(1.0 - across, 0.0), 2.5);
-	float flow = 0.5 + 0.5 * noise3(vec3(along * 18.0 - TIME * 0.8, COLOR.b * 5.0, 0.0));
+	float flow = 0.5 + 0.5 * noise3(vec3(along * 18.0 - view_clock * 0.8, COLOR.b * 5.0, 0.0));
 	float leg = 1.0 - abs(along * 2.0 - 1.0);
-	float ragged = reach + (noise3(vec3(COLOR.b * 11.0, TIME * 0.6, along * 3.0)) - 0.5) * FRONT;
+	float ragged = reach + (noise3(vec3(COLOR.b * 11.0, view_clock * 0.6, along * 3.0)) - 0.5) * FRONT;
 	float filled = 1.0 - smoothstep(ragged - FRONT, ragged, leg);
 	float settled = smoothstep(1.0, 1.0 + FRONT, reach);
 	float front = exp(-pow((leg - ragged + FRONT * 0.5) / (FRONT * 0.4), 2.0)) * (1.0 - settled);

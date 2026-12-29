@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: MIT
 
 shader_type spatial;
+// The console's own clock (seconds; it stands while the console is paused), in place of TIME.
+global uniform float view_clock;
 render_mode unshaded, cull_disabled, shadows_disabled;
 
 #include "res://src/shaders/billboard.gdshaderinc"
@@ -68,7 +70,7 @@ void vertex() {
 }
 
 vec2 torn(vec2 uv) {
-	float frame = floor(TIME * 24.0);
+	float frame = floor(view_clock * 24.0);
 	float tear = hash13(vec3(floor(uv.y * 14.0), frame, seed * 97.0));
 	return uv + vec2(step(0.55, tear) * (tear - 0.75) * 0.6 * offline, 0.0);
 }
@@ -85,15 +87,15 @@ void fragment() {
 	float lambert = dot(normal, light);
 	float day = smoothstep(-0.1, 0.3, lambert);
 
-	vec3 ground = turn(normal, TIME * spin + seed * 6.2831853);
+	vec3 ground = turn(normal, view_clock * spin + seed * 6.2831853);
 	vec3 origin = ground * 2.0 + seed * 23.0;
 	float height = fbm3(origin) * 0.75 + fbm3(origin * 3.1) * 0.35;
 	float sea = SEA + 0.12 * cpu;
 	float land = smoothstep(sea, sea + 0.015, height);
 	vec3 surface = terrain(ground, height, land, sea);
 
-	vec3 sky = turn(normal, TIME * spin * 1.7 + seed * 6.2831853 + 1.3);
-	float cloud = smoothstep(0.52, 0.78, fbm3(sky * 3.2 + seed * 11.0 + vec3(0.0, 0.0, TIME * 0.015)));
+	vec3 sky = turn(normal, view_clock * spin * 1.7 + seed * 6.2831853 + 1.3);
+	float cloud = smoothstep(0.52, 0.78, fbm3(sky * 3.2 + seed * 11.0 + vec3(0.0, 0.0, view_clock * 0.015)));
 	surface = mix(surface, vec3(1.0), cloud * 0.85);
 
 	vec3 color = surface * (SUNLIGHT * 1.15 * day * max(lambert, 0.0) + AMBIENT);
@@ -108,6 +110,6 @@ void fragment() {
 	float luma = dot(color, vec3(0.299, 0.587, 0.114));
 	color = mix(color, tint.rgb * luma * 2.2, loaded * 0.8);
 	color = mix(color, vec3(luma), offline);
-	color *= 1.0 - 0.6 * offline * step(0.8, hash13(vec3(floor(UV.y * 40.0), floor(TIME * 24.0), 3.0)));
+	color *= 1.0 - 0.6 * offline * step(0.8, hash13(vec3(floor(UV.y * 40.0), floor(view_clock * 24.0), 3.0)));
 	ALBEDO = color * energy;
 }

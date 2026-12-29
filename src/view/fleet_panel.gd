@@ -118,7 +118,7 @@ func _ready() -> void:
 
 func show_fleet(fleet: Fleet) -> void:
 	_fleet = fleet
-	_fleet.received = Time.get_unix_time_from_system()
+	_fleet.received = ApiSource.now()
 	_activity.observe(fleet, _fleet.received)
 	queue_redraw()
 
@@ -358,7 +358,7 @@ static func sparkline(trail: PackedInt32Array, size: Vector2) -> PackedVector2Ar
 
 
 func stale() -> bool:
-	return _fleet.received == 0.0 or Time.get_unix_time_from_system() - _fleet.received > STALE_AFTER * _interval
+	return _fleet.received == 0.0 or ApiSource.now() - _fleet.received > STALE_AFTER * _interval
 
 
 func age_text() -> String:
@@ -366,7 +366,7 @@ func age_text() -> String:
 		return "reconnecting %ds" % int(_outage)
 	if _fleet.received == 0.0:
 		return "waiting for feed"
-	var age := int(Time.get_unix_time_from_system() - _fleet.received)
+	var age := int(ApiSource.now() - _fleet.received)
 	return "stale %ds" % age if stale() else "polled %ds ago" % age
 
 
@@ -526,7 +526,7 @@ static func size_text(bytes: int) -> String:
 
 func _tooltip_under(mouse: Vector2) -> Array[Dictionary]:
 	if _strip_rect.has_point(mouse) and not _toggle_rect.has_point(mouse) and not _fleet.hosts.is_empty():
-		return strip_tooltip(Time.get_unix_time_from_system())
+		return strip_tooltip(ApiSource.now())
 	for puck in _pucks:
 		if mouse.distance_to(puck["center"]) <= PUCK + 3.0:
 			return job_tooltip(puck["job"])
@@ -560,7 +560,7 @@ static func host_tooltip(host: Fleet.Host, jobs: int, ring: PackedFloat32Array =
 func _draw() -> void:
 	_tiles.clear()
 	_pucks.clear()
-	var now := Time.get_unix_time_from_system()
+	var now := ApiSource.now()
 	var size := get_viewport_rect().size
 	var top := size.y - height()
 	draw_rect(Rect2(0, top, size.x, height()), BACKDROP)
