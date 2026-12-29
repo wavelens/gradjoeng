@@ -6,6 +6,8 @@ extends Node3D
 
 const TITLE := "Gradjöng Live View"
 const MAX_STEP := 0.1
+## Seconds of failing polls after which the event stream is dropped and reconnected.
+const STREAM_RESET_AFTER := 30.0
 ## Pixels the pointer may travel between press and release for a click.
 const CLICK_SLACK := 6.0
 ## Builds the view may hold before the pointer stops previewing them (a pick test over a flood of
@@ -23,7 +25,9 @@ var view: WorldView
 var hud: Hud
 var metrics: MetricsPoll
 var directory: NameDirectory
+var stream: WebSource
 var hide_private_names := false
+var _stream_reset := false
 var _press_at := Vector2.ZERO
 var _hover := {}
 
@@ -61,6 +65,7 @@ func _process(delta: float) -> void:
 	rig.follow(world.shake, delta)
 	view.draw(world, rig.global_position)
 	view.transmit(transmission)
+	_watch_link()
 	_sync_log()
 	_hover = _hovered()
 	var shown := Focus.highlighted(_hover, focus.kind, focus.id)
@@ -137,10 +142,23 @@ func _open_url(options: Cli) -> void:
 	for source: ApiSource in [metrics, directory]:
 		_listen_effect_source(source)
 	transmission.connected = false
-	var stream := WebSource.new(options.url, options.token)
+	stream = WebSource.new(options.url, options.token)
 	stream.connection_changed.connect(_on_connection_changed)
 	stream.event_received.connect(_on_event)
 	add_child(stream)
+
+
+## The telemetry readout shows how long the API polls have failed; a long outage drops the event
+## stream so it reconnects as soon as the link is back.
+func _watch_link() -> void:
+	if not metrics:
+		return
+	transmission.reconnecting = metrics.failing_for()
+	if transmission.reconnecting >= STREAM_RESET_AFTER and not _stream_reset:
+		_stream_reset = true
+		stream.reset()
+	elif transmission.reconnecting == 0.0:
+		_stream_reset = false
 
 
 func _fail(message: String) -> void:

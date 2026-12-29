@@ -23,9 +23,23 @@ var _first_outage_failure_printed := false
 func _init(base: String, token: String) -> void:
 	_url = Endpoints.events_url(base)
 	_headers = Endpoints.bearer(token)
-	_socket.inbound_buffer_size = 1 << 22
-	_socket.max_queued_packets = 1 << 14
-	_socket.heartbeat_interval = PING_INTERVAL
+	_socket = _new_socket()
+
+
+## Drops the socket and connects a fresh one: for a link that died without a close frame.
+func reset() -> void:
+	_socket.close()
+	_socket = _new_socket()
+	_set_connected(false)
+	_connect()
+
+
+func _new_socket() -> WebSocketPeer:
+	var socket := WebSocketPeer.new()
+	socket.inbound_buffer_size = 1 << 22
+	socket.max_queued_packets = 1 << 14
+	socket.heartbeat_interval = PING_INTERVAL
+	return socket
 
 
 func _ready() -> void:

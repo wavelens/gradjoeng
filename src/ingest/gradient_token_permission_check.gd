@@ -4,6 +4,9 @@
 
 class_name GradientTokenPermissionCheck
 extends HTTPRequest
+
+## Seconds the startup permission check waits for the server.
+const TIMEOUT := 20.0
 ## Check once at startup that Gradient accepts the token. Check that the key has live view permission.
 
 signal gradient_token_refused(message: String)
@@ -21,7 +24,7 @@ func _init(base: String, token: String) -> void:
 
 func _ready() -> void:
 	max_redirects = 0
-	timeout = ApiSource.TIMEOUT
+	timeout = TIMEOUT
 	request_completed.connect(_on_completed)
 	request(_url, _headers)
 
