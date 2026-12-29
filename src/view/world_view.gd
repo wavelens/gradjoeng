@@ -68,6 +68,11 @@ const ACTIVITY_GUIDE := 0.3
 const ACTIVITY_GUIDE_WIDTH := 0.6
 const ACTIVITY_LINK_DIM := 0.6
 const ACTIVITY_LINK_LIT := 1.0
+## A pull request's link: its strength while its activity is live and while only a finished
+## evaluation lingers (idle), and its width in screen pixels while live.
+const PR_LINK_LIVE := 0.9
+const PR_LINK_IDLE := 0.3
+const PR_LINK_PIXELS := 2.6
 const MARK_SEGMENTS := 20
 const STRIKES := 28.0
 const WARM := 0.85
@@ -112,6 +117,7 @@ var links := RibbonBatch.new(LINK_SHADER)
 ## phase, LinkDashes) and the links themselves (the owner sets them; none without a fleet feed).
 var activity_lanes := RibbonBatch.new(ACTIVITY_LANE_SHADER)
 var build_links: BuildLinks
+var pr_links: PrLinks
 var comets := SpriteBatch.new(COMET_SHADER, SpriteBatch.strip(Comet.TRAIL_SEGMENTS))
 var comet_heads := SpriteBatch.new(COMET_HEAD_SHADER)
 var orbits := SpriteBatch.new(ORBIT_SHADER, SpriteBatch.strip(ORBIT_SEGMENTS))
@@ -264,6 +270,7 @@ func draw(world: World, p_eye: Vector3, moons: FleetMoons = null) -> void:
 	if not flat:
 		_links(world)
 		_build_links(world, moons)
+		_pr_links(world, moons)
 	_orbits(world)
 	_ripples(world)
 	if not flat:
@@ -508,6 +515,59 @@ func _build_links(world: World, moons: FleetMoons) -> void:
 	for key in marked:
 		var mark: Array = marked[key]
 		_mark(mark[0], mark[1], mark[2], mark[3])
+
+
+## The pull requests' links (PrLinks): from each ship waiting at a gate a dashed lane in the
+## entry's state colour to each of its evaluations, to the workers evaluating or building for
+## them and to the fleet hosts with a running job for them, the same lane shader and dashes as
+## the activity links (LinkDashes, the period from the ship's own radius) over a faint guide,
+## marching from the ship to the activity; dim while the activity is idle (a finished
+## evaluation lingering), full and a little wider while it is live. A ship or a far body the
+## view has no position for draws nothing; nothing in the tree.
+func _pr_links(world: World, moons: FleetMoons) -> void:
+	if pr_links == null or queue_bodies == null or pr_links.links.is_empty():
+		return
+	var dressing := TreeLayout.dressing()
+	if dressing <= 0.0:
+		return
+	for link in pr_links.links.values():
+		if link.alpha <= 0.0:
+			continue
+		var found := queue_bodies.ship_of(link.ship)
+		if found.is_empty():
+			continue
+		var ship: QueueBodies.Ship = found["ship"]
+		var far := _pr_link_end(world, moons, link)
+		if far.is_empty():
+			continue
+		var from := TreeLayout.at("ship", link.ship, ship.at)
+		var to: Vector3 = far["at"]
+		var strength: float = link.alpha * ship.alpha() * float(far["alpha"]) * dressing
+		if strength <= 0.0:
+			continue
+		var color := tint(QueueFacts.color_of(ship.state))
+		var level := PR_LINK_LIVE if link.live else PR_LINK_IDLE
+		var width := PR_LINK_PIXELS if link.live else ACTIVITY_DASH_PIXELS
+		var guide := Color(color, strength * level * ACTIVITY_GUIDE)
+		activity_lanes.segment(from, to, guide, guide, width * ACTIVITY_GUIDE_WIDTH, -1.0, Vector2(0.0, 1.0), 1.0)
+		var dash := Color(color.lerp(Color.WHITE, 0.25 if link.live else 0.0), strength * level)
+		activity_lanes.segment(from, to, dash, dash, width, -1.0, Vector2(0.0, from.distance_to(to) / LinkDashes.period_for(SHIP_RADIUS)))
+
+
+## Where a pull request's link ends and how visible that body is ({at, alpha}; {} for a body
+## the view has not): the evaluation, the worker or the fleet moon it names.
+func _pr_link_end(world: World, moons: FleetMoons, link: PrLinks.Link) -> Dictionary:
+	match link.kind:
+		"evaluation":
+			var evaluation: Bodies.Evaluation = world.evaluations.get(link.target)
+			return {"at": evaluation.position, "alpha": evaluation.alpha} if evaluation else {}
+		"worker":
+			var worker: Bodies.Worker = world.workers.get(link.target)
+			return {"at": worker.position, "alpha": 1.0} if worker else {}
+		"moon":
+			var moon: FleetMoons.Moon = moons.moons.get(link.target) if moons else null
+			return {"at": moon.position, "alpha": moon.alpha} if moon else {}
+	return {}
 
 
 ## A level ring of ribbon segments around a body in the link's colour: the mark of the node or

@@ -115,6 +115,10 @@ class Queue:
 	var branch := ""
 	var label := ""
 	var tasks: PackedStringArray = []
+	## The task of each pull request the bridge knows (`pr_tasks`: the number as a string ->
+	## {task, task_id, evaluation, display}), queued or not: the console links a queued pull
+	## request to the evaluations of its task through it.
+	var pr_tasks := {}
 	var entries: Array[Dictionary] = []
 	## The entries that left the queue since the feed's last read (the bridge's `left`), each
 	## told merged from removed by the pull request itself, see _departure.
@@ -256,6 +260,7 @@ static func parse(snapshot: Variant) -> Fleet:
 		queue.branch = str(row.get("branch", ""))
 		queue.label = str(row.get("label", queue.project if queue.project else queue.repo))
 		queue.tasks = _names(row.get("tasks"))
+		queue.pr_tasks = _pr_tasks(row.get("pr_tasks"))
 		for entry in _rows(row.get("entries")):
 			queue.entries.append(_queue_entry(entry))
 		queue.entries.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["position"] < b["position"])
@@ -353,6 +358,21 @@ static func sibling_url(url: String, name: String) -> String:
 	var path := url.get_slice("?", 0).rstrip("/")
 	var cut := path.rfind("/")
 	return (path.left(cut) if cut > path.find("://") + 2 else path) + "/" + name
+
+
+## The feed's `pr_tasks` of a queue: the pull request's number (a string) -> its task's name and
+## id, the task's latest evaluation and its display name, every field a string; a row that is no
+## dictionary is dropped.
+static func _pr_tasks(raw: Variant) -> Dictionary:
+	var result := {}
+	if not raw is Dictionary:
+		return result
+	for number in raw:
+		var pr: Variant = raw[number]
+		if pr is Dictionary:
+			result[str(number)] = {"task": str(pr.get("task", "")), "task_id": str(pr.get("task_id", "")),
+				"evaluation": str(pr.get("evaluation", "")), "display": str(pr.get("task_display", ""))}
+	return result
 
 
 ## One queue entry as the feed serves it, every field typed and present.

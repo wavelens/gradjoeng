@@ -702,6 +702,7 @@ func _set_flat(on: bool, remember: bool = true) -> void:
 		star.view.set_flat(on)
 		if star.build_links:
 			star.build_links.settle()
+			star.pr_links.settle()
 	tree_overlay.show_links([])
 	if is_inside_tree():
 		_apply_visibility()

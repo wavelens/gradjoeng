@@ -40,6 +40,8 @@ var fleet_moons: FleetMoons:
 		world.moons = value
 ## The activity links from the evaluations to the fleet hosts building for them (from the fleet feed).
 var build_links := BuildLinks.new()
+## The queued pull requests' links to their evaluations, workers and hosts (PrLinks).
+var pr_links := PrLinks.new()
 var controls := Controls.new()
 var control_state := {}
 var operator_events := OperatorEvents.new()
@@ -74,6 +76,7 @@ func _init(p_index: int = 0, p_options: Cli.Connection = null) -> void:
 	position = offset_of(index)
 	view.with_environment = index == 0
 	view.build_links = build_links
+	view.pr_links = pr_links
 	world.links = build_links
 	world.title = title_of("", index, options.url)
 	add_child(view)
@@ -166,6 +169,8 @@ func tick(delta: float, step: float, paused: bool, parents_every: int) -> void:
 		fleet_moons.worker_ring = world.worker_ring
 		fleet_moons.update(step, worker_anchors())
 	build_links.update(step)
+	pr_links.observe(queue_bodies, fleet, world, build_links, world.time)
+	pr_links.update(step)
 	effects.tick(ApiSource.now())
 	var status := status_text(transmission.connected, transmission.reconnecting, refused)
 	if status_label.text != status:

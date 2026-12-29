@@ -249,3 +249,11 @@ func test_jobs_carry_the_evaluations_they_build_for_when_the_feed_says_so() -> v
 	equal(fleet.jobs[0].evaluations, [{"id": "e1", "build": "b1", "name": "hello-1.0", "shared": false}, {"id": "e2", "build": "b1", "name": "hello-1.0", "shared": true}],
 		"an entry without an id and junk are dropped; shared is told only by a true")
 	equal([fleet.jobs[1].evaluations, fleet.jobs[2].evaluations], [[], []], "an empty list and an older feed say the same: none known")
+
+
+func test_a_queues_pr_tasks_are_read_by_number_with_every_field_a_string() -> void:
+	var fleet := Fleet.parse({"nodes": [], "jobs": [], "merge_queues": [{"repo": "org/repo", "entries": [],
+		"pr_tasks": {"7": {"task": "pr-7", "task_id": "t-7", "evaluation": "e-7", "task_display": "PR 7 - fix"}, "8": "no", "9": {}}}]})
+	equal(fleet.queues.size(), 1)
+	equal(fleet.queues[0].pr_tasks, {"7": {"task": "pr-7", "task_id": "t-7", "evaluation": "e-7", "display": "PR 7 - fix"}, "9": {"task": "", "task_id": "", "evaluation": "", "display": ""}})
+	equal(Fleet.parse({"nodes": [], "jobs": [], "merge_queues": [{"repo": "org/repo", "pr_tasks": []}]}).queues[0].pr_tasks, {}, "a list is no table")
