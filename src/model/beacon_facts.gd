@@ -19,12 +19,20 @@ static func of(world: World, id: String) -> Dictionary:
 	var entry: Substituters.Entry = world.substituters.entries[id]
 	var folded: Bodies.Cache = world.caches.get(entry.folded) if entry.folded else null
 	return {"id": id, "name": entry.display, "kind": entry.kind, "kind_text": Substituters.kind_text(entry.kind), "color": entry.color,
-		"count": entry.count, "total": entry.total, "recent": Array(entry.recent), "folded": world.cache_label(folded) if folded else "",
+		"count": entry.count, "total": entry.total, "recent": Array(entry.recent), "notes": entry.notes.duplicate(), "folded": world.cache_label(folded) if folded else "",
 		"since_last": world.time - entry.last_streak if entry.count > 0 else -1.0, "unresolved": id == Substituters.UNRESOLVED}
 
 
 static func clip(name: String) -> String:
 	return name if name.length() <= NAME_CHARS else name.left(NAME_CHARS - 1) + "…"
+
+
+## A fetched name's tooltip: the name, where from, and what the feed said about the row.
+static func tip_of(name: String, source: String, notes: Dictionary) -> PackedStringArray:
+	var tip := PackedStringArray([name, "fetched from %s" % source])
+	if notes.has(name):
+		tip.append(str(notes[name]))
+	return tip
 
 
 ## The card: the caption (the source's name in its own colour, what kind of source it is), then
@@ -43,15 +51,16 @@ static func card(data: Dictionary) -> Dictionary:
 	var recent: Array = data.get("recent", [])
 	var source := str(data.get("name", ""))
 	var streak_tips := []
+	var notes: Dictionary = data.get("notes", {})
 	for name in recent:
-		streak_tips.append(PackedStringArray([str(name), "fetched from %s" % source]))
+		streak_tips.append(tip_of(str(name), source, notes))
 	rows.append(CardRows.pips("streaks", count, color, str(count), "dot", streak_tips))
 	if not recent.is_empty():
 		var names: Array[String] = []
 		var badge_tips := []
 		for name in recent.slice(0, RECENT):
 			names.append(clip(str(name)))
-			badge_tips.append(PackedStringArray([str(name), "fetched from %s" % source]))
+			badge_tips.append(tip_of(str(name), source, notes))
 		rows.append(CardRows.badges("recent", names, color, badge_tips))
 	var since := float(data.get("since_last", -1.0))
 	rows.append(CardRows.dot("last", color if since >= 0.0 else ControlsPanel.DIM, "%s ago" % CardRows.age(since) if since >= 0.0 else "none yet"))
@@ -61,6 +70,7 @@ static func card(data: Dictionary) -> Dictionary:
 	entry.count = count
 	entry.total = total
 	entry.recent = PackedStringArray(recent)
+	entry.notes = notes
 	var tooltip := PackedStringArray()
 	for line in Substituters.tooltip(entry):
 		tooltip.append(str(line["text"]))

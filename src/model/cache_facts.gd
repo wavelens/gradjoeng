@@ -40,8 +40,8 @@ static func of(world: World, fleet: Fleet, id: String) -> Dictionary:
 	var sources: Array[Dictionary] = []
 	for entry in world.substituters.folded_into(id):
 		for recent in entry.recent:
-			fetched_tips.append(PackedStringArray([str(recent), "fetched from %s" % entry.display]))
-		sources.append({"display": entry.display, "kind": entry.kind, "count": entry.count, "total": entry.total, "recent": Array(entry.recent)})
+			fetched_tips.append(BeaconFacts.tip_of(str(recent), entry.display, entry.notes))
+		sources.append({"display": entry.display, "kind": entry.kind, "count": entry.count, "total": entry.total, "recent": Array(entry.recent), "notes": entry.notes.duplicate()})
 	return {"id": id, "name": name, "landed": cache.landed, "inbound": inbound, "window": window,
 		"fetched": world.substituters.folded_count(id), "sources": sources, "uploads": uploads, "lit": cache.flash > LIT,
 		"stored_tips": stored_tips, "feed_tips": feed_tips, "fetched_tips": fetched_tips, "upload_tips": upload_tips}
@@ -76,6 +76,7 @@ static func card(data: Dictionary) -> Dictionary:
 		entry.count = int(source.get("count", 0))
 		entry.total = int(source.get("total", 0))
 		entry.recent = PackedStringArray(source.get("recent", []))
+		entry.notes = source.get("notes", {})
 		for line in Substituters.tooltip(entry):
 			tooltip.append(str(line["text"]))
 	return {"caption": caption, "rows": rows, "tooltip": "\n".join(tooltip)}

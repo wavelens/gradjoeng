@@ -46,6 +46,8 @@ class Entry:
 	var count := 0
 	var total := 0
 	var recent: PackedStringArray = []
+	## What the feed said about a recent name's row (note_of), by the name.
+	var notes := {}
 	var born := 0.0
 	var last_streak := 0.0
 	## The id of the binary cache body this source is folded into ("" for a stack of its own).
@@ -80,6 +82,23 @@ func observe(source: String, kind: String = "", now: float = 0.0) -> Entry:
 	return entry
 
 
+## A row's worker, dispatched job (its first eight characters) and signing keys, those it has.
+static func note_of(worker: String, dispatched_job: String, signed_by: PackedStringArray) -> String:
+	var parts := PackedStringArray()
+	if worker:
+		parts.append("worker " + worker)
+	if dispatched_job:
+		parts.append("job " + dispatched_job.left(8))
+	if not signed_by.is_empty():
+		parts.append("signed by " + ", ".join(signed_by))
+	return " · ".join(parts)
+
+
+## A recent name with what the feed said about its row.
+static func noted(entry: Entry, name: String) -> String:
+	return "%s · %s" % [name, entry.notes[name]] if entry.notes.has(name) else name
+
+
 ## The beacon a source belongs to: its own, or the unresolved beacon for an empty source, an
 ## unresolved row (by its kind, or by the label the feed gave it) and the beacon itself.
 static func id_of(source: String, kind: String = "") -> String:
@@ -90,7 +109,7 @@ static func id_of(source: String, kind: String = "") -> String:
 
 ## A streak leaves the source's stack: the stack lights and remembers the name (on the unresolved
 ## beacon the row's identifying label, after the name when there is one).
-func streak(source: String, kind: String, name: String, now: float) -> Entry:
+func streak(source: String, kind: String, name: String, now: float, note: String = "") -> Entry:
 	var entry := observe(source, kind, now)
 	entry.flash = 1.0
 	entry.count += 1
@@ -101,6 +120,11 @@ func streak(source: String, kind: String, name: String, now: float) -> Entry:
 		entry.recent.insert(0, name)
 		if entry.recent.size() > RECENT:
 			entry.recent.resize(RECENT)
+		if note:
+			entry.notes[name] = note
+		for old in entry.notes.keys():
+			if old not in entry.recent:
+				entry.notes.erase(old)
 	return entry
 
 
@@ -253,7 +277,10 @@ static func tooltip(entry: Entry) -> Array[Dictionary]:
 		counts += " · %d in the feed's window" % entry.total
 	lines.append({"text": counts, "dim": true})
 	if not entry.recent.is_empty():
-		lines.append_array(FleetPanel.list_lines("came from here:", entry.recent))
+		var names := PackedStringArray()
+		for name in entry.recent:
+			names.append(noted(entry, name))
+		lines.append_array(FleetPanel.list_lines("came from here:", names))
 	return FleetPanel.bounded(lines)
 
 
@@ -263,6 +290,8 @@ static func kind_text(kind: String) -> String:
 			return "upstream cache"
 		"cache":
 			return "cache of the instance"
+		"store":
+			return "a worker's own store"
 		UNRESOLVED:
 			return "no source named · each streak carries its label"
 		_:

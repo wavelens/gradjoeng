@@ -17,7 +17,7 @@ const LABELS := {"sun": "server", "worker": "worker", "exec": "exec job", "moon"
 ## What a cache is for, by where it stands: the instance's own (finished builds go there) or an
 ## upstream the instance fetches from. A source of the instance's own kind seen through the feed is
 ## labelled a binary cache too, never a substituter.
-const ROLES := {"cache": "the instance's binary cache: finished builds are pushed here", "upstream": "upstream substituter: paths fetched from here"}
+const ROLES := {"cache": "the instance's binary cache: finished builds are pushed here", "upstream": "upstream substituter: paths fetched from here", "store": "a worker's own store: paths fetched from it"}
 ## Builds listed at most, and only while a query narrows them.
 const BUILD_CAP := 200
 ## The states an evaluation's detail names first.

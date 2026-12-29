@@ -683,6 +683,10 @@ static func feed_label(build: Bodies.Build) -> String:
 	return "%s feed/%s" % [Substituters.UNRESOLVED, substitution_key(build).left(8)]
 
 
+static func _note(row: Fleet.Substitution) -> String:
+	return Substituters.note_of(row.worker, row.dispatched_job, row.signed_by) if row else ""
+
+
 ## A late row for a build that streaked from the unresolved beacon: the streak moves to the row's
 ## source (the beacon or the cache body it is folded into lights), the unresolved beacon loses it
 ## and its label, and the counts follow; the comet has flown, nothing flies again.
@@ -692,7 +696,7 @@ func _reattribute(row: Fleet.Substitution, label: String = "") -> void:
 	if substitutions["unresolved"] <= 0:
 		substitutions.erase("unresolved")
 	substitutions[row.kind] = int(substitutions.get(row.kind, 0)) + 1
-	substituters.streak(row.source, row.kind, row.name, time)
+	substituters.streak(row.source, row.kind, row.name, time, _note(row))
 	var cache := cache_for_source(row.source, row.cache_id if row.kind == "cache" else "")
 	if cache:
 		cache.flash = 1.0
@@ -709,6 +713,7 @@ func _streak(evaluation: Bodies.Evaluation, build: Bodies.Build, color: Color, r
 	var kind := row.kind if row else Substituters.UNRESOLVED
 	var source := row.source if row else feed_label(build)
 	var name := row.name if row else ""
+	var note := _note(row)
 	var tint := color
 	var from: Callable
 	var cache: Bodies.Cache = null
@@ -724,10 +729,10 @@ func _streak(evaluation: Bodies.Evaluation, build: Bodies.Build, color: Color, r
 		from = func() -> Vector3: return body.position
 		body.flash = 1.0
 		if row:
-			substituters.streak(source, kind, name, time)
+			substituters.streak(source, kind, name, time, note)
 			substituters.fold(source, body.id)
 	else:
-		var entry := substituters.streak(source, kind, name, time)
+		var entry := substituters.streak(source, kind, name, time, note)
 		tint = entry.color
 		from = func() -> Vector3: return entry.position
 		if entry.id == Substituters.UNRESOLVED and not unnamed:

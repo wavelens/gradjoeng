@@ -127,6 +127,21 @@ func test_a_source_the_totals_stop_listing_counts_none_and_the_unresolved_beacon
 	equal(sources.order, ["cache.nixos.org"], "no streak of its own and no longer counted")
 
 
+func test_a_row_s_worker_job_and_keys_show_in_the_hover_and_leave_with_its_name() -> void:
+	var sources := Substituters.new()
+	var note := Substituters.note_of("builder-1", "0123456789abcdef", PackedStringArray(["key-1"]))
+	equal(note, "worker builder-1 · job 01234567 · signed by key-1")
+	equal(Substituters.note_of("", "", PackedStringArray()), "")
+	var entry := sources.streak("fleet store", "store", "zlib-1.3", 1.0, note)
+	equal(Substituters.kind_text(entry.kind), "a worker's own store")
+	var texts := Substituters.tooltip(entry).map(func(line: Dictionary) -> String: return line["text"])
+	check(texts.any(func(text: String) -> bool: return "builder-1" in text), "the hover says which worker: %s" % [texts])
+	equal(Array(entry.recent), ["zlib-1.3"], "the name itself stays as it was")
+	for index in Substituters.RECENT:
+		sources.streak("fleet store", "store", "p%d" % index, 2.0)
+	equal(entry.notes, {})
+
+
 func test_every_unresolved_label_shares_one_beacon_that_remembers_the_labels() -> void:
 	var sources := Substituters.new()
 	var first := sources.streak("unresolved lab/node-1/01a2bc15/aaaaaaaaaaaa", "unresolved", "zlib-1.3", 1.0)

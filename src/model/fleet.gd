@@ -84,6 +84,11 @@ class Substitution:
 	var host := ""
 	var job := ""
 	var system := ""
+	## The worker the path was fetched by or from and its dispatched job, and the keys the
+	## source's narinfo was signed with.
+	var worker := ""
+	var dispatched_job := ""
+	var signed_by: PackedStringArray = []
 
 
 ## The status of a recently updated evaluation as the feed's database has it (the feed's
@@ -299,9 +304,16 @@ static func substitutions_of(list: Variant) -> Array[Substitution]:
 		substitution.host = str(row.get("host", ""))
 		substitution.job = str(row.get("job", ""))
 		substitution.system = str(row.get("system", ""))
+		substitution.worker = _text(row.get("worker"))
+		substitution.dispatched_job = _text(row.get("dispatched_job"))
+		substitution.signed_by = _names(row.get("signed_by"))
 		if substitution.build:
 			result.append(substitution)
 	return result
+
+
+static func _text(value: Variant) -> String:
+	return value if value is String else ""
 
 
 ## The feed's cached rows as Cached objects, a row without a build dropped.

@@ -223,6 +223,12 @@ func test_jobs_on_indexes_every_host_once_in_feed_order_and_starts_over_when_the
 	equal(fleet.groups().size(), 2, "groups follow a host added afterwards")
 
 
+func test_substitution_rows_carry_their_worker_job_and_keys() -> void:
+	var rows := Fleet.substitutions_of([{"build": "d1", "worker": "builder-1", "dispatched_job": "0123", "signed_by": ["key-1"]}, {"build": "d2", "worker": null, "signed_by": null}])
+	equal([rows[0].worker, rows[0].dispatched_job, Array(rows[0].signed_by)], ["builder-1", "0123", ["key-1"]])
+	equal([rows[1].worker, rows[1].dispatched_job, Array(rows[1].signed_by)], ["", "", []])
+
+
 func test_substitution_rows_carry_their_method_and_label_and_the_feed_its_unresolved_count() -> void:
 	var fleet := Fleet.parse({"polled_at": "t", "nodes": [], "jobs": [], "substitutions_unresolved": 2,
 		"substitutions": [{"build": "d1", "name": "x-1", "source": "unresolved lab/-/01a2bc15/aaaaaaaaaaaa", "kind": "Unresolved", "method": "unresolved", "label": "unresolved lab/-/01a2bc15/aaaaaaaaaaaa", "seq": 7},
