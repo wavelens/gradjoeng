@@ -9,6 +9,10 @@ extends RefCounted
 const SUN_RADIUS := 6.25
 const FLARE_COLOR := Color("ff5a1e")
 const WORKER_RING := 40.0
+## The workers' ring widens past WORKER_RING when they crowd it: neighbours keep WORKER_PITCH
+## apart (the chord between them: room for each worker's own orbits and its label on both sides),
+## so the ring grows with the count (ring_for) and `worker_ring` eases to it.
+const WORKER_PITCH := 14.0
 const WORKER_SPIN := 0.04
 const WORKER_ORBIT_MAX := 5.5
 const CACHE_ARC_CENTER := Vector3(0.0, 17.0, 0.0)
@@ -55,6 +59,8 @@ var core_flash := 0.0
 var calm := 0.0
 var drought := 0.0
 var workers := {}
+## The radius of the workers' ring now (ring_for the goal, eased in _update_workers).
+var worker_ring := WORKER_RING
 var removed_worker_times := {}
 var evaluations := {}
 var caches := {}
@@ -80,6 +86,14 @@ var banner: float:
 
 static func substituter_position() -> Vector3:
 	return Vector3(-SUBSTITUTER_RING * 0.82, 3.0, -SUBSTITUTER_RING * 0.57)
+
+
+## The radius of the ring `count` workers share: WORKER_RING, or wider so that neighbours stay
+## WORKER_PITCH apart (the chord between them).
+static func ring_for(count: int) -> float:
+	if count < 2:
+		return WORKER_RING
+	return maxf(WORKER_RING, WORKER_PITCH / (2.0 * sin(PI / count)))
 
 
 static func server_position() -> Vector3:
@@ -750,7 +764,17 @@ func _worker_orbit(worker_id: String) -> Orbit:
 	return Orbit.new(radius, randf_range(0.3, 0.9), randf() * TAU, Orbit.kepler_speed(radius, 1) * 1.3, randf() * TAU)
 
 
+## The workers on the ring (the proxies sit on their own ring inside it).
+func ring_workers() -> int:
+	var count := 0
+	for worker in workers.values():
+		if not worker.is_proxy_worker:
+			count += 1
+	return count
+
+
 func _update_workers(dt: float) -> void:
+	worker_ring = lerpf(worker_ring, ring_for(ring_workers()), minf(dt * 2.5, 1.0))
 	for worker in workers.values():
 		worker.angle += wrapf(worker.target - worker.angle, -PI, PI) * minf(dt * 2.5, 1.0)
 		worker.heat *= pow(0.25, dt)
@@ -813,7 +837,8 @@ func _retire(evaluation: Bodies.Evaluation) -> void:
 
 func _place_worker(worker: Bodies.Worker) -> void:
 	var angle := worker.angle + time * WORKER_SPIN
-	worker.position = Vector3(cos(angle), 0.0, sin(angle)) * (ProxyAsteroids.PROXY_RING if worker.is_proxy_worker else WORKER_RING)
+	var radius := worker_ring - (WORKER_RING - ProxyAsteroids.PROXY_RING) if worker.is_proxy_worker else worker_ring
+	worker.position = Vector3(cos(angle), 0.0, sin(angle)) * radius
 	var proxy := ProxyAsteroids.get_worker_proxy_body(self, worker)
 	if proxy:
 		worker.position = proxy.position.lerp(worker.position, Electron.ease_in_out(worker.attach_amount))

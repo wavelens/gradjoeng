@@ -1097,3 +1097,31 @@ func test_a_building_evaluation_shows_an_indicator_instead_of_the_word() -> void
 	equal(angles.size(), 3)
 	near(angles[1] - angles[0], TAU / 3.0, 1e-5, "spread evenly")
 	near(WorldView.spark_angles(1.0, 3, 2.6)[0], 2.6, 1e-5, "and spinning")
+
+
+func test_the_workers_ring_widens_with_the_crowd_so_neighbours_keep_their_pitch() -> void:
+	equal(World.ring_for(0), World.WORKER_RING)
+	equal(World.ring_for(1), World.WORKER_RING)
+	equal(World.ring_for(12), World.WORKER_RING, "a dozen workers still fit the resting ring")
+	var wide := World.ring_for(40)
+	check(wide > World.WORKER_RING, "forty workers widen it: %.1f" % wide)
+	near(2.0 * wide * sin(PI / 40), World.WORKER_PITCH, 1e-6, "neighbours sit a pitch apart along the chord")
+	check(World.ring_for(80) > wide, "and more widen it further")
+	var world := World.new()
+	for i in 40:
+		world.apply(Effects.WorkerMessage.new("w%d" % i, false, "request_job", 0))
+	equal(world.ring_workers(), 40)
+	equal(world.worker_ring, World.WORKER_RING, "the ring starts at rest")
+	step(world, 4.0)
+	near(world.worker_ring, wide, 0.05, "and eases out to the crowd's ring")
+	for worker in world.workers.values():
+		near(worker.position.length(), world.worker_ring, 0.05, "every worker rides the eased ring")
+	world.apply(Effects.WorkerMessage.new("p1", false, "request_job", 0))
+	world.workers["p1"].is_proxy_worker = true
+	equal(world.ring_workers(), 40, "a proxy is not on the ring")
+	step(world, 0.1)
+	near(world.workers["p1"].position.length(), world.worker_ring - (World.WORKER_RING - ProxyAsteroids.PROXY_RING), 0.05, "a proxy keeps its place inside the ring")
+	for i in 36:
+		world.apply(Effects.WorkerMessage.new("w%d" % i, true, "request_job", 0))
+	step(world, 2.0)
+	check(world.worker_ring < wide, "workers leaving: the ring eases back in")

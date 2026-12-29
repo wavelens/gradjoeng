@@ -97,3 +97,17 @@ func test_labels_stay_screen_sized_through_a_zoom() -> void:
 	near(LabelPool.scale_for(CameraRig.DISTANCE / 4.0, CameraRig.DISTANCE), 0.25, 1e-6, "four times closer, a quarter the world size")
 	equal(LabelPool.scale_for(0.0, CameraRig.DISTANCE), LabelPool.SCALE_RANGE.x, "never vanishes")
 	equal(LabelPool.scale_for(1e9, CameraRig.DISTANCE), LabelPool.SCALE_RANGE.y, "never explodes")
+
+
+func test_a_wider_workers_ring_slides_the_camera_out_by_the_same_share() -> void:
+	near(CameraRig.ring_distance(40.0, 40.0), CameraRig.DISTANCE, 1e-6, "the resting ring keeps the resting framing")
+	near(CameraRig.ring_distance(20.0, 40.0), CameraRig.DISTANCE, 1e-6, "never closer than it")
+	near(CameraRig.ring_distance(60.0, 40.0), CameraRig.DISTANCE * 1.5, 1e-6, "half again as wide a ring: half again as far")
+	equal(CameraRig.ring_distance(1e6, 40.0), CameraRig.DISTANCE_RANGE.y, "never farther than the range")
+	var rig := CameraRig.new()
+	near(rig.fit_ring(40.0, 40.0), CameraRig.DISTANCE, 1e-6)
+	var far := rig.fit_ring(60.0, 40.0)
+	near(rig.goal_distance, far, 1e-6, "the goal the follow eases to")
+	rig.zoom_to(CameraRig.notch(rig.goal_distance, true))
+	check(rig.goal_distance < far, "a wheel notch afterwards still moves it")
+	rig.free()
