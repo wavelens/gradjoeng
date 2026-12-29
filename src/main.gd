@@ -826,6 +826,9 @@ func _open_url(pair: Cli.Connection, star: StarSystem) -> void:
 	star.directory = NameDirectory.new(pair.url, pair.token, pair.hide_private_names, star.world)
 	for source: ApiSource in [star.metrics, star.directory]:
 		_listen_effect_source(source, star)
+	if not pair.hide_private_names:
+		star.details = EvaluationDetails.new(pair.url, pair.token)
+		_listen_effect_source(star.details, star)
 	star.transmission.connected = false
 	star.stream = WebSource.new(pair.url, pair.token)
 	star.stream.connection_changed.connect(_on_connection_changed.bind(star))

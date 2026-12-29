@@ -427,7 +427,11 @@ static func _moon(moon: FleetMoons.Moon, color: Color = Palette.kind("moon")) ->
 
 
 static func _evaluation(world: World, evaluation: Bodies.Evaluation) -> Entry:
-	return _entry("evaluation", evaluation.id, evaluation_name(world, evaluation), evaluation.phase, evaluation_detail(evaluation), Palette.state(evaluation.phase) if Palette.STATES.has(evaluation.phase) else Palette.kind("evaluation"))
+	var detail := evaluation_detail(evaluation)
+	var tag := EvaluationNaming.tag_of(evaluation.task_name, evaluation.task_display) if evaluation.described else ""
+	if tag:
+		detail = "%s · %s" % [tag, detail]
+	return _entry("evaluation", evaluation.id, evaluation_name(world, evaluation), evaluation.phase, detail, Palette.state(evaluation.phase) if Palette.STATES.has(evaluation.phase) else Palette.kind("evaluation"))
 
 
 ## A merge queue: its project as the name, the depth as the state, the head entry as the detail

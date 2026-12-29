@@ -188,6 +188,26 @@ class Names:
 		names = p_names
 
 
+## What an evaluation builds, from the API's page for it (EvaluationDetails): its task's name and
+## display name, the attributes it was asked for (EvaluationNaming.attrs_of), its repository and
+## its commit.
+class EvaluationDescribed:
+	var evaluation_id: String
+	var task_name: String
+	var task_display: String
+	var attrs: PackedStringArray
+	var repository: String
+	var commit: String
+
+	func _init(p_evaluation_id: String, p_task_name: String = "", p_task_display: String = "", p_attrs: PackedStringArray = PackedStringArray(), p_repository: String = "", p_commit: String = "") -> void:
+		evaluation_id = p_evaluation_id
+		task_name = p_task_name
+		task_display = p_task_display
+		attrs = p_attrs
+		repository = p_repository
+		commit = p_commit
+
+
 class CachesListed:
 	var caches: Dictionary
 

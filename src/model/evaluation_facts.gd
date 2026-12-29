@@ -31,7 +31,9 @@ static func of(world: World, id: String, fleet: Fleet = null, links: BuildLinks 
 		"shards": evaluation.shards.size(), "ended_shards": evaluation.ended_shards.size(), "uploads": evaluation.uploads.size(),
 		"worker": world.worker_label(worker) if worker else "", "idle": evaluation.idle,
 		"fade": world._get_evaluation_fade_delay(evaluation), "age": world.time - evaluation.born, "tips": tips_of(world, evaluation),
-		"queue": QueueFacts.link_of(fleet, world, id), "nodes": nodes_of(links, moons, id)}
+		"queue": QueueFacts.link_of(fleet, world, id), "nodes": nodes_of(links, moons, id),
+		"tag": EvaluationNaming.tag_of(evaluation.task_name, evaluation.task_display) if evaluation.described else "",
+		"source": evaluation.source, "attrs": evaluation.attrs}
 
 
 ## The fleet hosts an evaluation builds on: [{node, jobs, builds, shared, color, tip}] by node name.
@@ -95,6 +97,16 @@ static func sum(counts: Dictionary, states: Array) -> int:
 ## when its own dispatch builds there, plain for a shared build), a pip per cache uploaded to, its merge-queue entry as a pip in the
 ## entry's state colour when the evaluation stands for a queued pull request, and how long it has
 ## been quiet as a bar that fills towards its fade.
+## The task row's text: the task's tag and the source (`Build Requests · shop @ 9f1c2d3`), either
+## alone, "" without both (the row is left out).
+static func task_text(tag: String, source: String) -> String:
+	var parts := PackedStringArray()
+	for part in [tag, source]:
+		if part:
+			parts.append(part)
+	return " · ".join(parts)
+
+
 static func card(data: Dictionary, selected: bool = false) -> Dictionary:
 	if data.is_empty():
 		return {}
@@ -110,6 +122,10 @@ static func card(data: Dictionary, selected: bool = false) -> Dictionary:
 	var done := good + bad + int(counts.get("skipped", 0))
 	var rows: Array[Dictionary] = []
 	rows.append(CardRows.bar("done", float(done) / float(maxi(total, 1)), Palette.state("failed") if bad > 0 else Palette.state("completed"), "%d/%d" % [done, total]))
+	var task_row := task_text(str(data.get("tag", "")), str(data.get("source", "")))
+	if task_row:
+		var attrs: PackedStringArray = data.get("attrs", PackedStringArray())
+		rows.append(CardRows.dot("task", Palette.kind("evaluation"), task_row, attrs))
 	var tips: Dictionary = data.get("tips", {})
 	rows.append(CardRows.pips("active", active, Palette.state("building"), str(active), "dot", tips.get("active", [])))
 	rows.append(CardRows.pips("queued", queued, Palette.state("queued"), str(queued), "dot", tips.get("queued", [])))

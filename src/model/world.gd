@@ -202,6 +202,8 @@ func apply(effect: Variant) -> void:
 		_query_caches()
 	elif effect is Effects.Names:
 		_resolve(effect.names)
+	elif effect is Effects.EvaluationDescribed:
+		_describe(effect)
 	elif effect is Effects.CachesListed:
 		_list_caches(effect.caches)
 	elif effect is Effects.Headline:
@@ -295,6 +297,21 @@ func _resolve(resolved: Dictionary) -> void:
 				bodies[id].born = time
 		if evaluations.has(id):
 			evaluations[id].label = name
+
+
+## The API's page for an evaluation names it by what it builds (EvaluationNaming): the label,
+## the headlines' name for it and its card's tag and source follow; an evaluation the world no
+## longer shows is left alone.
+func _describe(described: Effects.EvaluationDescribed) -> void:
+	var evaluation: Bodies.Evaluation = evaluations.get(described.evaluation_id)
+	if evaluation == null:
+		return
+	evaluation.task_name = described.task_name
+	evaluation.task_display = described.task_display
+	evaluation.attrs = described.attrs
+	evaluation.source = EvaluationNaming.source_of(described.repository, described.commit)
+	evaluation.described = true
+	_resolve({evaluation.id: EvaluationNaming.label_of(described.attrs, described.task_name, evaluation.id)})
 
 
 func move_body_name_into_logs(id: String) -> void:

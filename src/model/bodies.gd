@@ -199,6 +199,14 @@ class Evaluation:
 	var idle := 0.0
 	var alpha := 1.0
 	var born: float
+	## What the API says the evaluation builds (EvaluationDescribed, once `described`): its task's
+	## name and display name, the attributes it was asked for (shortened), and its source
+	## (repository and commit, EvaluationNaming.source_of). The label is made from them.
+	var described := false
+	var task_name := ""
+	var task_display := ""
+	var attrs: PackedStringArray = []
+	var source := ""
 
 	var position: Vector3:
 		get:

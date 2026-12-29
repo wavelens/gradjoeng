@@ -42,6 +42,8 @@ var fleet_moons: FleetMoons:
 var build_links := BuildLinks.new()
 ## The queued pull requests' links to their evaluations, workers and hosts (PrLinks).
 var pr_links := PrLinks.new()
+## What each evaluation builds, from the API (names the evaluations; none with private names hidden).
+var details: EvaluationDetails
 var controls := Controls.new()
 var control_state := {}
 var operator_events := OperatorEvents.new()
@@ -171,6 +173,8 @@ func tick(delta: float, step: float, paused: bool, parents_every: int) -> void:
 	build_links.update(step)
 	pr_links.observe(queue_bodies, fleet, world, build_links, world.time)
 	pr_links.update(step)
+	if details:
+		details.want(world.evaluations.keys())
 	effects.tick(ApiSource.now())
 	var status := status_text(transmission.connected, transmission.reconnecting, refused)
 	if status_label.text != status:
