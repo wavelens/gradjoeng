@@ -24,7 +24,9 @@ float bayer(vec2 pixel) {
 
 void vertex() {
 	vec3 center = (VIEW_MATRIX * vec4(MODEL_MATRIX[3].xyz, 1.0)).xyz;
-	light = normalize((VIEW_MATRIX * vec4(sun, 1.0)).xyz - center);
+	vec3 to_sun = (VIEW_MATRIX * vec4(sun, 1.0)).xyz - center;
+	// the sun's own disc (the tree view) is lit from the front, not from itself
+	light = length(to_sun) > 1e-4 ? normalize(to_sun) : vec3(0.0, 0.0, 1.0);
 	billboard(MODELVIEW_MATRIX, VIEW_MATRIX, INV_VIEW_MATRIX, MODEL_MATRIX);
 	tint = COLOR;
 	core = INSTANCE_CUSTOM.x;

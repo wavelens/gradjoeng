@@ -231,6 +231,7 @@ func _apply_flat() -> void:
 	if _environment_node:
 		_environment_node.environment = _flat_environment if flat else _show_environment
 	sun.material_override = _flat_sun_material if flat else _sun_material
+	sun.visible = not flat
 	chromosphere.visible = not flat
 	lens.visible = not flat and lens_on
 	for batch in [glows, planets, fleet_moons, ribbons, links, activity_lanes, comets, comet_heads, prominences, labels]:
@@ -651,10 +652,16 @@ func _echoes(world: World) -> void:
 
 
 ## The sun sits where the server is (the origin, or its row of the tree, shrunk to the row).
+## The sun: its sphere in the solar system; in the tree a disc from the bodies batch (a
+## screen-aligned billboard like every other row's glyph), since a sphere seen off the camera's
+## axis projects as an ellipse shifted from its centre, which the row's selection ring and
+## label sit on.
 func _server(world: World) -> void:
 	var centre := World.server_position()
 	sun.position = centre
 	sun.scale = Vector3.ONE * (TreeLayout.radius("sun", World.SUN_RADIUS) / World.SUN_RADIUS)
+	if flat:
+		bodies.add(centre, TreeLayout.radius("sun", World.SUN_RADIUS), Color(tint(Palette.KINDS["sun"]), 1.0), Color(0, 0, 0, 0))
 	chromosphere.position = centre
 	chromosphere.material_override.set_shader_parameter("energy", (1.0 + world.core_flash * 0.3) * (1.0 - 0.8 * dim))
 	for flare in world.fx:

@@ -215,3 +215,22 @@ func test_a_switch_between_the_views_clears_the_other_views_lines_at_once() -> v
 	view.draw(world, Vector3(0, 0, 80), moons)
 	check(view.activity_lanes._count > 0 and view.links.visible, "back in the solar system the lines return on the next frame")
 	view.free()
+
+
+func test_the_trees_sun_is_a_screen_aligned_disc_not_the_sphere() -> void:
+	var view := WorldView.new()
+	var root: Node = Engine.get_main_loop().root
+	root.add_child(view)
+	var world := World.new()
+	view.draw(world, Vector3(0, 0, 80))
+	check(view.sun.visible, "the solar system shows the sun's sphere")
+	var spheres_only: int = view.bodies._count
+	view.set_flat(true)
+	view.draw(world, Vector3(0, 0, 80))
+	check(not view.sun.visible, "the tree hides the sphere: off the camera's axis it would project as a shifted ellipse")
+	equal(view.bodies._count, spheres_only + 1, "and draws the sun as one disc of the bodies batch (a billboard in the view plane, a true circle anywhere on screen)")
+	view.set_flat(false)
+	view.draw(world, Vector3(0, 0, 80))
+	check(view.sun.visible, "and back")
+	root.remove_child(view)
+	view.free()
