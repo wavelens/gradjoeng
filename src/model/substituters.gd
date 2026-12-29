@@ -24,15 +24,10 @@ const UNRESOLVED := "unresolved"
 const UNRESOLVED_LINGER := 120.0
 ## Names a beacon's hover lists, newest first.
 const RECENT := 12
-## Words a glyph skips: the part of a name that tells the sources apart comes first.
-const GENERIC := ["cache", "org", "com", "io", "net", "www", "the", "a", "binary"]
-
-
 class Entry:
 	var id := ""
 	var display := ""
 	var kind := ""
-	var glyph := ""
 	var color := Color.WHITE
 	var index := 0
 	var _orbit := Vector3.ZERO
@@ -58,7 +53,7 @@ var entries := {}
 var order: Array[String] = []
 
 
-## The source's entry, made on its first use: the next colour of the palette, its glyph, a slot in
+## The source's entry, made on its first use: the next colour of the palette, a slot in
 ## the band; every stack moves to its new slot when a source is added.
 func observe(source: String, kind: String = "", now: float = 0.0) -> Entry:
 	var id := id_of(source, kind)
@@ -71,7 +66,6 @@ func observe(source: String, kind: String = "", now: float = 0.0) -> Entry:
 	entry.id = id
 	entry.display = id
 	entry.kind = kind
-	entry.glyph = glyph_of(id)
 	entry.index = order.size()
 	entry.color = color_of(entry.index)
 	entry.born = now
@@ -237,22 +231,6 @@ static func color_of(index: int) -> Color:
 ## The source's slot: the near half of the cache band, the stacks spread evenly along it.
 static func position_of(index: int, count: int) -> Vector3:
 	return Bodies.band_slot(index, maxi(count, 1), false)
-
-
-## Two letters that tell a source apart: the first word of its name that is not generic
-## (`cache.nixos.org` -> `Ni`, `FlakeHub` -> `Fl`, `our cache` -> `Ou`), `?` for an empty name.
-static func glyph_of(display: String) -> String:
-	var words := display.replace(".", " ").replace("-", " ").replace("_", " ").replace("/", " ").split(" ", false)
-	var picked := ""
-	for word in words:
-		if word.to_lower() not in GENERIC:
-			picked = word
-			break
-	if picked.is_empty() and not words.is_empty():
-		picked = words[0]
-	if picked.is_empty():
-		return "?"
-	return picked.left(2).capitalize() if picked.length() > 1 else picked.to_upper()
 
 
 ## The legend's text: every source with its session count (and the feed's total when it is

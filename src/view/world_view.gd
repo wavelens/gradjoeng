@@ -722,9 +722,9 @@ static func spark_angles(time: float, count: int, spin: float) -> Array[float]:
 
 ## The binary caches substituted from, one stack per source seen so far, in the band beside the
 ## instance's satellites: platters in the source's own colour that light as a streak leaves them,
-## the glyph above and the name beneath.
-## The sources' stacks, each with its glyph over it and its name under it; a stack whose source
-## has no body any more (folded into a binary cache's) is hidden, never left floating unlabelled.
+## the name beneath in that colour (no code over it: the name and the colour tell the sources
+## apart). A stack whose source has no body any more (folded into a binary cache's) is hidden,
+## never left floating unlabelled.
 func _substituters(world: World) -> void:
 	var shown := {}
 	for entry in world.substituters.ordered():
@@ -733,7 +733,6 @@ func _substituters(world: World) -> void:
 		var color: Color = entry.color
 		glows.add(at, 1.2 + flash * 1.8, Palette.shade(color, 0.25 + flash * 0.7))
 		_stack(entry.id).place(at, world.time, 0.0 if flat else flash, tint(color), CacheStack.SIZE * TreeLayout.radius("beacon", SUBSTITUTER_RADIUS) / SUBSTITUTER_RADIUS)
-		labels.show_text(entry.glyph, at + Vector3.UP * 1.7, Color(color, 0.6 + flash * 0.4), SUBSTITUTER_TEXT * 0.9)
 		labels.show_text(entry.display, at + Vector3.DOWN * 1.7, Color(color, 0.45 + flash * 0.55), SUBSTITUTER_TEXT)
 		shown[entry.id] = true
 	for id in stacks:

@@ -10,7 +10,7 @@ func test_a_source_appears_the_first_time_it_is_used() -> void:
 	check(sources.is_empty())
 	var entry := sources.streak("cache.nixos.org", "upstream", "hello-2.12", 3.0)
 	equal(sources.order, ["cache.nixos.org"])
-	equal([entry.display, entry.kind, entry.glyph, entry.index, entry.born], ["cache.nixos.org", "upstream", "Ni", 0, 3.0])
+	equal([entry.display, entry.kind, entry.index, entry.born], ["cache.nixos.org", "upstream", 0, 3.0])
 	equal(entry.color, Substituters.PALETTE[0], "the first colour of the palette")
 	equal([entry.count, Array(entry.recent), entry.flash], [1, ["hello-2.12"], 1.0])
 	near(Vector2(entry.position.x, entry.position.z).length(), Bodies.CACHE_BAND_RADIUS, 0.001, "its stack sits on the cache band's circle")
@@ -27,7 +27,6 @@ func test_a_second_source_gets_the_next_colour_and_both_move_to_their_slots() ->
 	equal([first.index, second.index], [0, 1])
 	equal(second.color, Substituters.PALETTE[1])
 	check(first.color != second.color, "a different colour")
-	equal(second.glyph, "Fl")
 	equal(first.position, Substituters.position_of(0, 2), "the first beacon moved over to make room")
 	equal(second.position, Substituters.position_of(1, 2))
 	check(first.position.distance_to(second.position) > 1.0, "the stacks do not overlap")
@@ -49,7 +48,6 @@ func test_a_repeat_uses_the_existing_entry() -> void:
 func test_an_empty_source_is_the_unresolved_beacon_and_the_palette_wraps() -> void:
 	var sources := Substituters.new()
 	equal(sources.observe("").id, Substituters.UNRESOLVED)
-	equal(sources.observe("").glyph, "Un")
 	for i in Substituters.PALETTE.size() + 1:
 		sources.observe("source %d" % i)
 	equal(sources.ordered().size(), Substituters.PALETTE.size() + 2)
@@ -83,10 +81,6 @@ func test_the_unresolved_beacon_leaves_once_named_or_long_quiet_unless_the_feed_
 	equal([sources.entries["FlakeHub"].count, Array(sources.entries["FlakeHub"].recent)], [0, []], "a named unstreak forgets the name")
 	sources.forget("nobody")
 	equal(sources.order.size(), 2, "forgetting a stranger is nothing")
-
-
-func test_glyphs_skip_generic_words() -> void:
-	equal(["cache.nixos.org", "FlakeHub", "our cache", "cache.flakehub.com", "binary cache", "a", ""].map(Substituters.glyph_of), ["Ni", "Fl", "Ou", "Fl", "Bi", "A", "?"])
 
 
 func test_recent_names_are_bounded_and_totals_reach_the_legend() -> void:
@@ -148,7 +142,7 @@ func test_every_unresolved_label_shares_one_beacon_that_remembers_the_labels() -
 	var second := sources.streak("unresolved lab/-/01a2bc16/bbbbbbbbbbbb", "unresolved", "", 2.0)
 	check(first == second, "one beacon for every unresolved row, whatever its label")
 	equal(sources.order, [Substituters.UNRESOLVED])
-	equal([first.kind, first.count, first.glyph], ["unresolved", 2, "Un"])
+	equal([first.kind, first.count], ["unresolved", 2])
 	equal(Array(first.recent), ["unresolved lab/-/01a2bc16/bbbbbbbbbbbb", "zlib-1.3 · unresolved lab/node-1/01a2bc15/aaaaaaaaaaaa"], "the identifying labels, newest first, after the name when there is one")
 	equal(Substituters.id_of("unresolved feed/01a2bc17"), Substituters.UNRESOLVED, "a label of the console's own belongs to the beacon too")
 	equal(Substituters.id_of("cache.nixos.org", "upstream"), "cache.nixos.org")
