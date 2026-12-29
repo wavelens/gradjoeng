@@ -617,10 +617,19 @@ func test_feed_names_the_source_and_the_build_streaks_from_that_beacon() -> void
 	equal(world.substitutions, {"upstream": 1})
 
 
+## A world past its initial state: the stream opened, the feed swept its substitutions since and
+## the settle ran out, so a substitution seen now is live work.
+static func settled(world: World) -> void:
+	world.stream_opened()
+	world.observe_substitutions([])
+	world.update(World.INITIAL_SETTLE + 0.1)
+	world.fx.clear()
+
+
 func test_with_a_feed_a_build_waits_for_its_source_then_falls_back_to_a_labelled_unresolved_streak() -> void:
 	var world := World.new()
 	world.apply(queued("e1"))
-	world.observe_substitutions([])
+	settled(world)
 	world.apply(Effects.BuildChanged.new("b1", "e1", "substituted", "d1"))
 	world.apply(Effects.BuildChanged.new("b2", "e1", "substituted", "d2"))
 	check(fx_of(world, Comet).is_empty(), "nothing streaks before the feed names the source")
@@ -1340,3 +1349,43 @@ func test_the_worker_ring_widens_so_neighbours_keep_their_pitch_and_the_evaluati
 	for evaluation in world.evaluations.values():
 		check(evaluation.position.length() < FleetMoons.RING_BASE - 2.0, "an evaluation orbits inside the fleet's pool rings: %.1f" % evaluation.position.length())
 		check(evaluation.position.length() > World.SUN_RADIUS + 2.0)
+
+
+func test_a_build_of_the_initial_state_waits_in_sight_without_a_grace_and_never_raises_the_beacon() -> void:
+	var world := World.new()
+	world.apply(queued("e1"))
+	world.observe_substitutions([])
+	check(world.initial_state(), "before the stream ever opened everything is initial state")
+	world.apply(Effects.BuildChanged.new("b1", "e1", "substituted", "d1"))
+	check(not world.evaluations["e1"].builds["b1"].incoming, "the build shows at once")
+	check(world.pending_substitutions["d1"]["initial"], "and waits for a row with no grace")
+	world.stream_opened()
+	check(world.initial_state(), "the stream opened: still initial until the feed sweeps")
+	world.apply(Effects.BuildChanged.new("b2", "e1", "substituted", "d2"))
+	world.observe_substitutions([])
+	check(world.initial_state(), "swept: still initial through the settle")
+	world.apply(Effects.BuildChanged.new("b3", "e1", "substituted", "d3"))
+	world.update(World.INITIAL_SETTLE + 0.1)
+	check(not world.initial_state(), "settled: what comes now is live")
+	world.apply(Effects.BuildChanged.new("b4", "e1", "substituted", "d4"))
+	check(world.evaluations["e1"].builds["b4"].incoming and not world.pending_substitutions["d4"]["initial"], "a live build waits hidden with the grace")
+	world.update(World.SUBSTITUTION_GRACE + 0.1)
+	equal(world.pending_substitutions.keys(), ["d1", "d2", "d3"], "the grace ran out for the live build only")
+	equal(world.substitutions, {"unresolved": 1}, "one unresolved streak, the live build's")
+	equal(Array(world.substituters.entries[Substituters.UNRESOLVED].recent), ["unresolved feed/d4"])
+	world.fx.clear()
+	world.observe_substitutions([substitution("d2", "late-1.0", "FlakeHub", "upstream")])
+	equal(fx_of(world, Comet).size(), 1, "a row that comes names an initial build and it streaks")
+	equal(world.pending_substitutions.keys(), ["d1", "d3"])
+	world.update(World.INITIAL_REMEMBERED + 0.1)
+	check(world.pending_substitutions.is_empty(), "the rest are forgotten quietly")
+	equal(world.substitutions, {"unresolved": 1, "upstream": 1}, "no beacon for them")
+
+
+func test_a_lagged_stream_opens_the_initial_state_again() -> void:
+	var world := World.new()
+	world.apply(queued("e1"))
+	settled(world)
+	check(not world.initial_state())
+	world.stream_opened()
+	check(world.initial_state(), "a reconnect or a catch-up is initial state again until the next sweep and settle")

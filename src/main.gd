@@ -1515,6 +1515,7 @@ func _on_connection_changed(connected: bool, star: StarSystem) -> void:
 
 
 func _reload_worker_and_evaluation_state(star: StarSystem) -> void:
+	star.world.stream_opened()
 	star.metrics.poll()
 	star.directory.request_active_evaluations()
 

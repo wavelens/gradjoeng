@@ -32,6 +32,11 @@ const SKY := 60.0
 ## unresolved beacon with a `feed/<build>` label of its own: the bridge sweeps its database every
 ## 10 s but a sweep can take a minute, and the feed is polled every 5 s. Without a feed it never waits.
 const SUBSTITUTION_GRACE := 90.0
+## Seconds after the event stream opens during which a build seen substituted belongs to the
+## initial state (the console catching up on what the server already did), and how long such
+## a build is remembered waiting for a feed row that may never come.
+const INITIAL_SETTLE := 20.0
+const INITIAL_REMEMBERED := 1800.0
 ## Builds that streaked from the unresolved beacon, by substitution key, each with its label: a row
 ## that names one later moves its streak to the real source.
 const UNNAMED_REMEMBERED := 500
@@ -102,6 +107,11 @@ var substitutions := {}
 var substitution_rows := {}
 var pending_substitutions := {}
 var substitutions_fed := false
+## When the event stream last opened (world time, -1 before it ever did) and whether the feed
+## has swept its substitutions since: the initial state lasts until both are behind, see
+## initial_state.
+var stream_opened_at := -1.0
+var swept_since_open := false
 var unnamed_streaks := {}
 var core_flash := 0.0
 var calm := 0.0
@@ -631,19 +641,39 @@ func build_count() -> int:
 	return count
 
 
+## The event stream opened (or caught up after a lag): what arrives now is the initial state.
+func stream_opened() -> void:
+	stream_opened_at = time
+	swept_since_open = false
+
+
+## Whether a substitution seen now belongs to the initial state rather than to live work: before
+## the stream ever opened, until the feed has swept its substitutions since the stream opened,
+## and for INITIAL_SETTLE seconds after it opened. A console that connects mid-evaluation learns
+## of builds the server substituted long ago, and the feed keeps only its newest rows, so such a
+## build may never get a row: it is no unresolved source, just history.
+func initial_state() -> bool:
+	return stream_opened_at < 0.0 or not swept_since_open or time - stream_opened_at < INITIAL_SETTLE
+
+
 ## A substituted build streaks in on a comet from its source. The API reports only the transition,
 ## not the source: the fleet feed names it (where the server's probe found the build), so the build
-## waits, hidden, until the feed's row arrives or SUBSTITUTION_GRACE runs out. Without a feed it
+## waits, hidden, until the feed's row arrives or SUBSTITUTION_GRACE runs out. A build of the
+## initial state (initial_state) waits in sight instead, with no grace to run out: a row that
+## comes names it, none leaves it as it is, never the unresolved beacon. Without a feed it
 ## streaks at once: from a cache of the instance the evaluation uploads to (any cache known, else)
 ## in the state's colour, or from the unknown-source beacon.
 func _substitute(evaluation: Bodies.Evaluation, build: Bodies.Build, color: Color) -> void:
-	build.incoming = true
 	var key := substitution_key(build)
 	if substitution_rows.has(key):
+		build.incoming = true
 		_streak(evaluation, build, color, substitution_rows[key])
 	elif substitutions_fed:
-		pending_substitutions[key] = {"evaluation": evaluation, "build": build, "color": color, "since": time}
+		var initial := initial_state()
+		build.incoming = not initial
+		pending_substitutions[key] = {"evaluation": evaluation, "build": build, "color": color, "since": time, "initial": initial}
 	else:
+		build.incoming = true
 		_streak(evaluation, build, color, null)
 
 
@@ -656,6 +686,7 @@ static func substitution_key(build: Bodies.Build) -> String:
 ## come without totals (a lean feed's own route) leave the counts as they were.
 func observe_substitutions(rows: Array, totals: Variant = null) -> void:
 	substitutions_fed = true
+	swept_since_open = true
 	for row in rows:
 		if not row is Fleet.Substitution or row.build.is_empty():
 			continue
@@ -683,10 +714,15 @@ func observe_substitutions(rows: Array, totals: Variant = null) -> void:
 
 ## A build the feed did not name within the grace streaks in from the unresolved beacon under its
 ## own label, and is remembered with it so a late row can still name it (as is a build the feed
-## named with an unresolved label: a later row that names its source moves the streak).
+## named with an unresolved label: a later row that names its source moves the streak). A build
+## of the initial state never does: it is forgotten quietly after INITIAL_REMEMBERED seconds.
 func _expire_pending_substitutions() -> void:
 	for key in pending_substitutions.keys():
 		var waiting: Dictionary = pending_substitutions[key]
+		if waiting.get("initial", false):
+			if time - waiting["since"] >= INITIAL_REMEMBERED:
+				pending_substitutions.erase(key)
+			continue
 		if time - waiting["since"] >= SUBSTITUTION_GRACE:
 			pending_substitutions.erase(key)
 			_streak(waiting["evaluation"], waiting["build"], waiting["color"], null, true)
