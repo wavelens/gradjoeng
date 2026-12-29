@@ -179,6 +179,10 @@ class Evaluation:
 		group = p_group
 		electron = p_electron
 
+	## A building evaluation wears an animated indicator under the body instead of the phase's word.
+	func animated() -> bool:
+		return phase == "building"
+
 	func visible_builds() -> Array:
 		var result := []
 		for build in builds.values():
