@@ -145,6 +145,22 @@ func set_total(source: String, kind: String, total: int, now: float = 0.0) -> vo
 	observe(source, kind, now).total = maxi(total, 0)
 
 
+## The feed's totals as a whole: a source it stops listing counts none in its window any more, so
+## an unresolved beacon it no longer names can leave.
+func retotal(totals: Array, now: float = 0.0) -> void:
+	var listed := {}
+	for total in totals:
+		if not total is Dictionary or not total.get("source"):
+			continue
+		var source := str(total["source"])
+		var kind := str(total.get("kind", ""))
+		set_total(source, kind, int(total.get("count", 0)), now)
+		listed[id_of(source, kind)] = true
+	for id in entries:
+		if not listed.has(id):
+			entries[id].total = 0
+
+
 ## The source is a binary cache the view draws: it loses its stack (the others close ranks) and
 ## keeps its counts for that cache's facts.
 func fold(source: String, cache_id: String) -> void:

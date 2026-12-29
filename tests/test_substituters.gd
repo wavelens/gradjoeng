@@ -115,6 +115,18 @@ func test_tooltip_lists_the_source_its_counts_and_what_came_from_it() -> void:
 	equal(Substituters.kind_text("cache"), "cache of the instance")
 
 
+func test_a_source_the_totals_stop_listing_counts_none_and_the_unresolved_beacon_leaves() -> void:
+	var sources := Substituters.new()
+	sources.streak("cache.nixos.org", "upstream", "zlib-1.3", 1.0)
+	sources.retotal([{"source": "cache.nixos.org", "kind": "upstream", "count": 4}, {"source": "unresolved", "kind": "unresolved", "count": 3}], 1.0)
+	sources.expire(1.0)
+	equal(sources.order, ["cache.nixos.org", Substituters.UNRESOLVED])
+	sources.retotal([], 2.0)
+	equal([sources.entries["cache.nixos.org"].total, sources.entries[Substituters.UNRESOLVED].total], [0, 0])
+	sources.expire(2.0)
+	equal(sources.order, ["cache.nixos.org"], "no streak of its own and no longer counted")
+
+
 func test_every_unresolved_label_shares_one_beacon_that_remembers_the_labels() -> void:
 	var sources := Substituters.new()
 	var first := sources.streak("unresolved lab/node-1/01a2bc15/aaaaaaaaaaaa", "unresolved", "zlib-1.3", 1.0)

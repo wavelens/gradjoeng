@@ -635,8 +635,9 @@ static func substitution_key(build: Bodies.Build) -> String:
 
 
 ## The fleet feed's substitutions: every row's source appears (its beacon, the first time), a row
-## names the source of a build still waiting, and the feed's totals reach the legend.
-func observe_substitutions(rows: Array, totals: Array = []) -> void:
+## names the source of a build still waiting, and the feed's totals reach the legend. Rows that
+## come without totals (a lean feed's own route) leave the counts as they were.
+func observe_substitutions(rows: Array, totals: Variant = null) -> void:
 	substitutions_fed = true
 	for row in rows:
 		if not row is Fleet.Substitution or row.build.is_empty():
@@ -658,9 +659,8 @@ func observe_substitutions(rows: Array, totals: Array = []) -> void:
 			_reattribute(row, label)
 	while substitution_rows.size() > SUBSTITUTIONS_REMEMBERED:
 		substitution_rows.erase(substitution_rows.keys()[0])
-	for total in totals:
-		if total is Dictionary and total.get("source"):
-			substituters.set_total(str(total["source"]), str(total.get("kind", "")), int(total.get("count", 0)), time)
+	if totals is Array:
+		substituters.retotal(totals, time)
 	_fold_sources()
 
 

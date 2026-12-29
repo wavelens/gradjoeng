@@ -678,6 +678,18 @@ func test_every_feed_row_variant_names_a_beacon_and_none_is_unknown() -> void:
 	check(world.unnamed_streaks.is_empty())
 
 
+func test_unresolved_leaves_once_the_totals_omit_it_but_rows_alone_keep_the_counts() -> void:
+	var world := World.new()
+	world.observe_substitutions([], [{"source": "unresolved", "kind": "unresolved", "count": 2}])
+	world.update(0.1)
+	world.observe_substitutions([])
+	world.update(0.1)
+	equal(world.substituters.entries[Substituters.UNRESOLVED].total, 2, "a lean feed's rows carry no totals")
+	world.observe_substitutions([], [])
+	world.update(0.1)
+	check(not world.substituters.entries.has(Substituters.UNRESOLVED), "the feed stopped listing it")
+
+
 func test_feed_source_that_is_a_cache_of_the_instance_streaks_from_the_cache_body() -> void:
 	var world := World.new()
 	world.apply(queued("e1"))
