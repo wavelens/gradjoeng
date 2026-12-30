@@ -506,22 +506,44 @@ func test_a_resize_is_marked_only_beside_a_released_worker_that_has_a_body() -> 
 	view.free()
 
 
-func test_the_home_rings_are_centred_on_the_sun_on_the_screen_wherever_the_sun_stands_in_the_frame() -> void:
+func test_the_home_rings_are_centred_on_the_sun_and_inside_the_first_lane() -> void:
 	var centre := World.server_position()
-	# [the eye, what the camera looks at]: the sun in the middle of the frame, low in it (a close camera on a body above it), to a side, from above, from the plane
-	for look in [[Vector3(0.0, 9.0, 41.0), centre], [Vector3(0.0, 9.0, 41.0), Vector3(0.0, 14.0, 0.0)], [Vector3(60.0, 55.0, 80.0), Vector3(-30.0, 0.0, 10.0)],
-			[Vector3(0.0, 200.0, 0.5), centre], [Vector3(10.0, 0.5, -70.0), Vector3(0.0, 6.0, 0.0)]]:
-		var eye: Vector3 = look[0]
-		var forward: Vector3 = (look[1] - eye).normalized()
-		var right := forward.cross(Vector3.UP).normalized()
-		var up := right.cross(forward).normalized()
-		var depth := (centre - eye).dot(forward)
-		var sun := Vector2((centre - eye).dot(right), (centre - eye).dot(up)) / depth  # on a screen one unit from the eye
-		var middle := Vector2.ZERO
+	for index in WorldView.SOLVER_RINGS.size():
+		var radius: float = World.SUN_RADIUS * WorldView.SOLVER_RINGS[index]
+		var middle := Vector3.ZERO
 		for side in 6:
-			var point := WorldView.home_point(centre, right, up, side * TAU / 6.0 + 0.3, 8.0)
-			near((point - eye).dot(forward), depth, 1e-3, "as deep in the view as the sun's centre")
-			var spot := Vector2((point - eye).dot(right), (point - eye).dot(up)) / (point - eye).dot(forward)
-			middle += spot / 6.0
-			near(spot.distance_to(sun) * depth, 8.0, 1e-2, "every corner as far from the sun's centre on the screen: a regular figure, as wide as its radius at the sun")
-		check(middle.distance_to(sun) * depth < 1e-2, "the ring's middle is the sun's centre on the screen")
+			var point := WorldView.home_point(centre, side * TAU / 6.0 + 0.3, radius)
+			near(point.distance_to(centre), radius, 1e-3)
+			near(point.y, centre.y, 1e-4, "in the plane of the orbits")
+			middle += point / 6.0
+		check(middle.distance_to(centre) < 1e-3, "the ring's middle is the sun's centre")
+		check(radius * cos(PI / 6.0) > World.SUN_RADIUS * 1.05, "its flats clear the sun's disc")
+	var outermost: float = World.SUN_RADIUS * WorldView.SOLVER_RINGS[1] * 1.08 * 1.06
+	check(World.EVAL_ORBIT - outermost >= 2.0, "the dial's longest mark is a clear gap inside the evaluations' first lane: %.1f" % (World.EVAL_ORBIT - outermost))
+	var leaning := WorldView.home_point(centre, PI / 2.0, 8.0, 0.5)
+	check(absf(leaning.y - centre.y) > 1.0, "a leaning ring tips out of the plane")
+	near(leaning.distance_to(centre), 8.0, 1e-3)
+
+
+func test_nothing_of_the_planner_is_drawn_on_a_worker_that_is_still_at_the_sun() -> void:
+	var world := World.new()
+	world.apply(Effects.WorkersConnected.new({"w1": 20.0, "w2": 20.0, "w3": 20.0}))
+	var show := SolverShow.new()
+	show.observe(Fleet.parse(feed("a", true)).solver, world.time)  # the workers have not left the sun yet
+	for step in 20:
+		show.update(0.1, world.time)
+	var view := WorldView.new()
+	view.with_environment = false
+	view.solver = show
+	view.eye = Vector3(0.0, 120.0, 180.0)
+	var at_sun := true
+	for worker in world.workers.values():
+		at_sun = at_sun and worker.position.distance_to(World.server_position()) < World.SUN_RADIUS * 3.0
+	if at_sun:
+		view.ribbons.begin()
+		view.glows.begin()
+		view.hub.begin()
+		view._solver(world)
+		equal(view.ribbons._count, 0, "no reticle, no lattice, no release ring on the sun")
+		check(view.hub._count > 0, "the rings are there")
+	view.free()

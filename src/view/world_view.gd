@@ -564,7 +564,7 @@ func _build_links(world: World, moons: FleetMoons) -> void:
 
 
 ## The node planner (SolverShow), drawn with light only (the ribbons and the glows; no words).
-## Its home is the sun: two hexagons centred on it and facing the eye, one for each objective's plan, turning against
+## Its home is the sun: two hexagons centred on it in the orbits' plane, one for each objective's plan, turning against
 ## each other in clicks past a dial of index marks, the second leaning by how far the two plans stand apart (see _solver_machine
 ## for what shows between solves). Its lattice joins the planned workers: a spoke from the sun to
 ## each, each to its neighbour and to the one after. At rest the lattice is barely there; a solve
@@ -578,10 +578,13 @@ func _build_links(world: World, moons: FleetMoons) -> void:
 ## adds nothing), and the sun to every ghost no released worker feeds. Nothing in
 ## the flat view or the tree.
 const SOLVER_HEX := [1.7, 2.05]
-## The planner's home: its two rings are centred on the sun and lie along the screen from every side,
-## the sun in the middle of them like a hub in a gear, SOLVER_RINGS sun radii wide (just outside
-## the sun's disc).
-const SOLVER_RINGS := [1.25, 1.6]
+## The planner's home: its two rings are centred on the sun in the plane the bodies orbit in, the
+## sun in the middle of them like a hub in a gear: SOLVER_RINGS sun radii wide (outside the
+## sun's disc, and with the dial inside the evaluations' first lane, World.EVAL_ORBIT, by a clear
+## gap), in SOLVER_RING_TONES (the inner, the outer), SOLVER_RING_LINES lines thick.
+const SOLVER_RINGS := [1.3, 1.62]
+const SOLVER_RING_TONES := [Color("a05bff"), Color("1fd0ff")]
+const SOLVER_RING_LINES := 2.2
 const SOLVER_TURN := 0.1
 const SOLVER_REST := 0.2
 ## How strong the sun's two rings show at rest.
@@ -640,7 +643,6 @@ func _solver(world: World) -> void:
 	var lean := solver.lean_at(now)
 	var k := _solver_line / SOLVER_LINE
 	_solver_line = solver_line(maxf(eye.distance_to(centre) - World.SUN_RADIUS * 1.1, 1.0))
-	var axes := screen_axes(centre)
 	var dial: float = World.SUN_RADIUS * SOLVER_RINGS[1] * 1.08
 	hub.material_override.set_shader_parameter("exposure", SHOW_EXPOSURE)
 	for pass_ in 2:  # a dark stroke under each line, then the line: it reads over the white a busy sun adds up to
@@ -648,28 +650,28 @@ func _solver(world: World) -> void:
 			var radius: float = World.SUN_RADIUS * SOLVER_RINGS[index]
 			var phase := turn if index == 0 else -turn + PI / 6.0
 			var leaning := lean if index == 1 else 0.0
-			var shown := (tone if index == 0 else tone.lerp(Palette.SOLVER_WIRE, 0.6)).srgb_to_linear()
-			var color := Color(0.0, 0.0, 0.0, 0.7 * level) if pass_ == 0 else Color(shown.r, shown.g, shown.b, minf(level * core * (1.0 if index == 0 else 0.85), 1.0))
-			var lines := 4.0 if pass_ == 0 else 2.0
+			var ring_tone: Color = SOLVER_RING_TONES[index]
+			var shown := (ring_tone if solver.exact else ring_tone.lerp(Palette.SOLVER_RELEASE, 0.45)).srgb_to_linear()
+			var color := Color(0.0, 0.0, 0.0, 0.75 * level) if pass_ == 0 else Color(shown.r, shown.g, shown.b, level)
+			var lines := 2.0 if pass_ == 0 else 1.0
 			for side in 6:
 				var a := phase + side * TAU / 6.0
 				var b := phase + (side + 1) * TAU / 6.0
-				var from := home_point(centre, axes[0], axes[1], a, radius, leaning)
-				_hub_segment(from, home_point(centre, axes[0], axes[1], b, radius, leaning), color, lines)
-				_hub_segment(from, home_point(centre, axes[0], axes[1], a, radius * 1.07, leaning), color, lines)  # a lug at each corner
-		# the index marks the rings click past: one per click of the turn, every fourth longer, the ones under the first ring's lugs lit
+				_hub_segment(home_point(centre, a, radius, leaning), home_point(centre, b, radius, leaning), color, SOLVER_RING_LINES * lines)
+				_hub_segment(home_point(centre, a, radius * 0.94, leaning), home_point(centre, a, radius * 1.1, leaning), color, SOLVER_RING_LINES * lines * 1.5)  # a pin at each corner: the turn is read by them
+		# the index marks the rings click past: one per click of the turn, every fourth longer, the ones under the first ring's pins lit
 		var marks := Palette.SOLVER_WIRE.srgb_to_linear()
 		for index in SolverShow.CLICKS:
 			var a := index * TAU / SolverShow.CLICKS
 			var at_lug := posmod(solver.clicks - index, SolverShow.CLICKS / 6) == 0
-			var mark := Color(0.0, 0.0, 0.0, 0.6 * level) if pass_ == 0 else Color(marks.r, marks.g, marks.b, level * (1.0 if at_lug else 0.45))
-			_hub_segment(home_point(centre, axes[0], axes[1], a, dial), home_point(centre, axes[0], axes[1], a, dial * (1.05 if index % 4 == 0 else 1.025)), mark, 2.6 if pass_ == 0 else 1.2)
+			var mark := Color(0.0, 0.0, 0.0, 0.6 * level) if pass_ == 0 else Color(marks.r, marks.g, marks.b, level * (1.0 if at_lug else 0.5))
+			_hub_segment(home_point(centre, a, dial), home_point(centre, a, dial * (1.06 if index % 4 == 0 else 1.03)), mark, 2.6 if pass_ == 0 else 1.3)
 	var wire := Palette.SOLVER_WIRE
 	# the spend ceiling: a segmented ring outside the dial that blinks while it binds the plan
 	if solver.ceiling:
 		var bound := _ink(Palette.SOLVER_RELEASE, level * (1.0 if fposmod(now, 0.5) < 0.3 else 0.3))
 		for index in range(0, 48, 2):
-			_solver_segment(home_point(centre, axes[0], axes[1], index * TAU / 48.0, dial * 1.12), home_point(centre, axes[0], axes[1], (index + 1) * TAU / 48.0, dial * 1.12), bound, bound, _solver_line * 1.6)
+			_solver_segment(home_point(centre, index * TAU / 48.0, dial * 1.12), home_point(centre, (index + 1) * TAU / 48.0, dial * 1.12), bound, bound, _solver_line * 1.6)
 	# (a solve has no wave over the plane: the plane is crowded enough)
 	# the lattice
 	var vertices := []
@@ -681,6 +683,8 @@ func _solver(world: World) -> void:
 		if weight <= 0.0:
 			continue
 		var at: Vector3 = worker.position
+		if at.distance_to(centre) < World.SUN_RADIUS * 3.0:
+			continue  # not a planet on its ring yet (a worker still at the sun): nothing of the planner is drawn on the sun
 		vertices.append({"id": id, "at": at, "mark": solver.marks[id], "weight": weight, "angle": fposmod(atan2(at.z - centre.z, at.x - centre.x), TAU)})
 	vertices.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["angle"] < b["angle"])
 	var rest := SOLVER_REST * breath
@@ -937,25 +941,11 @@ static func packet_slot(frame: Dictionary, at: Vector3, index: int) -> Vector3:
 
 
 ## A point of the planner's home: at `angle` round the sun's centre and `radius` from it on the
-## disc through the centre that lies along the screen (`right` and `up`: the camera's own axes).
-## Every point of it is as deep in the view as the centre is, so a ring of such points is a
-## regular figure centred on the sun's centre on the screen wherever on the screen the sun
-## stands and however the frame is slid (a disc turned to face the eye instead stands off the
-## centre when the sun is off the middle of the frame). A ring leaning `lean` radians is tipped
-## about the screen's horizontal.
-static func home_point(centre: Vector3, right: Vector3, up: Vector3, angle: float, radius: float, lean: float = 0.0) -> Vector3:
-	return centre + right * cos(angle) * radius + (up * cos(lean) + right.cross(up) * sin(lean)) * sin(angle) * radius
-
-
-## The screen's right and up in the view's own space: the camera's axes, or without a camera
-## (the view outside a scene) those of a frame facing the eye.
-func screen_axes(at: Vector3) -> Array[Vector3]:
-	var camera := get_viewport().get_camera_3d() if is_inside_tree() else null
-	if camera == null:
-		var frame := host_frame(at, eye)
-		return [frame["right"], frame["up"]]
-	var turned := global_transform.basis.inverse() * camera.global_transform.basis
-	return [turned.x.normalized(), turned.y.normalized()]
+## plane the bodies orbit in (a ring of such points is centred on the sun from every side, the
+## sun in the middle of it, and inside the evaluations' first lane all the way round); a ring
+## leaning `lean` radians is tipped out of the plane about one of its diameters.
+static func home_point(centre: Vector3, angle: float, radius: float, lean: float = 0.0) -> Vector3:
+	return centre + Basis(Vector3.RIGHT, lean) * (Vector3(cos(angle), 0.0, sin(angle)) * radius)
 
 
 ## A square on the plane round `at`, its sides along the axes.

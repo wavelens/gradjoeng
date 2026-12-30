@@ -8,7 +8,7 @@
 // much of what is under it the line covers; `exposure` is the show's, divided out.
 
 shader_type spatial;
-render_mode unshaded, blend_mix, depth_draw_never, depth_test_disabled, cull_disabled, shadows_disabled;
+render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabled;
 
 #include "res://src/shaders/segment.gdshaderinc"
 
