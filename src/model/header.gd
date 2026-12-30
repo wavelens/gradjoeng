@@ -157,6 +157,8 @@ static func link_text(transmission: Transmission) -> Dictionary:
 		return segment("NO SIGNAL", "bad", {"kind": "dot", "tone": "bad"})
 	if transmission.reconnecting > 0.0:
 		return segment("RECONNECTING %ds" % int(transmission.reconnecting), "bad", {"kind": "dot", "tone": "bad"})
+	if transmission.slow():
+		return segment("LINK SLOW %.1fs" % transmission.round_trip, "warn", {"kind": "dot", "tone": "warn"})
 	if transmission.link_degraded:
 		return segment("LINK BUSY", "warn", {"kind": "dot", "tone": "warn"})
 	return segment("LINK OK", "good", {"kind": "dot", "tone": "good"})

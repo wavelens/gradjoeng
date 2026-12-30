@@ -31,6 +31,11 @@ var absent := false
 var _timer := Timer.new()
 var _watch := Timer.new()
 var _guard := PollGuard.new()
+## The digest of the fleet held (the feed's `digest`) and the fleet itself: the next poll asks with
+## `have=<digest>` and a feed that knows the parameter answers `{unchanged: true}` in a few bytes
+## while nothing changed.
+var _digest := ""
+var _last: Fleet = null
 var _failures := {}
 ## The newest row time each route served, asked from next time ("" asks for every row).
 var since := {"substitutions": "", "cached": ""}
@@ -61,7 +66,7 @@ func failing_for() -> float:
 
 
 func poll() -> void:
-	_request(KEY, Fleet.lean_url(_url))
+	_request(KEY, Fleet.lean_url(_url) + ("&have=" + _digest if _digest and _last else ""))
 
 
 ## The URL a route is asked at: beside the feed, from the newest row time seen.
@@ -103,7 +108,11 @@ func _done(key: String, request: HTTPRequest, failure: String, body: PackedByteA
 	if failure:
 		return
 	if key == KEY:
-		var fleet := Fleet.parse(document)
+		var fleet := held(document, _last, ApiSource.now())
+		if fleet == null:
+			fleet = Fleet.parse(document)
+			_digest = str(document.get("digest", "")) if document is Dictionary else ""
+		_last = fleet
 		fleet_ready.emit(fleet)
 		if fleet.lean:
 			for route in ROUTES:
@@ -114,6 +123,19 @@ func _done(key: String, request: HTTPRequest, failure: String, body: PackedByteA
 		if newest:
 			since[key] = newest
 		rows_ready.emit(key, Fleet.substitutions_of(document.get("rows")) if key == "substitutions" else Fleet.cached_of(document.get("rows")))
+
+
+## The fleet a feed's `unchanged` answer stands for: the one already held (asked with `have=` its
+## digest), its clocks set to the answer's; null for a whole document, or when nothing is held.
+static func held(document: Variant, last: Fleet, now: float) -> Fleet:
+	if last == null or not document is Dictionary or not document.get("unchanged") is bool or not document["unchanged"]:
+		return null
+	last.polled_at = str(document.get("polled_at", last.polled_at))
+	last.received = now
+	var stale: Variant = document.get("stale", false)
+	last.stale = stale is bool and stale
+	last.error = str(document.get("error", ""))
+	return last
 
 
 ## A probe's definitive no: the polling stops and the owner hears of it once.

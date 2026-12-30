@@ -24,6 +24,8 @@ var _pause := {}
 var _held_until := {}
 var _failing_since := -1.0
 var _last_ok := -1.0
+## How long the newest answer took, by key.
+var _took := {}
 
 
 func running(key: Variant) -> bool:
@@ -54,6 +56,7 @@ func finish(key: Variant, ok: bool, now: float) -> void:
 		_failing_since = -1.0
 		_last_ok = now
 		var took: float = now - entry.get("started", now)
+		_took[key] = took
 		if took * SLOW_FACTOR > FIRST_PAUSE:
 			_held_until[key] = now + minf(took * SLOW_FACTOR, LONGEST_PAUSE)
 		return
@@ -84,6 +87,25 @@ func reap(now: float) -> Array:
 			dropped.append([key, entry["request"], reason])
 			finish(key, false, now)
 	return dropped
+
+
+## The link's round trip as it is now: the longest of what each key's newest answer took and how
+## long any request still running has taken (so a link that answers late shows it while it does).
+func round_trip(now: float) -> float:
+	var longest := 0.0
+	for key in _took:
+		longest = maxf(longest, _took[key])
+	for key in _running:
+		longest = maxf(longest, now - _running[key]["started"])
+	return longest
+
+
+## Whether a request still running is receiving bytes: the link is slow, not gone.
+func arriving(now: float) -> bool:
+	for key in _running:
+		if _running[key]["bytes"] > 0 and now - _running[key]["progressed"] < STALL:
+			return true
+	return false
 
 
 ## Seconds since the first failure of the current outage, 0 while the link answers.

@@ -43,6 +43,15 @@ static func now() -> float:
 	return frozen_at if frozen_at >= 0.0 else Time.get_unix_time_from_system()
 
 
+## The API link's round trip now (PollGuard.round_trip), and whether late answers are arriving.
+func round_trip() -> float:
+	return _guard.round_trip(now())
+
+
+func arriving() -> bool:
+	return _guard.arriving(now())
+
+
 ## Seconds the API has failed to answer, 0 while it answers.
 func failing_for() -> float:
 	return _guard.failing_for(now())

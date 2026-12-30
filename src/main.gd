@@ -1711,7 +1711,8 @@ func _fall_back() -> void:
 func _watch_link() -> void:
 	for star in systems:
 		if star.metrics:
-			star.transmission.reconnecting = star.metrics.failing_for()
+			star.transmission.reconnecting = Transmission.outage(star.metrics.failing_for(), star.metrics.arriving())
+			star.transmission.round_trip = star.metrics.round_trip()
 			if star.transmission.reconnecting >= STREAM_RESET_AFTER and not star.stream_reset:
 				star.stream_reset = true
 				star.stream.reset()

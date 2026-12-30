@@ -257,3 +257,14 @@ func test_a_queues_pr_tasks_are_read_by_number_with_every_field_a_string() -> vo
 	equal(fleet.queues.size(), 1)
 	equal(fleet.queues[0].pr_tasks, {"7": {"task": "pr-7", "task_id": "t-7", "evaluation": "e-7", "display": "PR 7 - fix"}, "9": {"task": "", "task_id": "", "evaluation": "", "display": ""}})
 	equal(Fleet.parse({"nodes": [], "jobs": [], "merge_queues": [{"repo": "org/repo", "pr_tasks": []}]}).queues[0].pr_tasks, {}, "a list is no table")
+
+
+func test_an_unchanged_answer_keeps_the_fleet_held_and_moves_its_clocks() -> void:
+	var held := Fleet.parse({"polled_at": "2026-01-02T03:00:00Z", "nodes": [{"name": "node-a", "arch": "x86_64", "partition": "x86", "state": "idle", "cpus_total": 16}], "jobs": []})
+	held.received = 10.0
+	equal(FleetPoll.held({"polled_at": "x", "nodes": []}, held, 20.0), null, "a whole document is parsed as ever")
+	equal(FleetPoll.held({"unchanged": true}, null, 20.0), null, "nothing held: nothing to keep")
+	var same := FleetPoll.held({"unchanged": true, "digest": "abc", "polled_at": "2026-01-02T03:00:05Z", "stale": false, "error": ""}, held, 20.0)
+	check(same == held, "the fleet held stands for the answer")
+	equal([same.polled_at, same.received, same.hosts.size()], ["2026-01-02T03:00:05Z", 20.0, 1], "with the answer's clocks")
+	check(Fleet.is_feed({"unchanged": true, "polled_at": "x"}), "and the short answer still counts as the feed answering")

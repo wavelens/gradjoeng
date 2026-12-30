@@ -94,3 +94,45 @@ func test_failing_polls_are_reported_as_reconnecting() -> void:
 	transmission.reconnecting = 0.0
 	transmission.glitch = 0.0
 	equal(Array(transmission.telemetry(0.0, null).split("\n")).back().strip_edges(), "LINK NOMINAL")
+
+
+func test_a_link_that_answers_late_says_slow_with_its_round_trip_not_no_signal() -> void:
+	var transmission := Transmission.new()
+	transmission.connected = true
+	transmission.round_trip = 0.4
+	check(not transmission.slow(), "a quick link is not slow")
+	transmission.round_trip = 3.24
+	check(transmission.slow())
+	equal([Header.link_text(transmission)["text"], Header.link_text(transmission)["tone"]], ["LINK SLOW 3.2s", "warn"])
+	check(transmission.telemetry(0.0, null).strip_edges().ends_with("LINK SLOW 3.2s"), transmission.telemetry(0.0, null))
+	transmission.reconnecting = 25.0
+	equal(Header.link_text(transmission)["text"], "RECONNECTING 25s", "an outage outranks slow")
+	equal(Transmission.outage(8.0, false), 0.0, "a first failure is not an outage yet")
+	equal(Transmission.outage(60.0, true), 0.0, "nor is any failure while late answers still arrive")
+	equal(Transmission.outage(25.0, false), 25.0, "nothing arriving past the grace is")
+
+
+func test_the_guard_measures_the_round_trip_and_sees_late_answers_arriving() -> void:
+	var guard := PollGuard.new()
+	var request := FakeRequest.new()
+	guard.begin("workers", request, 0.0)
+	near(guard.round_trip(5.0), 5.0, 1e-6, "a request still running counts by its age")
+	check(not guard.arriving(5.0), "nothing received yet")
+	request.bytes = 400
+	guard.reap(6.0)
+	check(guard.arriving(7.0), "bytes are coming in: slow, not gone")
+	guard.finish("workers", true, 9.0)
+	near(guard.round_trip(9.5), 9.0, 1e-6, "the newest answer's time stands until the next")
+	guard.begin("workers", request, 20.0)
+	guard.finish("workers", true, 20.3)
+	near(guard.round_trip(21.0), 0.3, 1e-6, "and a quick answer clears it")
+
+
+class FakeRequest:
+	var bytes := 0
+
+	func get_downloaded_bytes() -> int:
+		return bytes
+
+	func cancel_request() -> void:
+		pass
