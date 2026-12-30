@@ -912,6 +912,14 @@ func _draw_ring(centre: Vector2, radius: float, arcs: Array[Dictionary], alpha: 
 		var from: float = -PI * 0.5 + arc["from"] * TAU
 		var to: float = -PI * 0.5 + arc["to"] * TAU
 		var color := Color(_tint(arc["color"]), alpha)
+		if arc.get("state", "") == "drain":
+			# draining is hatched, as on the moons' rings: dashes along the arc
+			var dash := TAU / FleetMoons.HATCH
+			var at := from
+			while at < to:
+				draw_arc(centre, mid, at, minf(at + dash * 0.5, to), 4, color, width, true)
+				at += dash
+			continue
 		if arcs.size() <= 1:
 			draw_arc(centre, mid, from, to, 64, color, width, true)
 			continue

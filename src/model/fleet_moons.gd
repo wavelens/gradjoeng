@@ -66,9 +66,14 @@ const BUSY_LIT := 0.6
 ## runs clockwise from the top), each arc the host's share in that state (ACTIVITY_COLORS: the
 ## ring's and the legend's colours, mirrored in the ring shader).
 const ACTIVITY_ORDER: Array[String] = ["building", "running", "fetching", "copying", "uploading", "waiting", "idle", "drain", "down", "failed"]
+## Draining is yellow-green and hatched (HATCH dashes round a full ring), far from fetching's orange in
+## hue and in pattern: the two were near twins as amber and orange, more so under the scene's
+## exposure. The ring shader and the band draw the same hatch.
+const DRAIN_COLOR := Color("d8f020")
+const HATCH := 40
 const ACTIVITY_COLORS := {
 	"building": Color("3c96ff"), "running": Color("32f078"), "fetching": Color("ffa03c"), "copying": Color("c050ff"),
-	"uploading": Color("ff8cdc"), "waiting": Color("8a94c8"), "idle": Color("3e4663"), "drain": Color("e0b84a"),
+	"uploading": Color("ff8cdc"), "waiting": Color("8a94c8"), "idle": Color("3e4663"), "drain": DRAIN_COLOR,
 	"down": Color("ff3250"), "failed": Color("ff3250"),
 }
 const ACTIVITY_WORDS := {

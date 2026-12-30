@@ -184,6 +184,28 @@ func whatif_due() -> String:
 	return path
 
 
+## The what-if for the pull under way as the row itself has it, before (or without) the server's
+## answer: the same numbers the picked row shows, so the readout never disagrees with the row.
+## {} at rest.
+func row_whatif() -> Dictionary:
+	if stage == REST or pulled_type().is_empty():
+		return {}
+	var shown := lever()
+	for row in rows_of(shown):
+		if row["type"] == pulled_type():
+			var hosts := int(shown.get("hosts", -1))
+			return {"class": shown["id"], "from": str(shown.get("current", "")), "to": row["type"], "same": row["current"], "hosts": hosts, "affected": 0 if row["current"] else maxi(hosts, 0),
+				"busy": int(shown.get("busy", -1)), "disturbs": null if row["disturbs"] == "unknown" else row["disturbs"] == "yes", "usd_h_delta": row["d_class"],
+				"mechanism": str(shown.get("mechanism", "")), "apply": str(shown.get("apply", "not enabled")), "local": true}
+	return {}
+
+
+## What the readout shows: the server's what-if once it has answered (and did not fail), the
+## row's own until then.
+func shown_whatif() -> Dictionary:
+	return whatif if not whatif.is_empty() and not whatif.has("error") else row_whatif()
+
+
 ## The server's answer to a what-if: kept when it is for the pull under way.
 func observe_whatif(path: String, ok: bool, answer: Dictionary) -> void:
 	if path != _asked or stage != "armed":

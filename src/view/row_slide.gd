@@ -101,12 +101,19 @@ func reveal(line: int, count: int, height: float) -> void:
 		goal = top
 	elif top + pitch > goal + height:
 		goal = top + pitch - height
-	goal = clampf(goal, 0.0, maxf(count * pitch - height, 0.0))
+	goal = snapped_goal(goal, count, height)
+
+
+## A scroll goal on a whole line, inside the list's ends: the window's first row is flush with
+## its top, never a part of a row.
+func snapped_goal(wanted: float, count: int, height: float) -> float:
+	var last := ceilf(maxf(count * pitch - height, 0.0) / pitch) * pitch
+	return clampf(ceilf(wanted / pitch - 0.001) * pitch, 0.0, last)
 
 
 ## Scrolls by `rows` lines (negative up), inside the list's ends.
 func wheel(rows: float, count: int, height: float) -> void:
-	goal = clampf(goal + rows * pitch, 0.0, maxf(count * pitch - height, 0.0))
+	goal = snapped_goal(goal + rows * pitch, count, height)
 
 
 ## The line under a point `y` pixels below the window's top (it may be past the last row).

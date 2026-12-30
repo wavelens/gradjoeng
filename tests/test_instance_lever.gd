@@ -204,6 +204,9 @@ func test_typing_filters_the_list_and_a_picked_row_arms_the_same_sequence() -> v
 	check(panel.key(KEY_ENTER), "enter picks the row")
 	equal([panel.model.stage, panel.model.pulled_type()], ["armed", under])
 	equal(panel.model.whatif_due(), "/control/lever/whatif?class=pool-a&type=%s" % under, "and asks the server what it would mean")
+	var row: Dictionary = panel.model.rows()[2]
+	var local := InstanceLever.readout(panel.model.shown_whatif())
+	equal([local["to"], local["affected"], local["delta"], local["disturbs"]], [under, 6, InstanceLever.price_text(row["d_class"]), row["disturbs"]], "until it answers the readout shows the picked row's own numbers, never another's")
 	panel.model.observe_whatif(panel.model._asked, true, whatif(under))
 	panel.key(KEY_ENTER)
 	equal([panel.model.stage, panel.note()], ["confirm", "⏎ again applies"])

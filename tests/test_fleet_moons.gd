@@ -596,3 +596,17 @@ func test_at_the_small_scale_a_handful_of_moons_sit_wide_of_their_workers() -> v
 	moons.worker_ring = 60.0
 	near(moons.pool_limit(), 60.0 - FleetMoons.POOL_MARGIN, 1e-6, "the pool rings stay inside the workers' ring")
 	equal(FleetMoons.new().extent_at(World.WORKER_RING, 2), 0.0, "no moons, no reach")
+
+
+func test_draining_is_told_from_fetching_by_hue_and_by_its_hatch() -> void:
+	var drain: Color = FleetMoons.ACTIVITY_COLORS["drain"]
+	var fetching: Color = FleetMoons.ACTIVITY_COLORS["fetching"]
+	check(absf(drain.h - fetching.h) * 360.0 >= 30.0, "draining and fetching are a clear hue apart: %.0f against %.0f degrees" % [drain.h * 360.0, fetching.h * 360.0])
+	equal(Palette.FLEET["drain"], drain, "a draining node's tile wears the same colour as its ring")
+	check(Palette.FLEET["drain"] != Palette.STATES.get("fetching", Color.BLACK), "and no longer the very orange of fetching")
+	for state in FleetMoons.ACTIVITY_ORDER:
+		if state in ["drain", "down", "failed", "idle", "waiting"]:
+			continue
+		var other: Color = FleetMoons.ACTIVITY_COLORS[state]
+		check(absf(wrapf(drain.h - other.h, -0.5, 0.5)) * 360.0 >= 30.0, "draining is a clear hue from %s too" % state)
+	check(FleetMoons.HATCH >= 24, "and it is hatched, so it reads apart even washed out by the scene's light")

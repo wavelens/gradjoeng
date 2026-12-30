@@ -168,6 +168,12 @@ func test_a_click_picks_a_chip_or_a_row_and_its_card_stands_in_front_beside_the_
 	var tight := QueuePanel.card_place(150.0, Vector2(230.0, 180.0), Rect2(700.0, 200.0, 440.0, 400.0), screen)
 	check(tight.end.x <= 700.0, "without room on the right it stands on the left: %s" % tight)
 	check(QueuePanel.card_place(390.0, Vector2(230.0, 300.0), beside, screen).end.y <= screen.y, "and never off the bottom")
+	var wide := Rect2(86.0, 200.0, 980.0, 440.0)
+	var inside := QueuePanel.card_place(60.0, Vector2(380.0, 180.0), wide, screen)
+	check(inside.end.x <= wide.end.x and inside.position.x >= wide.position.x, "a panel as wide as the screen keeps the card inside its right edge")
+	check(inside.position.y >= wide.position.y + 60.0 + QueuePanel.ROW, "under the chosen row, which stays in sight: %s" % inside)
+	var low := QueuePanel.card_place(400.0, Vector2(380.0, 180.0), wide, screen)
+	check(low.end.y <= wide.position.y + 400.0, "or over it when the screen ends first: %s" % low)
 	var columns := QueuePanel.columns(640.0)
 	var order := ["name", "bar", "age", "reason", "cpus", "memory", "node"]
 	for index in range(1, order.size()):
@@ -208,6 +214,9 @@ func test_rows_keep_one_height_and_ease_as_jobs_come_and_go() -> void:
 	equal([jumped.places["d"]["y"], jumped.places["d"]["alpha"] < 0.2], [0.0, true], "it fades in at its new line instead of sliding through the rows between")
 	slide.reveal(40, 100, 180.0)
 	near(slide.goal, 41 * 18.0 - 180.0, 1e-6, "the scroll goal brings a far row to the window's bottom")
+	slide.reveal(60, 100, 185.0)
+	near(fmod(slide.goal, 18.0), 0.0, 1e-6, "on a whole line: the first row shown is flush with the window's top")
+	check(60 * 18.0 + 18.0 <= slide.goal + 185.0 + 18.0, "and the row asked for is in the window")
 	slide.settle(["new", "c"], FRAME)
 	check(slide.scroll > 0.0 and slide.scroll < slide.goal, "and the scroll eases there")
 	slide.wheel(-1000.0, 100, 180.0)
@@ -235,3 +244,22 @@ func test_a_burst_of_one_kind_from_one_worker_is_one_traffic_line() -> void:
 	world.update(0.05)
 	equal(world.messages.size(), 5, "and so is the same again once the burst is over")
 	equal(World.message_line(true, "assign_job", 0, 1), "{0}  ->  assign_job")
+
+
+func test_a_long_job_name_shows_whole_where_it_fits_and_the_keys_say_what_they_do() -> void:
+	var font := Hud.monospace()
+	var long_name := "Nix Build - abcdefghijklmnopqrstuvwxyz012345-ci-portal-e2e-shard-03-of-12-x86_64-linux.drv"
+	equal(QueuePanel.shown_name(long_name), "ci-portal-e2e-shard-03-of-12-x86_64-linux", "what it builds, without the prefix, the hash and the suffix")
+	equal(QueuePanel.shown_name("plain job"), "plain job")
+	var columns := QueuePanel.columns(QueuePanel.WIDTH - 2.0 * QueuePanel.PAD)
+	check(columns["name_width"] >= 440.0, "the name has the room the fixed parts leave: %.0f px" % columns["name_width"])
+	equal(QueuePanel.name_in(QueuePanel.shown_name(long_name), columns["name_width"], font, 10), "ci-portal-e2e-shard-03-of-12-x86_64-linux", "shown whole")
+	var huge := "tests-" + "very-long-segment-".repeat(12) + "end"
+	var cut := QueuePanel.name_in(huge, columns["name_width"], font, 10)
+	check(cut.contains("…") and cut.begins_with("tests-") and cut.ends_with("end"), "only a name wider than the column is cut, by its middle: " + cut)
+	check(font.get_string_size(cut, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x <= columns["name_width"] + 8.0, "to the column's width")
+	equal(QueuePanel.KEYS.map(func(key: Array) -> String: return key[0]), ["p", "s", "o", "r"], "every filter and sort key is drawn with its cap")
+	equal(QueuePanel.KEYS.map(func(key: Array) -> String: return key[2]), ["partition", "state", "sort", "pending because"], "and what it cycles")
+	equal(QueuePanel.reason_color("Resources"), QueuePanel.reason_color("Resources"), "a reason keeps its colour")
+	check(QueuePanel.REASON_COLORS.has(QueuePanel.reason_color("Priority")))
+	check(QueuePanel.CARD_WIDTH >= 360.0, "the card is wide enough for a long name on a few lines")

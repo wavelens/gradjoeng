@@ -37,7 +37,7 @@ const FLEET := {
 	"idle": Color("7882b4"),
 	"allocated": Color("32f078"),
 	"mixed": Color("3ce1eb"),
-	"drain": Color("ffa03c"),
+	"drain": Color("d8f020"),  # yellow-green, apart from the orange of fetching (FleetMoons.DRAIN_COLOR)
 	"down": Color("ff3250"),
 	"other": Color("8c8c96"),
 }

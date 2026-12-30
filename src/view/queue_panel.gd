@@ -6,18 +6,22 @@ class_name QueuePanel
 extends Control
 ## The queue inspector (`w`, or a click on the band's queue strip): the fleet's job queue over
 ## the band, drawn rather than written. At the top a strip of keys, then a chart per partition
-## (running under pending over the last minutes, the counts, the longest wait), a row of filter
-## chips (partition, state, reason; `p` `s` `r` cycle them, a click picks one) and the sort
-## (`o`), then the jobs as rows of one height, grouped by partition and state: a state dot, the
-## name, a bar for how long it has waited or run, why it is pending as a chip, the cpus as pips,
-## the memory, the node. Up/Down (or j/k) move, PageUp/PageDown page, Enter or a click opens the
-## row's card in front of the list, Esc closes the card and then the panel. Rows ease to their
-## lines as jobs come and go (RowSlide); nothing reflows.
+## (running under pending over the last minutes, the counts, the longest wait), then the keys
+## that filter and sort, each drawn as what it is: its key cap, what it cycles (`p` partition,
+## `s` state, `o` sort, `r` the reason jobs are pending for) and its values as chips with their
+## counts, the one in force lit; a click on a chip picks it. Then the jobs as rows of one
+## height, grouped by partition and state: a stripe in the partition's colour, the state's
+## glyph, the name whole where it fits (cut by its middle only when it does not), a bar for how
+## long it has waited or run, why it is pending as a chip in the reason's own colour, the cpus
+## and the memory it asks for as bars, and its node. A group's heading is a pip per job.
+## Up/Down (or j/k) move, PageUp/PageDown page, Enter or a click opens the row's card (the name
+## as the scheduler holds it, wrapped, and its facts) in front of the list, Esc closes the card
+## and then the panel. Rows ease to their lines as jobs come and go (RowSlide); nothing reflows.
 
 signal closed
 
-const WIDTH := 660.0
-const HEIGHT := 400.0
+const WIDTH := 980.0
+const HEIGHT := 440.0
 const MARGIN := 10.0
 const PAD := 10.0
 const HINT := 14.0
@@ -25,16 +29,23 @@ const CHART := Vector2(150.0, 34.0)
 const CHART_ROW := 52.0
 const CHIPS := 20.0
 const ROW := 18.0
-const NAME := 26
-const BAR := 90.0
-const PIPS := 8
+const BAR := 110.0
+## The cpu and memory bars of a row, and what fills them (a job asking for this much or more).
+const ASK_BAR := 40.0
+const CPUS_FULL := 64.0
+const MEMORY_FULL := 256.0 * 1024.0
+## The most pips a group's heading shows for its jobs (a pip each, the rest as a number).
+const HEAD_PIPS := 48
 const BACK := Color(0.02, 0.03, 0.06, 0.94)
 const EDGE := Color(1, 1, 1, 0.16)
 const TEXT := Color("e6e6f5")
 const DIM := Color(1, 1, 1, 0.5)
 const ACCENT := DetectionOverlay.ACCENT
-const CARD_WIDTH := 230.0
-const HINTS := "w close · ↑↓ move · ⏎ card · p partition · s state · r reason · o sort"
+const CARD_WIDTH := 380.0
+const HINTS := "w close · ↑↓ move · ⏎ card · esc back"
+## The filter and sort keys with what each does: [key, the filter it cycles ("" for the sort), its label].
+const KEYS := [["p", "partition", "partition"], ["s", "state", "state"], ["o", "", "sort"], ["r", "reason", "pending because"]]
+const REASON_COLORS: Array[Color] = [Color("ffd27f"), Color("ff9a7a"), Color("c8a2ff"), Color("7fe7ff"), Color("f0ff7a"), Color("ff7ab8")]
 
 var fleet: Fleet = null
 var queue: SlurmQueue = null
@@ -211,8 +222,7 @@ func _draw() -> void:
 	var y := PAD + HINT + 4.0
 	_draw_charts(y, font)
 	y += CHART_ROW
-	_draw_chips(y, font)
-	y += CHIPS + 4.0
+	y = _draw_keys(y, font) + 4.0
 	_rows_rect = Rect2(PAD, y, size.x - 2.0 * PAD, size.y - y - PAD)
 	_listing = listing()
 	if cursor and not job_ids().has(cursor):
@@ -282,21 +292,52 @@ static func depth_areas(series: Array, peak: float, box: Rect2) -> Array[Diction
 	return result
 
 
-func _draw_chips(y: float, font: Font) -> void:
+## The keys that filter and sort, each drawn as what it is: a key cap (`p`), what it cycles
+## (`partition`), and its values as chips with how many jobs each has, the one in force lit
+## (`all` when the filter is off). A click on a chip picks that value. Two lines: partition,
+## state and sort, then the reasons jobs are pending for. Returns where the lines end.
+func _draw_keys(y: float, font: Font) -> float:
 	_chips.clear()
 	var facets := SlurmQueue.facets(fleet.jobs)
 	var x := PAD
-	for which in ["partition", "state", "reason"]:
+	for key in KEYS:
+		var which: String = key[1]
+		if which == "reason":
+			x = PAD
+			y += CHIPS
+		x = _key_cap(Vector2(x, y), key[0], key[2], font)
+		if which.is_empty():
+			x = _chip(Vector2(x, y), sort, ACCENT, true, "sort", sort, font) + 14.0
+			continue
 		var values: Array = facets[which].keys()
-		values = Array(SlurmQueue.ordered(values)) if which == "partition" else values
-		if which != "partition":
+		if which == "partition":
+			values = Array(SlurmQueue.ordered(values))
+		elif which == "state":
+			values = SlurmQueue.STATES.filter(func(state: String) -> bool: return facets["state"].has(state))
+		else:
 			values.sort()
+		x = _chip(Vector2(x, y), "all", TEXT, filter[which] == SlurmQueue.ANY, which, SlurmQueue.ANY, font)
 		for value in values:
 			var text := "%s %d" % [SlurmQueue.reason_chip(value) if which == "reason" else str(value), facets[which][value]]
-			var color := _color_of(value) if which == "partition" else (SlurmQueue.WAITING if which == "reason" or value == "pending" else TEXT)
+			var color := _color_of(value) if which == "partition" else (reason_color(value) if which == "reason" else (SlurmQueue.WAITING if value == "pending" else TEXT))
 			x = _chip(Vector2(x, y), text, color, filter[which] == value, which, value, font)
-		x += 8.0
-	_chip(Vector2(size.x - PAD - font.get_string_size("↓ " + sort, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x - 10.0, y), "↓ " + sort, ACCENT, false, "sort", sort, font)
+		x += 14.0
+	return y + CHIPS
+
+
+## A key's cap and what it does (`[p] partition`): where its chips start.
+func _key_cap(at: Vector2, key: String, label: String, font: Font) -> float:
+	var cap := Rect2(at.x, at.y, 14.0, CHIPS - 4.0)
+	draw_rect(cap, Color(ACCENT, 0.2))
+	draw_rect(cap, Color(ACCENT, 0.9), false, 1.0)
+	draw_string(font, at + Vector2(4.0, 11.5), key, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, ACCENT)
+	draw_string(font, at + Vector2(19.0, 11.5), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, DIM)
+	return at.x + 19.0 + font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x + 8.0
+
+
+## A reason's own colour (the same reason, the same colour, on its chip and on every row).
+static func reason_color(reason: String) -> Color:
+	return REASON_COLORS[absi(hash(reason)) % REASON_COLORS.size()] if reason else SlurmQueue.WAITING
 
 
 func _chip(at: Vector2, text: String, color: Color, active: bool, which: String, value: String, font: Font) -> float:
@@ -304,9 +345,9 @@ func _chip(at: Vector2, text: String, color: Color, active: bool, which: String,
 	var rect := Rect2(at.x, at.y, width, CHIPS - 4.0)
 	if rect.end.x > size.x - PAD:
 		return at.x
-	draw_rect(rect, Color(color, 0.28 if active else 0.08))
-	draw_rect(rect, Color(color, 0.9 if active else 0.35), false, 1.0)
-	draw_string(font, at + Vector2(5.0, 11.5), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(color, 1.0 if active else 0.8))
+	draw_rect(rect, Color(color, 0.32 if active else 0.06))
+	draw_rect(rect, Color(color, 1.0 if active else 0.3), false, 2.0 if active else 1.0)
+	draw_string(font, at + Vector2(5.0, 11.5), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(color, 1.0 if active else 0.7))
 	_chips.append({"rect": rect, "which": which, "value": value})
 	return rect.end.x + 4.0
 
@@ -342,64 +383,110 @@ func _draw_rows(font: Font) -> void:
 		draw_rect(Rect2(size.x - 5.0, _rows_rect.position.y + slide.scroll / total * _rows_rect.size.y, 2.0, _rows_rect.size.y * share), Color(1, 1, 1, 0.3))
 
 
+## A group's heading: the partition's tile, the state's glyph and word, a pip per job (HEAD_PIPS
+## at most, then the number) and the cpus the group asks for.
 func _draw_heading(row: Dictionary, y: float, alpha: float, font: Font) -> void:
 	var color := _color_of(row["partition"])
-	draw_rect(Rect2(_rows_rect.position.x, y + 2.0, _rows_rect.size.x - 8.0, ROW - 4.0), Color(color, 0.1 * alpha))
-	draw_string(Hud.sans(true), Vector2(_rows_rect.position.x + 4.0, y + 12.5), str(row["partition"]).to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(color, alpha))
-	var state_color := SlurmQueue.WAITING if row["state"] == "pending" else color
-	draw_string(font, Vector2(_rows_rect.position.x + 44.0, y + 12.5), "%s %d" % [row["state"], row["count"]], HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(state_color, alpha))
+	var left := _rows_rect.position.x
+	draw_rect(Rect2(left, y + 2.0, _rows_rect.size.x - 8.0, ROW - 4.0), Color(color, 0.1 * alpha))
+	draw_rect(Rect2(left, y + 2.0, 4.0, ROW - 4.0), Color(color, alpha))
+	draw_string(Hud.sans(true), Vector2(left + 10.0, y + 12.5), str(row["partition"]).to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(color, alpha))
+	var pending: bool = row["state"] == "pending"
+	var state_color := SlurmQueue.WAITING if pending else color
+	_state_glyph(Vector2(left + 58.0, y + ROW / 2.0), pending, state_color, alpha)
+	draw_string(font, Vector2(left + 68.0, y + 12.5), str(row["state"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(state_color, alpha))
+	var pips := mini(int(row["count"]), HEAD_PIPS)
+	for pip in pips:
+		draw_rect(Rect2(left + 124.0 + pip * 5.0, y + 6.0, 3.5, ROW - 12.0), Color(state_color, 0.85 * alpha))
+	draw_string(font, Vector2(left + 124.0 + pips * 5.0 + 6.0, y + 12.5), str(row["count"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(state_color, alpha))
 	if int(row["cpus"]) > 0:
-		draw_string(font, Vector2(_rows_rect.position.x + 130.0, y + 12.5), "%d cpus" % row["cpus"], HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(DIM, DIM.a * alpha))
+		draw_string(font, Vector2(left + _rows_rect.size.x - 100.0, y + 12.5), "%d cpus" % row["cpus"], HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(DIM, DIM.a * alpha))
 
 
-## Where a job row's parts start (pixels from the rows' left): the name, the bar, the reason
-## chip, the cpu pips, the memory, the node.
+## A job's state as a glyph: a ring while it is pending, a filled dot while it runs.
+func _state_glyph(centre: Vector2, pending: bool, color: Color, alpha: float) -> void:
+	if pending:
+		draw_arc(centre, 3.5, 0.0, TAU, 16, Color(color, alpha), 1.5, true)
+	else:
+		draw_circle(centre, 3.5, Color(color, alpha))
+
+
+## Where a job row's parts start (pixels from the rows' left) and how wide its name may be: the
+## fixed parts (the wait bar and its age, the reason, the cpu and memory bars, the node) stand
+## at the right, and the name has all the rest, so a long name shows whole wherever it fits.
 static func columns(width: float) -> Dictionary:
-	var name_at := 16.0
-	var bar_at := maxf(name_at + 150.0, width - 8.0 - 300.0)
-	return {"name": name_at, "bar": bar_at, "age": bar_at + BAR + 4.0, "reason": bar_at + BAR + 34.0, "cpus": bar_at + BAR + 74.0, "memory": bar_at + BAR + 130.0, "node": bar_at + BAR + 164.0}
+	var name_at := 22.0
+	var fixed := BAR + 34.0 + 46.0 + 2.0 * (ASK_BAR + 30.0) + 70.0
+	var bar_at := maxf(name_at + 160.0, width - 8.0 - fixed)
+	return {"name": name_at, "name_width": bar_at - name_at - 8.0, "bar": bar_at, "age": bar_at + BAR + 4.0, "reason": bar_at + BAR + 34.0, "cpus": bar_at + BAR + 80.0,
+		"memory": bar_at + BAR + 80.0 + ASK_BAR + 30.0, "node": bar_at + BAR + 80.0 + 2.0 * (ASK_BAR + 30.0)}
 
 
+## A job's name as its row shows it: what it builds, without the scheduler's prefix, the store
+## hash and the `.drv` (Fleet.short_name); the card has the name as the scheduler holds it.
+static func shown_name(name: String) -> String:
+	var short := Fleet.short_name(name)
+	return short if short else name
+
+
+## A job's name for a column `width` wide: whole when it fits, else cut by its middle (the start
+## and the end stay); the card has it whole.
+static func name_in(name: String, width: float, font: Font, font_size: int) -> String:
+	if font.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x <= width:
+		return name
+	var glyph := maxf(font.get_string_size("M", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x, 1.0)
+	return LabelPool.brief(name, maxi(int(width / glyph), 8))
+
+
+## A job's row: a stripe in its partition's colour, its state's glyph, its name (whole where it
+## fits), a bar for how long it has waited or run with the age, why it is pending as a chip in
+## the reason's colour, the cpus and the memory it asks for as bars with their numbers, its node.
 func _draw_job(job: Fleet.Job, y: float, alpha: float, longest_wait: float, longest_run: float, font: Font) -> void:
 	var left := _rows_rect.position.x
 	var at := columns(_rows_rect.size.x)
 	var pending := job.state == "pending"
-	var color := SlurmQueue.wait_color(job.wait_s) if pending else _color_of(job.partition)
+	var pool := _color_of(job.partition)
+	var color := SlurmQueue.wait_color(job.wait_s) if pending else pool
 	if job.id == cursor:
 		draw_rect(Rect2(left, y + 1.0, _rows_rect.size.x - 8.0, ROW - 2.0), Color(ACCENT, 0.14 * alpha))
-		draw_rect(Rect2(left, y + 1.0, 2.0, ROW - 2.0), Color(ACCENT, alpha))
-	if pending:
-		draw_arc(Vector2(left + 8.0, y + ROW / 2.0), 3.5, 0.0, TAU, 16, Color(color, alpha), 1.5, true)
-	else:
-		draw_circle(Vector2(left + 8.0, y + ROW / 2.0), 3.5, Color(color, alpha))
-	draw_string(font, Vector2(left + at["name"], y + 12.5), LabelPool.brief(job.name, NAME), HORIZONTAL_ALIGNMENT_LEFT, at["bar"] - at["name"] - 6.0, 10, Color(TEXT, alpha))
-	var bar := Rect2(left + at["bar"], y + 6.0, BAR, ROW - 12.0)
+		draw_rect(Rect2(left, y + 1.0, _rows_rect.size.x - 8.0, ROW - 2.0), Color(ACCENT, 0.6 * alpha), false, 1.0)
+	draw_rect(Rect2(left, y + 2.0, 3.0, ROW - 4.0), Color(pool, 0.9 * alpha))
+	_state_glyph(Vector2(left + 12.0, y + ROW / 2.0), pending, color, alpha)
+	draw_string(font, Vector2(left + at["name"], y + 12.5), name_in(shown_name(job.name), at["name_width"], font, 10), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(TEXT, alpha))
+	var bar := Rect2(left + at["bar"], y + 5.0, BAR, ROW - 10.0)
 	draw_rect(bar, Color(1, 1, 1, 0.07 * alpha))
 	draw_rect(Rect2(bar.position, Vector2(BAR * SlurmQueue.bar_of(job, longest_wait, longest_run), bar.size.y)), Color(color, 0.85 * alpha))
 	draw_string(font, Vector2(left + at["age"], y + 12.5), SlurmQueue.age_text(job.wait_s if pending else job.elapsed_s), HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(color, alpha))
 	if pending and job.reason:
 		var chip := SlurmQueue.reason_chip(job.reason)
+		var tone := reason_color(job.reason)
 		var chip_rect := Rect2(left + at["reason"], y + 3.0, font.get_string_size(chip, HORIZONTAL_ALIGNMENT_LEFT, -1, 8).x + 6.0, ROW - 6.0)
-		draw_rect(chip_rect, Color(color, 0.16 * alpha))
-		draw_string(font, chip_rect.position + Vector2(3.0, 9.0), chip, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(color, alpha))
-	for pip in mini(job.cpus, PIPS):
-		draw_rect(Rect2(left + at["cpus"] + pip * 5.0, y + 6.0, 3.5, ROW - 12.0), Color(TEXT, 0.7 * alpha))
-	if job.cpus > PIPS:
-		draw_string(font, Vector2(left + at["cpus"] + PIPS * 5.0 + 2.0, y + 12.5), str(job.cpus), HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(DIM, DIM.a * alpha))
-	draw_string(font, Vector2(left + at["memory"], y + 12.5), SlurmQueue.memory_text(job.mem_mb), HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(DIM, DIM.a * alpha))
+		draw_rect(chip_rect, Color(tone, 0.2 * alpha))
+		draw_string(font, chip_rect.position + Vector2(3.0, 9.0), chip, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(tone, alpha))
+	for part in [["cpus", float(job.cpus) / CPUS_FULL, str(job.cpus) if job.cpus > 0 else "", Color("7fe7ff")], ["memory", float(job.mem_mb) / MEMORY_FULL, SlurmQueue.memory_text(job.mem_mb), Color("c8a2ff")]]:
+		var x: float = left + float(at[part[0]])
+		draw_rect(Rect2(x, y + 6.0, ASK_BAR, ROW - 12.0), Color(1, 1, 1, 0.07 * alpha))
+		draw_rect(Rect2(x, y + 6.0, ASK_BAR * clampf(sqrt(float(part[1])), 0.0, 1.0), ROW - 12.0), Color(part[3], 0.85 * alpha))
+		draw_string(font, Vector2(x + ASK_BAR + 3.0, y + 12.5), str(part[2]), HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(DIM, DIM.a * alpha))
 	if job.node:
-		draw_string(font, Vector2(left + at["node"], y + 12.5), job.node, HORIZONTAL_ALIGNMENT_LEFT, _rows_rect.size.x - at["node"] - 10.0, 9, Color(_color_of(job.partition), 0.9 * alpha))
+		draw_string(font, Vector2(left + at["node"], y + 12.5), job.node, HORIZONTAL_ALIGNMENT_LEFT, _rows_rect.size.x - at["node"] - 10.0, 9, Color(pool, 0.9 * alpha))
 
 
 ## Where the card of the row at `row_y` stands: right of the panel when the screen has the room,
-## else left of it, else inside its right edge; level with its row, kept inside the screen.
+## else left of it, level with its row; else inside the panel's right edge under its row.
 static func card_place(row_y: float, card: Vector2, panel: Rect2, screen: Vector2) -> Rect2:
 	var x := panel.end.x + 6.0
 	if x + card.x > screen.x - 4.0:
 		x = panel.position.x - card.x - 6.0
-	if x < 4.0:
-		x = panel.end.x - card.x - 12.0
 	var y := clampf(panel.position.y + row_y - 8.0, 4.0, maxf(screen.y - card.y - 4.0, 4.0))
+	if x < 4.0:
+		# no room beside the panel: inside its right edge, under its row (over it when the screen
+		# ends first), so the chosen row itself stays in sight
+		x = panel.end.x - card.x - 12.0
+		y = panel.position.y + row_y + ROW + 2.0
+		if y + card.y > screen.y - 4.0:
+			y = panel.position.y + row_y - card.y - 2.0
+		y = maxf(y, 4.0)
 	return Rect2(Vector2(x, y), card)
 
 

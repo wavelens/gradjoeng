@@ -27,6 +27,8 @@ uniform sampler2D facts : filter_nearest, repeat_disable;
 const int STATES = 10;
 // the dark seam between two arcs, in screen pixels (its edge one pixel more each side)
 const float SEAM_PIXELS = 2.0;
+const int DRAIN = 7;
+const float HATCH = 40.0;
 const vec3 COLORS[STATES] = vec3[](
 	vec3(0.235, 0.588, 1.0),    // building
 	vec3(0.196, 0.941, 0.471),  // running
@@ -35,7 +37,7 @@ const vec3 COLORS[STATES] = vec3[](
 	vec3(1.0, 0.549, 0.863),    // uploading
 	vec3(0.541, 0.580, 0.784),  // waiting
 	vec3(0.243, 0.275, 0.388),  // idle
-	vec3(0.878, 0.722, 0.290),  // drain
+	vec3(0.847, 0.941, 0.125),  // drain (hatched, see HATCH)
 	vec3(1.0, 0.196, 0.314),    // down
 	vec3(1.0, 0.196, 0.314)     // failed
 );
@@ -101,6 +103,10 @@ void fragment() {
 		float hi = cumulative + shares[i];
 		if (along >= lo && along < hi) {
 			hue = COLORS[i];
+			if (i == DRAIN) {
+				// draining is hatched: dashes round the ring, so it reads apart from every solid state
+				hue *= mix(0.3, 1.0, step(0.5, fract(turn * HATCH)));
+			}
 			if (arcs > 1) {
 				float to_edge = min(along - lo, hi - along);
 				seam = smoothstep(SEAM_PIXELS * 0.5 * pixel, (SEAM_PIXELS * 0.5 + 1.0) * pixel, to_edge);

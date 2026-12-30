@@ -272,7 +272,8 @@ func _draw_row(row: Dictionary, y: float, alpha: float, under_cursor: bool, pull
 		var x := left + float(COLUMNS[part[0]])
 		var color: Color = BAR_COLORS[part[0]]
 		draw_rect(Rect2(x, y + 6.0, BAR, ROW - 12.0), Color(1, 1, 1, 0.07 * alpha))
-		draw_rect(Rect2(x, y + 6.0, BAR * float(row[part[1]]) / float(most[part[1]]), ROW - 12.0), Color(color, 0.85 * alpha))
+		# by the root: a catalogue runs from 2 to hundreds of vcpus, and a plain share would leave most bars empty
+		draw_rect(Rect2(x, y + 6.0, BAR * sqrt(float(row[part[1]]) / float(most[part[1]])), ROW - 12.0), Color(color, 0.85 * alpha))
 		draw_string(font, Vector2(x + BAR + 4.0, base), "%d" % int(row[part[1]]), HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(TEXT, 0.85 * alpha))
 		if not row["current"]:
 			draw_string(font, Vector2(x + BAR + 30.0, base), InstanceLever.delta_text(float(row[part[2]])), HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(color, 0.8 * alpha))
@@ -315,13 +316,13 @@ func _draw_readout(lever: Dictionary, at: Vector2, font: Font) -> void:
 		draw_string(font, at + Vector2(0, 20.0), "runs %s" % (lever["current"] if lever["current"] else "?"), HORIZONTAL_ALIGNMENT_LEFT, width, 10, LIT)
 		draw_string(font, at + Vector2(0, 38.0), "pick a type to see", HORIZONTAL_ALIGNMENT_LEFT, width, 9, DIM)
 		return
-	var answer := InstanceLever.readout(model.whatif)
-	if model.whatif.is_empty():
-		draw_string(font, at + Vector2(0, 20.0), "asking…", HORIZONTAL_ALIGNMENT_LEFT, width, 10, DIM)
+	# the picked row's own numbers at once, the server's once it has answered: never anything else
+	var answer := InstanceLever.readout(model.shown_whatif())
+	if answer["error"] or not answer.has("to"):
+		draw_string(font, at + Vector2(0, 20.0), str(answer["error"]) if answer["error"] else "asking…", HORIZONTAL_ALIGNMENT_LEFT, width, 9, BAD if answer["error"] else DIM)
 		return
-	if answer["error"]:
-		draw_string(font, at + Vector2(0, 20.0), str(answer["error"]), HORIZONTAL_ALIGNMENT_LEFT, width, 9, BAD)
-		return
+	if model.whatif.has("error"):
+		draw_string(font, at + Vector2(0, 170.0), "server: %s" % str(model.whatif["error"]), HORIZONTAL_ALIGNMENT_LEFT, width, 8, BAD)
 	draw_string(font, at + Vector2(0, 20.0), "%s →" % (answer["from"] if answer["from"] else "?"), HORIZONTAL_ALIGNMENT_LEFT, width, 10, DIM)
 	draw_string(font, at + Vector2(0, 35.0), str(answer["to"]), HORIZONTAL_ALIGNMENT_LEFT, width, 11, TEXT)
 	var pips: int = mini(maxi(int(answer["hosts"]), 0), 30)
