@@ -175,6 +175,11 @@ func test_the_tag_is_drawn_in_the_queues_colour_and_outranks_names() -> void:
 	check(WorldView.TAG_TEXT >= 2.0, "at a readable size on screen")
 	check(view.tag_of("repo-a-e11")["color"].is_equal_approx(color), "on a chip of the queue's colour")
 	equal(view.tag_of("loose"), {})
+	for swatch in MergeQueues.PALETTE:
+		var shown := WorldView.chip_color(swatch, false)
+		check(shown.r <= swatch.r and shown.g <= swatch.g and shown.b <= swatch.b, "a chip is written darker than its colour for the scene's exposure")
+		check(shown.s >= swatch.s - 0.01, "and no less saturated, so it does not wash out to white: %.2f against %.2f" % [shown.s, swatch.s])
+		equal(WorldView.chip_color(swatch, true), swatch, "in the tree it is the colour itself")
 	check(not view.wormhole.visible, "the wormhole is not drawn while dormant")
 	queues.merge("org-a/repo-a", 11, "repo-a-e11")
 	for frame in 30:

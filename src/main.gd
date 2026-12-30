@@ -589,10 +589,11 @@ func system_crown() -> float:
 
 
 ## How far under its sun, along the camera's up, the system's lowest part reaches: the wormhole's
-## mouth beneath it, when the feed has merge queues (0 without: the frame keeps to the disc).
+## mouth beneath it while it is opening, open or closing (0 while it is dormant: the frame keeps
+## to the disc and eases out and back as the wormhole comes and goes).
 func system_floor() -> float:
-	if system.merge_queues.colors.is_empty():
-		return 0.0
+	if system.merge_queues.phase() == MergeQueues.DORMANT and system.merge_queues.waiting.is_empty():
+		return 0.0  # room below only while the wormhole is there: a dormant one costs the system no size
 	return world.wormhole_goal() * cos(rig.goal_pitch) + MergeQueues.MOUTH * (sin(rig.goal_pitch) + 0.25)
 
 
@@ -654,7 +655,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_toggle_costs()
 		get_viewport().set_input_as_handled()
 		return
-	if _lever_key(event.keycode) or _queue_key(event.keycode) or hud.log_key(event.keycode, get_viewport().get_mouse_position()) or _list_key(event.keycode) or _control_key(event.keycode):
+	if _lever_typed(event.unicode, event.keycode) or _lever_key(event.keycode) or _queue_key(event.keycode) or hud.log_key(event.keycode, get_viewport().get_mouse_position()) or _list_key(event.keycode) or _control_key(event.keycode):
 		get_viewport().set_input_as_handled()
 		return
 	match event.keycode:
@@ -797,7 +798,7 @@ func _escape() -> void:
 			if not queue_panel.escape():
 				queue_panel.toggle()
 		"lever":
-			if not lever_panel.model.back():
+			if not lever_panel.escape():
 				lever_panel.toggle()
 
 
@@ -1436,9 +1437,17 @@ func _lever_key(keycode: int) -> bool:
 		if lever_panel.visible:
 			panels.opened("lever")
 			_lever_asked = -INF
-			hud.flash("v: instance-type lever (←→ class, ↑↓ pull, enter arms then confirms, esc back)")
+			hud.flash("v: instance types (type to filter, tab sorts, enter picks then confirms, esc back)")
 		return true
 	return lever_panel.visible and lever_panel.key(keycode)
+
+
+## While the instance-type panel shows (and the list's filter box does not hold the keys), a typed
+## character filters its list: true when taken.
+func _lever_typed(unicode: int, keycode: int) -> bool:
+	if not lever_panel.visible or celestial_list.visible or keycode == KEY_V:
+		return false
+	return lever_panel.typed(unicode)
 
 
 ## While the lever shows, its levers are read every LEVER_EVERY seconds and a pull's what-if once.

@@ -6,8 +6,11 @@ class_name InstanceLever
 extends RefCounted
 ## The instance-type levers of a control server (`GET /control/levers`): per worker class (the
 ## exec hosts of a pool, a node group of workers, a Slurm partition) the instance type it runs on
-## now and the types it may be pulled to, each with its vcpus, memory and price per hour. A lever
-## has a detent per allowed type; pulling the handle off the current one arms it and asks the
+## now and every type it could run on (all the region offers that fit the class), each with its
+## vcpus, memory and price per hour. The types are a list to pick from, each row with what it
+## would change against the current type already worked out (vcpus, memory, the price per hour
+## for one host and for the whole class at its host count, whether running work would be
+## disturbed), sortable and filtered by typing. Picking a row other than the current one arms it and asks the
 ## server what that would mean (`GET /control/lever/whatif`: the hosts that would change, the
 ## price per hour before and after, whether running work would be disturbed, how an apply would
 ## go about it); Enter then asks to confirm, and Enter again applies when the server lets this
@@ -25,6 +28,7 @@ const AWAITING := "awaiting"
 const FAILED := "failed"
 ## Seconds the LOCKED lamp shows before the handle springs back to the current detent.
 const LOCK_SECONDS := 2.5
+const SORTS: Array[String] = ["price", "vcpu", "memory", "name"]
 const KINDS := {"exec_hosts": "exec hosts", "node_group": "node group", "slurm_partition": "slurm partition"}
 
 var levers: Array[Dictionary] = []
@@ -38,6 +42,10 @@ var stage_for := 0.0
 ## The server's what-if for the pull under way ({} until it answers), and the pull it is for.
 var whatif := {}
 var _asked := ""
+## The list: what is typed to filter it, how it is sorted, and the row the cursor is on.
+var filter := ""
+var sort := SORTS[0]
+var cursor := 0
 
 
 ## The levers of a `GET /control/levers` answer: every one with an id, its numbers typed.
@@ -74,10 +82,14 @@ func observe(document: Variant) -> void:
 		if levers[at]["id"] == shown:
 			index = at
 	var at_rest := stage == REST or types().find(pulled) < 0
+	var first := shown.is_empty()
 	if at_rest:
 		_rest()
 	else:
 		detent = types().find(pulled)
+	if first:
+		home()
+	cursor = clampi(cursor, 0, maxi(rows().size() - 1, 0))
 
 
 ## The lever shown ({} without any).
@@ -114,6 +126,8 @@ func next_lever(step: int) -> void:
 	index = posmod(index + step, levers.size())
 	_rest()
 	handle = float(detent)
+	filter = ""
+	home()
 
 
 ## Pulls the handle `step` detents (inside the lever). Off the current type the lever is armed
@@ -194,6 +208,104 @@ func update(dt: float) -> void:
 
 ## The fastest the handle travels (detents per second).
 const HANDLE_SPEED := 6.0
+
+
+## The rows of the list for the lever shown: every allowed type that matches the filter (a part of
+## its name), sorted (`price`: the cheapest first, the unpriced last; `vcpu` and `memory`: the
+## smallest first; `name`), each {type, vcpu, mem_gb, usd_h, priced, current, d_vcpu, d_mem,
+## d_usd (per host and hour; null when either price is unknown), d_class (for all its hosts),
+## disturbs ("no" for the current type, else "yes", "no" or "unknown" by the class's busy count)}.
+func rows() -> Array[Dictionary]:
+	return rows_of(lever(), filter, sort)
+
+
+static func rows_of(lever_: Dictionary, filter_: String = "", sort_: String = "price") -> Array[Dictionary]:
+	var allowed: Array = lever_.get("allowed", [])
+	var current := str(lever_.get("current", ""))
+	var base := {}
+	for row in allowed:
+		if row["type"] == current:
+			base = row
+	var hosts := maxi(int(lever_.get("hosts", -1)), 0)
+	var busy := int(lever_.get("busy", -1))
+	var result: Array[Dictionary] = []
+	for row in allowed:
+		if filter_ and not str(row["type"]).containsn(filter_):
+			continue
+		var is_current: bool = row["type"] == current
+		var priced: bool = float(row["usd_h"]) > 0.0
+		var both: bool = priced and not base.is_empty() and float(base["usd_h"]) > 0.0
+		var d_usd: Variant = float(row["usd_h"]) - float(base["usd_h"]) if both else null
+		result.append({"type": row["type"], "vcpu": int(row["vcpu"]), "mem_gb": float(row["mem_gb"]), "usd_h": float(row["usd_h"]), "priced": priced, "current": is_current,
+			"d_vcpu": int(row["vcpu"]) - int(base.get("vcpu", row["vcpu"])), "d_mem": float(row["mem_gb"]) - float(base.get("mem_gb", row["mem_gb"])),
+			"d_usd": d_usd, "d_class": float(d_usd) * hosts if d_usd != null else null,
+			"disturbs": "no" if is_current or hosts == 0 else ("unknown" if busy < 0 else ("yes" if busy > 0 else "no"))})
+	result.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		match sort_:
+			"vcpu":
+				if a["vcpu"] != b["vcpu"]:
+					return a["vcpu"] < b["vcpu"]
+			"memory":
+				if a["mem_gb"] != b["mem_gb"]:
+					return a["mem_gb"] < b["mem_gb"]
+			"price":
+				if a["priced"] != b["priced"]:
+					return a["priced"]
+				if a["usd_h"] != b["usd_h"]:
+					return a["usd_h"] < b["usd_h"]
+		return str(a["type"]).naturalnocasecmp_to(str(b["type"])) < 0)
+	return result
+
+
+## The cursor moves `step` rows (inside the list).
+func move(step: int) -> void:
+	cursor = clampi(cursor + step, 0, maxi(rows().size() - 1, 0))
+
+
+## The cursor goes to the current type's row (the top when it is filtered out).
+func home() -> void:
+	var listed := rows()
+	cursor = 0
+	for index in listed.size():
+		if listed[index]["current"]:
+			cursor = index
+
+
+## The row under the cursor is picked: off the current type the lever is armed for it (and its
+## what-if asked), on it the lever is at rest. Not while an apply runs.
+func choose() -> void:
+	var listed := rows()
+	if stage in ["applying", AWAITING] or cursor < 0 or cursor >= listed.size():
+		return
+	detent = types().find(listed[cursor]["type"])
+	whatif = {}
+	_asked = ""
+	stage = REST if detent == current_detent() else "armed"
+	stage_for = 0.0
+
+
+## Typing filters the list (letters, digits, `.` and `-`); the cursor goes to the top.
+func type(character: String) -> void:
+	filter += character.to_lower()
+	cursor = 0
+
+
+func erase() -> void:
+	filter = filter.left(filter.length() - 1)
+	cursor = 0
+
+
+func next_sort() -> void:
+	sort = SORTS[(SORTS.find(sort) + 1) % SORTS.size()]
+	home()
+
+
+## A change against the current type as text: +8, -16, ±0 (a whole number or one decimal).
+static func delta_text(delta: float) -> String:
+	if absf(delta) < 0.05:
+		return "±0"
+	var whole := absf(delta - roundf(delta)) < 0.05
+	return ("%+d" % int(roundf(delta))) if whole else ("%+.1f" % delta)
 
 
 ## Each allowed type's three bars against the lever's largest: [{type, vcpu, mem, price}] (0..1).

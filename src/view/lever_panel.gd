@@ -4,29 +4,30 @@
 
 class_name LeverPanel
 extends Control
-## The instance-type lever (`v`): a worker class's lever drawn as a thing to pull. A plate with a
-## slot and a detent per allowed type (its name and three small bars: vcpus, memory, price per
-## hour, each against the lever's largest), the current type's detent lit, and a handle (a rod
-## on a pivot with a knob) that eases to the detent it is pulled to. Beside it the what-if for
-## the pull (from and to, a pip per host that would change, the price change per hour, a lamp for
-## whether running work would be disturbed, how an apply would go about it) and under it the
-## lamps of the sequence: ARMED, CONFIRM, APPLYING, DONE, with LOCKED, AWAITING OPERATOR and FAILED
-## as lamps of their own. Left/Right change the class, Up/Down pull, Enter arms the confirm and
-## then confirms, Esc steps back. Nothing changes before the second Enter, and only where the
-## server lets the lever apply.
+## The instance-type panel (`v`): a worker class's instance type as a list to pick from. Every
+## type the class could run on is a row (the current one marked), with what it would change
+## against the current type already worked out in the row: vcpus and memory (the value, the
+## change, a small bar), the price per hour for one host and for the whole class at its host
+## count (green when cheaper, amber when dearer), and a lamp for whether running work would be
+## disturbed. Typing filters the list, Tab changes the sort (price, vcpu, memory, name),
+## Up/Down and PageUp/PageDown move, Left/Right change the class. Enter (or a click) picks the
+## row: off the current type that arms the what-if beside the list (hosts that would change,
+## the price change, the lamp, how an apply would go about it); Enter again asks to confirm and
+## once more applies, only where the server lets it: a server that only reads answers LOCKED.
+## Esc clears the filter, then steps back, then closes. Rows keep one height and ease (RowSlide).
 
 signal closed
 ## The second Enter on a lever the server lets apply: the owner sends it.
 signal apply_requested(lever: String, type: String)
 
-const WIDTH := 600.0
-const HEIGHT := 330.0
+const WIDTH := 820.0
+const HEIGHT := 430.0
 const MARGIN := 10.0
 const PAD := 12.0
-const PLATE := 300.0
-const DETENT := 26.0
-const BAR := 44.0
-const BACK := Color(0.02, 0.03, 0.06, 0.95)
+const LIST := 540.0
+const ROW := 17.0
+const BAR := 34.0
+const BACK := Color(0.02, 0.03, 0.06, 0.96)
 const EDGE := Color(1, 1, 1, 0.16)
 const TEXT := Color("e6e6f5")
 const DIM := Color(1, 1, 1, 0.5)
@@ -36,10 +37,19 @@ const LIT := Color("7fffb5")
 const WARN := Color("ffd27f")
 const BAD := Color("ff6b6b")
 const BAR_COLORS := {"vcpu": Color("7fe7ff"), "mem": Color("c8a2ff"), "price": Color("ffd27f")}
-const HINTS := "v close · ←→ class · ↑↓ pull · ⏎ arm, then confirm · esc back"
+const LAMPS := {"yes": BAD, "no": LIT, "unknown": WARN}
+const HINTS := "v close · ←→ class · type to filter · tab sort · ↑↓ move · ⏎ pick, confirm · esc back"
+## Where a row's parts start (pixels from the list's left).
+const COLUMNS := {"mark": 2.0, "type": 14.0, "vcpu": 150.0, "mem": 248.0, "host": 352.0, "class": 428.0, "lamp": 520.0}
 
 var model := InstanceLever.new()
+var slide := RowSlide.new(ROW)
 var _inset := 0.0
+var _delta := 0.016
+var _rows_rect := Rect2()
+var _listed: Array[Dictionary] = []
+var _sort_rect := Rect2()
+var _follow := true
 
 
 func _init() -> void:
@@ -49,6 +59,7 @@ func _init() -> void:
 
 func toggle() -> void:
 	visible = not visible
+	_follow = true
 	if not visible:
 		closed.emit()
 
@@ -60,43 +71,102 @@ func set_inset(bottom: float) -> void:
 func _process(delta: float) -> void:
 	if not visible:
 		return
+	_delta = delta
 	model.update(delta)
 	var screen := get_viewport_rect().size
-	size = Vector2(minf(WIDTH, screen.x - 2.0 * MARGIN), HEIGHT)
+	size = Vector2(minf(WIDTH, screen.x - 2.0 * MARGIN), minf(HEIGHT, screen.y - _inset - 2.0 * MARGIN - 120.0))
 	position = Vector2(screen.x - size.x - MARGIN, screen.y - _inset - MARGIN - size.y)
 	queue_redraw()
 
 
-## A key while the panel shows: true when taken. Returns through `pressed` what the owner is to
-## do ("apply") after Enter.
+## A key while the panel shows: true when taken.
 func key(keycode: int) -> bool:
 	match keycode:
 		KEY_LEFT:
 			model.next_lever(-1)
-		KEY_RIGHT, KEY_TAB:
+		KEY_RIGHT:
 			model.next_lever(1)
-		KEY_UP, KEY_K:
-			model.pull(-1)
-		KEY_DOWN, KEY_J:
-			model.pull(1)
+		KEY_UP:
+			model.move(-1)
+		KEY_DOWN:
+			model.move(1)
+		KEY_PAGEUP:
+			model.move(-page())
+		KEY_PAGEDOWN:
+			model.move(page())
+		KEY_TAB:
+			model.next_sort()
+		KEY_BACKSPACE:
+			model.erase()
 		KEY_ENTER, KEY_KP_ENTER:
-			if model.press() == "apply":
-				apply_requested.emit(str(model.lever().get("id", "")), model.pulled_type())
+			enter()
 		_:
 			return false
+	_follow = true
 	return true
 
 
-## Where the lever's parts are inside a plate at `origin`: the slot's x, each detent's y and the
-## pivot the rod turns on.
-static func geometry(origin: Vector2, detents: int) -> Dictionary:
-	var top := origin.y + 34.0
-	return {"slot_x": origin.x + 26.0, "top": top, "bottom": top + maxi(detents - 1, 0) * DETENT, "pivot": Vector2(origin.x - 34.0, top + maxi(detents - 1, 0) * DETENT / 2.0), "row_x": origin.x + 46.0}
+func page() -> int:
+	return maxi(int(_rows_rect.size.y / ROW) - 1, 1)
 
 
-## The y of the handle `at` detents down the slot (a fraction while it travels).
-static func handle_y(geometry_: Dictionary, at: float) -> float:
-	return float(geometry_["top"]) + at * DETENT
+## A typed character filters the list (letters, digits, `.` and `-`): true when taken.
+func typed(unicode: int) -> bool:
+	var character := char(unicode) if unicode > 0 else ""
+	if character.length() != 1 or not (character.is_valid_identifier() or character.is_valid_int() or character in [".", "-"]) or character == "_":
+		return false
+	model.type(character)
+	_follow = true
+	return true
+
+
+## Enter: the row under the cursor is picked when it is not the one already pulled; on the
+## pulled row Enter goes on through the sequence (confirm, then apply or LOCKED).
+func enter() -> void:
+	var listed := model.rows()
+	var under := str(listed[model.cursor]["type"]) if model.cursor < listed.size() else ""
+	if under and (model.stage == InstanceLever.REST or under != model.pulled_type()):
+		model.choose()
+	elif model.press() == "apply":
+		apply_requested.emit(str(model.lever().get("id", "")), model.pulled_type())
+
+
+## Esc: the filter clears first, then the sequence steps back; false when there was neither (the
+## owner closes the panel).
+func escape() -> bool:
+	if model.filter:
+		model.filter = ""
+		model.home()
+		_follow = true
+		return true
+	return model.back()
+
+
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			slide.wheel(-3.0, _listed.size(), _rows_rect.size.y)
+		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			slide.wheel(3.0, _listed.size(), _rows_rect.size.y)
+		elif event.button_index == MOUSE_BUTTON_LEFT:
+			click(event.position)
+		accept_event()
+
+
+## A click at `point` (the panel's own coordinates): the sort chip changes the sort, a row takes
+## the cursor and is picked.
+func click(point: Vector2) -> void:
+	if _sort_rect.has_point(point):
+		model.next_sort()
+		_follow = true
+		return
+	if not _rows_rect.has_point(point):
+		return
+	var line := slide.line_at(point.y - _rows_rect.position.y)
+	if line < 0 or line >= model.rows().size():
+		return
+	model.cursor = line
+	model.choose()
 
 
 func _draw() -> void:
@@ -109,10 +179,16 @@ func _draw() -> void:
 		return
 	_draw_classes(font)
 	var lever := model.lever()
-	var origin := Vector2(PAD + 46.0, PAD + 44.0)
-	_draw_plate(lever, origin, font)
-	_draw_readout(lever, Vector2(PAD + 46.0 + PLATE + 18.0, PAD + 50.0), font)
-	_draw_lamps(Vector2(PAD, size.y - PAD - 20.0), font)
+	var top := PAD + 40.0
+	_draw_heading(lever, top, font)
+	_rows_rect = Rect2(PAD, top + 34.0, minf(LIST, size.x - 2.0 * PAD), size.y - top - 34.0 - PAD - 26.0)
+	_listed = model.rows()
+	if _follow:
+		_follow = false
+		slide.reveal(model.cursor, _listed.size(), _rows_rect.size.y)
+	_draw_rows(font)
+	_draw_readout(lever, Vector2(PAD + LIST + 22.0, top + 6.0), font)
+	_draw_lamps(Vector2(PAD, size.y - PAD - 18.0), font)
 
 
 func _draw_classes(font: Font) -> void:
@@ -131,57 +207,89 @@ func _draw_classes(font: Font) -> void:
 		x += width + 4.0
 
 
-## The plate: the slot with its detents, each type's row, and the handle.
-func _draw_plate(lever: Dictionary, origin: Vector2, font: Font) -> void:
-	var allowed: Array = lever["allowed"]
-	var layout := geometry(origin, allowed.size())
+## The line over the list: the class's hosts, the filter as typed, how many types match, the sort
+## chip, and the columns' names.
+func _draw_heading(lever: Dictionary, top: float, font: Font) -> void:
 	var kind := str(InstanceLever.KINDS.get(lever["kind"], lever["kind"]))
 	var hosts := "%d host%s" % [lever["hosts"], "" if lever["hosts"] == 1 else "s"] if lever["hosts"] >= 0 else "hosts ?"
-	draw_string(font, origin + Vector2(-34.0, 12.0), "%s · %s%s" % [kind, hosts, " · %d busy" % lever["busy"] if lever["busy"] > 0 else ""], HORIZONTAL_ALIGNMENT_LEFT, PLATE + 30.0, 9, DIM)
+	var busy := " · %d busy" % lever["busy"] if lever["busy"] > 0 else ""
+	var all: int = lever["allowed"].size()
+	var shown := model.rows().size()
+	var count := "%d types" % all if shown == all else "%d of %d types" % [shown, all]
+	draw_string(font, Vector2(PAD, top + 8.0), "%s · %s%s · %s" % [kind, hosts, busy, count], HORIZONTAL_ALIGNMENT_LEFT, 300.0, 9, WARN if lever["error"] else DIM)
+	var typed_ := "filter: %s▏" % model.filter if model.filter else "type to filter"
+	draw_string(font, Vector2(PAD + 310.0, top + 8.0), typed_, HORIZONTAL_ALIGNMENT_LEFT, 130.0, 9, ACCENT if model.filter else Color(DIM, 0.35))
+	var chip := "↓ " + model.sort
+	var width := font.get_string_size(chip, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x + 10.0
+	_sort_rect = Rect2(PAD + LIST - width, top - 3.0, width, 15.0)
+	draw_rect(_sort_rect, Color(ACCENT, 0.08))
+	draw_rect(_sort_rect, Color(ACCENT, 0.4), false, 1.0)
+	draw_string(font, _sort_rect.position + Vector2(5.0, 11.0), chip, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, ACCENT)
 	if lever["error"]:
-		draw_string(font, origin + Vector2(-34.0, 30.0), str(lever["error"]), HORIZONTAL_ALIGNMENT_LEFT, PLATE + 30.0, 10, WARN)
-	if allowed.is_empty():
-		draw_string(font, origin + Vector2(-34.0, 48.0), "no allowed types listed for this class", HORIZONTAL_ALIGNMENT_LEFT, PLATE + 30.0, 9, DIM)
+		draw_string(font, Vector2(PAD, top + 21.0), str(lever["error"]), HORIZONTAL_ALIGNMENT_LEFT, LIST, 9, WARN)
 		return
-	var slot_x: float = layout["slot_x"]
-	draw_rect(Rect2(slot_x - 9.0, float(layout["top"]) - 12.0, 18.0, float(layout["bottom"]) - float(layout["top"]) + 24.0), Color(STEEL, 0.14))
-	draw_rect(Rect2(slot_x - 9.0, float(layout["top"]) - 12.0, 18.0, float(layout["bottom"]) - float(layout["top"]) + 24.0), Color(STEEL, 0.5), false, 1.0)
-	draw_line(Vector2(slot_x, float(layout["top"]) - 6.0), Vector2(slot_x, float(layout["bottom"]) + 6.0), Color(0, 0, 0, 0.8), 5.0)
-	var current := model.current_detent()
-	var rows := InstanceLever.bars(allowed)
-	for at in allowed.size():
-		var y := handle_y(layout, float(at))
-		var is_current := at == current
-		var pulled := at == model.detent
-		draw_line(Vector2(slot_x - 9.0, y), Vector2(slot_x + 9.0, y), Color(LIT if is_current else STEEL, 0.95 if is_current else 0.6), 2.0)
-		if is_current:
-			draw_circle(Vector2(slot_x + 16.0, y), 3.0, LIT)
-		var row_x: float = layout["row_x"]
-		draw_string(font, Vector2(row_x, y + 3.5), str(allowed[at]["type"]), HORIZONTAL_ALIGNMENT_LEFT, 86.0, 10, LIT if is_current else (TEXT if pulled else Color(TEXT, 0.6)))
-		var bar_x := row_x + 90.0
-		for part in ["vcpu", "mem", "price"]:
-			draw_rect(Rect2(bar_x, y - 3.0, BAR, 5.0), Color(1, 1, 1, 0.07))
-			draw_rect(Rect2(bar_x, y - 3.0, BAR * float(rows[at][part]), 5.0), Color(BAR_COLORS[part], 0.9 if pulled or is_current else 0.5))
-			bar_x += BAR + 6.0
-	var legend_y := float(layout["bottom"]) + 22.0
-	var legend_x := float(layout["row_x"]) + 90.0
-	for part in [["vcpu", "vcpu"], ["mem", "mem"], ["price", "$/h"]]:
-		draw_string(font, Vector2(legend_x, legend_y), part[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(BAR_COLORS[part[0]], 0.85))
-		legend_x += BAR + 6.0
-	var pivot: Vector2 = layout["pivot"]
-	var knob := Vector2(slot_x, handle_y(layout, model.handle))
-	draw_circle(pivot, 7.0, Color(STEEL, 0.5))
-	draw_circle(pivot, 3.0, Color(0, 0, 0, 0.8))
-	draw_line(pivot, knob, Color(0, 0, 0, 0.5), 7.0, true)
-	draw_line(pivot, knob, STEEL, 4.0, true)
-	draw_line(pivot + Vector2(0, -1), knob + Vector2(0, -1), Color(1, 1, 1, 0.35), 1.0, true)
-	var knob_color := stage_color()
-	draw_circle(knob, 9.0, Color(0, 0, 0, 0.6))
-	draw_circle(knob, 7.5, knob_color)
-	draw_circle(knob + Vector2(-2.0, -2.5), 2.5, Color(1, 1, 1, 0.55))
+	for column in [["type", "type"], ["vcpu", "vcpu"], ["mem", "memory GB"], ["host", "$/h host"], ["class", "$/h class"], ["lamp", "work"]]:
+		draw_string(font, Vector2(PAD + float(COLUMNS[column[0]]), top + 24.0), column[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(BAR_COLORS.get(column[0], DIM), 0.75))
 
 
-## The colour the knob and the lit lamp wear for the lever's stage.
+func _draw_rows(font: Font) -> void:
+	if _listed.is_empty():
+		draw_string(font, _rows_rect.position + Vector2(0.0, 14.0), "no type matches “%s”" % model.filter if model.filter else "no types listed for this class", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, DIM)
+	var most := {"vcpu": 1.0, "mem_gb": 0.001}
+	for row in model.lever().get("allowed", []):
+		most["vcpu"] = maxf(most["vcpu"], float(row["vcpu"]))
+		most["mem_gb"] = maxf(most["mem_gb"], float(row["mem_gb"]))
+	var by_type := {}
+	var keys := []
+	for row in _listed:
+		by_type[row["type"]] = row
+		keys.append(row["type"])
+	var pulled := model.pulled_type() if model.stage != InstanceLever.REST else ""
+	for place in slide.settle(keys, _delta):
+		var y: float = _rows_rect.position.y + float(place["y"])
+		if y < _rows_rect.position.y - 0.5 or y + ROW > _rows_rect.end.y + 0.5 or not by_type.has(place["key"]):
+			continue
+		_draw_row(by_type[place["key"]], y, float(place["alpha"]), keys.find(place["key"]) == model.cursor, place["key"] == pulled, most, font)
+	var total := _listed.size() * ROW
+	if total > _rows_rect.size.y:
+		draw_rect(Rect2(_rows_rect.end.x + 3.0, _rows_rect.position.y + slide.scroll / total * _rows_rect.size.y, 2.0, _rows_rect.size.y * _rows_rect.size.y / total), Color(1, 1, 1, 0.3))
+
+
+## A row: the current type's mark, the name, vcpus and memory (value, change, bar), the price
+## change per hour for one host and for the class, the lamp.
+func _draw_row(row: Dictionary, y: float, alpha: float, under_cursor: bool, pulled: bool, most: Dictionary, font: Font) -> void:
+	var left := _rows_rect.position.x
+	var base := y + 12.0
+	if under_cursor:
+		draw_rect(Rect2(left, y + 1.0, _rows_rect.size.x, ROW - 2.0), Color(ACCENT, 0.14 * alpha))
+		draw_rect(Rect2(left, y + 1.0, 2.0, ROW - 2.0), Color(ACCENT, alpha))
+	if pulled:
+		draw_rect(Rect2(left, y + 1.0, _rows_rect.size.x, ROW - 2.0), Color(stage_color(), 0.9 * alpha), false, 1.0)
+	if row["current"]:
+		draw_circle(Vector2(left + float(COLUMNS["mark"]) + 5.0, y + ROW / 2.0), 3.0, Color(LIT, alpha))
+	draw_string(font, Vector2(left + float(COLUMNS["type"]), base), str(row["type"]), HORIZONTAL_ALIGNMENT_LEFT, float(COLUMNS["vcpu"]) - float(COLUMNS["type"]) - 6.0, 10, Color(LIT if row["current"] else TEXT, alpha))
+	for part in [["vcpu", "vcpu", "d_vcpu"], ["mem", "mem_gb", "d_mem"]]:
+		var x := left + float(COLUMNS[part[0]])
+		var color: Color = BAR_COLORS[part[0]]
+		draw_rect(Rect2(x, y + 6.0, BAR, ROW - 12.0), Color(1, 1, 1, 0.07 * alpha))
+		draw_rect(Rect2(x, y + 6.0, BAR * float(row[part[1]]) / float(most[part[1]]), ROW - 12.0), Color(color, 0.85 * alpha))
+		draw_string(font, Vector2(x + BAR + 4.0, base), "%d" % int(row[part[1]]), HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(TEXT, 0.85 * alpha))
+		if not row["current"]:
+			draw_string(font, Vector2(x + BAR + 30.0, base), InstanceLever.delta_text(float(row[part[2]])), HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(color, 0.8 * alpha))
+	var hosts := maxf(float(model.lever().get("hosts", 0)), 0.0)
+	for part in [["host", "d_usd", 1.0], ["class", "d_class", hosts]]:
+		var x := left + float(COLUMNS[part[0]])
+		if row["current"]:
+			draw_string(font, Vector2(x, base), "$%.2f" % (float(row["usd_h"]) * float(part[2])) if row["priced"] else "?", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(LIT, alpha))
+		elif row[part[1]] == null:
+			draw_string(font, Vector2(x, base), "?", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(DIM, DIM.a * alpha))
+		else:
+			var delta := float(row[part[1]])
+			draw_string(font, Vector2(x, base), InstanceLever.price_text(delta).trim_suffix("/h"), HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(LIT if delta < -0.005 else (WARN if delta > 0.005 else TEXT), alpha))
+	draw_circle(Vector2(left + float(COLUMNS["lamp"]) + 5.0, y + ROW / 2.0), 3.5, Color(LAMPS[row["disturbs"]], (0.35 if row["current"] else 0.95) * alpha))
+
+
+## The colour the picked row's frame and the lit lamp wear for the lever's stage.
 func stage_color() -> Color:
 	match model.stage:
 		"armed":
@@ -197,15 +305,15 @@ func stage_color() -> Color:
 	return STEEL
 
 
-## The what-if: from and to, a pip per host (lit when it would change), the price change, the
-## disturbance lamp and how an apply would go about it.
+## The what-if beside the list: from and to, a pip per host (lit when it would change), the
+## price change, the disturbance lamp and how an apply would go about it.
 func _draw_readout(lever: Dictionary, at: Vector2, font: Font) -> void:
 	var width := size.x - at.x - PAD
-	draw_rect(Rect2(at.x - 8.0, at.y - 14.0, width + 8.0, 170.0), Color(1, 1, 1, 0.04))
+	draw_rect(Rect2(at.x - 8.0, at.y - 14.0, width + 8.0, 190.0), Color(1, 1, 1, 0.04))
 	draw_string(Hud.sans(true), at, "WHAT IF", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(ACCENT, 0.9))
 	if model.stage == InstanceLever.REST:
 		draw_string(font, at + Vector2(0, 20.0), "runs %s" % (lever["current"] if lever["current"] else "?"), HORIZONTAL_ALIGNMENT_LEFT, width, 10, LIT)
-		draw_string(font, at + Vector2(0, 38.0), "pull the handle to see", HORIZONTAL_ALIGNMENT_LEFT, width, 9, DIM)
+		draw_string(font, at + Vector2(0, 38.0), "pick a type to see", HORIZONTAL_ALIGNMENT_LEFT, width, 9, DIM)
 		return
 	var answer := InstanceLever.readout(model.whatif)
 	if model.whatif.is_empty():
@@ -214,18 +322,19 @@ func _draw_readout(lever: Dictionary, at: Vector2, font: Font) -> void:
 	if answer["error"]:
 		draw_string(font, at + Vector2(0, 20.0), str(answer["error"]), HORIZONTAL_ALIGNMENT_LEFT, width, 9, BAD)
 		return
-	draw_string(font, at + Vector2(0, 20.0), "%s → %s" % [answer["from"] if answer["from"] else "?", answer["to"]], HORIZONTAL_ALIGNMENT_LEFT, width, 10, TEXT)
-	var pips: int = mini(maxi(int(answer["hosts"]), 0), 24)
+	draw_string(font, at + Vector2(0, 20.0), "%s →" % (answer["from"] if answer["from"] else "?"), HORIZONTAL_ALIGNMENT_LEFT, width, 10, DIM)
+	draw_string(font, at + Vector2(0, 35.0), str(answer["to"]), HORIZONTAL_ALIGNMENT_LEFT, width, 11, TEXT)
+	var pips: int = mini(maxi(int(answer["hosts"]), 0), 30)
 	for pip in pips:
-		draw_rect(Rect2(at.x + pip * 7.0, at.y + 30.0, 5.0, 9.0), Color(WARN if pip < int(answer["affected"]) else STEEL, 0.9 if pip < int(answer["affected"]) else 0.35))
-	draw_string(font, at + Vector2(0, 54.0), "%d of %s change" % [answer["affected"], str(answer["hosts"]) if int(answer["hosts"]) >= 0 else "?"], HORIZONTAL_ALIGNMENT_LEFT, width, 9, DIM)
-	draw_string(font, at + Vector2(0, 76.0), str(answer["delta"]), HORIZONTAL_ALIGNMENT_LEFT, width, 13, LIT if answer["cheaper"] else (TEXT if str(answer["delta"]).begins_with("±") else WARN))
-	var lamp: Color = {"yes": BAD, "no": LIT, "unknown": WARN}[answer["disturbs"]]
-	draw_circle(at + Vector2(5.0, 93.0), 4.5, lamp)
-	draw_string(font, at + Vector2(16.0, 97.0), {"yes": "disturbs running work", "no": "nothing running", "unknown": "running work unknown"}[answer["disturbs"]], HORIZONTAL_ALIGNMENT_LEFT, width - 16.0, 9, lamp)
+		draw_rect(Rect2(at.x + (pip % 15) * 7.0, at.y + 45.0 + (pip / 15) * 11.0, 5.0, 9.0), Color(WARN if pip < int(answer["affected"]) else STEEL, 0.9 if pip < int(answer["affected"]) else 0.35))
+	draw_string(font, at + Vector2(0, 80.0), "%d of %s change" % [answer["affected"], str(answer["hosts"]) if int(answer["hosts"]) >= 0 else "?"], HORIZONTAL_ALIGNMENT_LEFT, width, 9, DIM)
+	draw_string(font, at + Vector2(0, 102.0), str(answer["delta"]), HORIZONTAL_ALIGNMENT_LEFT, width, 13, LIT if answer["cheaper"] else (TEXT if str(answer["delta"]).begins_with("±") else WARN))
+	var lamp: Color = LAMPS[answer["disturbs"]]
+	draw_circle(at + Vector2(5.0, 119.0), 4.5, lamp)
+	draw_string(font, at + Vector2(16.0, 123.0), {"yes": "disturbs running work", "no": "nothing running", "unknown": "running work unknown"}[answer["disturbs"]], HORIZONTAL_ALIGNMENT_LEFT, width - 16.0, 9, lamp)
 	var lines := TextWrap.wrap(str(answer["mechanism"]), width, 0, func(text: String) -> float: return font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 8).x)
 	for row in mini(lines.size(), 3):
-		draw_string(font, at + Vector2(0, 116.0 + row * 11.0), lines[row], HORIZONTAL_ALIGNMENT_LEFT, width, 8, DIM)
+		draw_string(font, at + Vector2(0, 142.0 + row * 11.0), lines[row], HORIZONTAL_ALIGNMENT_LEFT, width, 8, DIM)
 
 
 ## The sequence as lamps: ARMED, CONFIRM, APPLYING, DONE (the reached ones lit), and the stage's

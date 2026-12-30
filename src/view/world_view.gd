@@ -100,6 +100,7 @@ const TAG_TEXT := 2.0
 const TAG_CHIP := 0.62
 ## The disc shader's white core, switched off for a chip (it is its queue's colour all over).
 const CHIP_CORE := 0.001
+const CHIP_LIGHT := 0.7
 const TAG_INK := Color(0.02, 0.03, 0.05)
 const FLARE_REACH := 46.0
 const FLARE_LIGHT := 0.16
@@ -812,6 +813,16 @@ func _wormhole(world: World) -> void:
 		labels.beside(Bodies.repository_label(merge_queues.serving.repo), at, -1.0, mouth * 0.6, Color(merge_queues.tint, bloom), EVALUATION_TEXT, LabelPool.RANK_BODY, "wormhole", "name:wormhole")
 
 
+## A chip's colour as the disc batch must be given it so the scene shows `color`: as it is in the
+## tree, and in the solar system taken out of sRGB and dimmed by CHIP_LIGHT, since the scene's
+## exposure lifts a palette colour towards white (a light blue most of all).
+static func chip_color(color: Color, flat_: bool) -> Color:
+	if flat_:
+		return color
+	var linear := color.srgb_to_linear()
+	return Color(linear.r * CHIP_LIGHT, linear.g * CHIP_LIGHT, linear.b * CHIP_LIGHT)
+
+
 ## An evaluation's place in its merge queue (its tag), in the queue's colour: {} for none.
 func tag_of(evaluation_id: String) -> Dictionary:
 	return merge_queues.tags.get(evaluation_id, {}) if merge_queues else {}
@@ -827,7 +838,7 @@ func _evaluation_text(evaluation: Bodies.Evaluation, at: Vector3, color: Color, 
 		# on a chip of the queue's colour, a readable size on screen at any zoom (dark digits on the chip)
 		var tag_at := labels.beside(str(tag["position"]), at, -1.0, EVALUATION_REACH, Color(TAG_INK, alpha), TAG_TEXT, LabelPool.RANK_TAG, evaluation.id, "tag:" + owner)
 		var chip := labels.height_at(tag_at, TAG_TEXT) * TAG_CHIP
-		bodies.add(tag_at + (tag_at - eye).normalized() * 0.2, chip, Color(tint(tag["color"]), alpha * labels.strength("tag:" + owner)), Color(CHIP_CORE, 0, 0, 0))
+		bodies.add(tag_at + (tag_at - eye).normalized() * 0.2, chip, Color(chip_color(tint(tag["color"]), flat), alpha * labels.strength("tag:" + owner)), Color(CHIP_CORE, 0, 0, 0))
 		glows.add(at, EVALUATION_REACH * 1.5, Color(tint(tag["color"]), alpha * 0.55), Color(RING, 0.12, 0, 0))
 	var status := "" if not tag.is_empty() else evaluation.status_text()
 	if status:

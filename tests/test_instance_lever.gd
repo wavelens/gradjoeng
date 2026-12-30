@@ -145,29 +145,90 @@ func test_the_handle_eases_between_detents_and_the_levers_refresh_keeps_a_pull()
 	equal([model.levers.size(), model.error, model.lever()], [0, "levers file: missing", {}])
 
 
-func test_the_panel_takes_its_keys_and_places_its_parts() -> void:
+## A lever with a catalogue of `count` types (the current one in the middle of the price range).
+func catalogue(count: int = 40, hosts: int = 6, busy: int = 2) -> Dictionary:
+	var allowed := []
+	for index in count:
+		var family: String = ["m1", "c1", "r1", "m2"][index % 4]
+		var step := index / 4 + 1
+		allowed.append({"type": "%s.%dxlarge" % [family, step], "vcpu": 4 * step, "mem_gb": [16, 8, 32, 16][index % 4] * step, "usd_h": 0.0 if index == 7 else 0.05 * step * [4, 3, 5, 4][index % 4]})
+	return {"error": "", "levers": [{"id": "pool-a", "label": "pool a", "kind": "slurm_partition", "current": "m1.3xlarge", "hosts": hosts, "busy": busy, "allowed": allowed, "error": "", "mechanism": "values change, then the nodes are replaced", "apply": "not enabled"}]}
+
+
+func test_every_type_is_a_row_with_its_change_against_the_current_one_worked_out() -> void:
+	var model := InstanceLever.new()
+	model.observe(catalogue())
+	var rows := model.rows()
+	equal(rows.size(), 40, "every type the class could run on, not a picked few")
+	var current := rows.filter(func(row: Dictionary) -> bool: return row["current"])
+	equal(current.map(func(row: Dictionary) -> String: return row["type"]), ["m1.3xlarge"])
+	equal([current[0]["d_vcpu"], current[0]["d_mem"], current[0]["d_usd"], current[0]["disturbs"]], [0, 0.0, 0.0, "no"], "the current type changes nothing")
+	equal(rows[model.cursor]["type"], "m1.3xlarge", "the cursor starts on the current type")
+	var bigger: Dictionary = rows.filter(func(row: Dictionary) -> bool: return row["type"] == "r1.5xlarge")[0]
+	equal([bigger["d_vcpu"], bigger["d_mem"]], [8, 112.0], "vcpus and memory against the current type")
+	near(bigger["d_usd"], 0.05 * 5 * 5 - 0.05 * 3 * 4, 1e-6, "the price per hour for one host")
+	near(bigger["d_class"], bigger["d_usd"] * 6.0, 1e-6, "and for the whole class at its host count")
+	equal(bigger["disturbs"], "yes", "the class has running work")
+	var unpriced := rows.filter(func(row: Dictionary) -> bool: return not row["priced"])
+	equal(unpriced.size(), 1)
+	equal([unpriced[0]["d_usd"], unpriced[0]["d_class"]], [null, null], "a type without a price says so, it is not free")
+	equal(rows[-1]["priced"], false, "and sorts after the priced ones")
+	var prices := rows.filter(func(row: Dictionary) -> bool: return row["priced"]).map(func(row: Dictionary) -> float: return row["usd_h"])
+	var ordered := prices.duplicate()
+	ordered.sort()
+	equal(prices, ordered, "by price, the cheapest first")
+	equal(InstanceLever.rows_of(model.lever(), "", "vcpu")[0]["vcpu"], 4)
+	equal(InstanceLever.rows_of(model.lever(), "", "memory")[0]["mem_gb"], 8.0)
+	equal(InstanceLever.rows_of(model.lever(), "", "name")[0]["type"], "c1.1xlarge")
+	var quiet := InstanceLever.new()
+	quiet.observe(catalogue(8, 3, 0))
+	equal(quiet.rows()[0]["disturbs"], "no", "nothing running: nothing disturbed")
+	var unknown := InstanceLever.new()
+	unknown.observe(catalogue(8, 3, -1))
+	equal(unknown.rows().filter(func(row: Dictionary) -> bool: return not row["current"])[0]["disturbs"], "unknown", "an unknown busy count is said")
+	equal([InstanceLever.delta_text(8.0), InstanceLever.delta_text(-16.0), InstanceLever.delta_text(0.0), InstanceLever.delta_text(0.5)], ["+8", "-16", "±0", "+0.5"])
+
+
+func test_typing_filters_the_list_and_a_picked_row_arms_the_same_sequence() -> void:
 	var panel := LeverPanel.new()
-	panel.model.observe(document())
-	check(panel.key(KEY_UP), "up pulls")
-	equal(panel.model.detent, 0)
+	panel.model.observe(catalogue())
+	check(panel.typed("r".unicode_at(0)) and panel.typed("1".unicode_at(0)) and panel.typed(".".unicode_at(0)), "letters, digits and dots filter")
+	equal(panel.model.filter, "r1.")
+	equal(panel.model.rows().size(), 10, "the r1 family only")
+	check(not panel.typed(" ".unicode_at(0)) and not panel.typed(0), "other keys are not typed into the filter")
+	check(panel.key(KEY_BACKSPACE))
+	equal(panel.model.filter, "r1")
 	check(panel.key(KEY_DOWN) and panel.key(KEY_DOWN))
-	equal(panel.model.detent, 2)
-	check(panel.key(KEY_RIGHT))
-	equal(panel.model.lever()["id"], "exec-a")
-	check(panel.key(KEY_LEFT))
-	check(not panel.key(KEY_F), "other keys are left alone")
-	var layout := LeverPanel.geometry(Vector2(60.0, 50.0), 3)
-	near(LeverPanel.handle_y(layout, 0.0), layout["top"], 1e-6)
-	near(LeverPanel.handle_y(layout, 2.0), layout["bottom"], 1e-6)
-	near(LeverPanel.handle_y(layout, 1.5), float(layout["top"]) + 1.5 * LeverPanel.DETENT, 1e-6, "a travelling handle is between two detents")
-	check(Vector2(layout["pivot"]).x < float(layout["slot_x"]), "the rod's pivot is left of the slot")
-	panel.model.pull(-1)
-	equal(panel.note(), "", "armed without its what-if says nothing yet")
-	panel.model.observe_whatif(panel.model.whatif_due(), true, whatif("m1.xlarge"))
-	equal(panel.note(), "⏎ to confirm")
+	equal(panel.model.cursor, 2)
+	var under: String = panel.model.rows()[2]["type"]
+	check(panel.key(KEY_ENTER), "enter picks the row")
+	equal([panel.model.stage, panel.model.pulled_type()], ["armed", under])
+	equal(panel.model.whatif_due(), "/control/lever/whatif?class=pool-a&type=%s" % under, "and asks the server what it would mean")
+	panel.model.observe_whatif(panel.model._asked, true, whatif(under))
 	panel.key(KEY_ENTER)
-	equal(panel.note(), "⏎ again applies")
+	equal([panel.model.stage, panel.note()], ["confirm", "⏎ again applies"])
 	panel.key(KEY_ENTER)
 	check(panel.note().begins_with("LOCKED"), "a server that only reads: " + panel.note())
 	equal(panel.stage_color(), LeverPanel.BAD)
+	check(panel.escape(), "esc clears the filter first")
+	equal(panel.model.filter, "")
+	check(panel.escape(), "then steps the sequence back")
+	equal(panel.model.stage, "rest")
+	check(not panel.escape(), "and then it is the owner's to close the panel")
+	check(panel.key(KEY_TAB))
+	equal(panel.model.sort, "vcpu", "tab changes the sort")
+	equal(panel.model.rows()[panel.model.cursor]["type"], "m1.3xlarge", "and the cursor stays with the current type")
+	panel._rows_rect = Rect2(12.0, 80.0, 540.0, LeverPanel.ROW * 12)
+	panel.model.cursor = 0
+	panel.click(Vector2(100.0, 80.0 + LeverPanel.ROW * 3.5))
+	equal([panel.model.cursor, panel.model.stage], [3, "armed"], "a click picks its row")
+	panel._sort_rect = Rect2(500.0, 40.0, 50.0, 15.0)
+	panel.click(Vector2(510.0, 45.0))
+	equal(panel.model.sort, "memory", "a click on the sort chip changes the sort")
+	check(panel.key(KEY_RIGHT) and not panel.key(KEY_F1), "left and right change the class; other keys are left alone")
+	var columns := LeverPanel.COLUMNS
+	var order := ["mark", "type", "vcpu", "mem", "host", "class", "lamp"]
+	for index in range(1, order.size()):
+		check(columns[order[index]] > columns[order[index - 1]], "%s is right of %s" % [order[index], order[index - 1]])
+	check(columns["lamp"] + 12.0 <= LeverPanel.LIST, "every column inside the list")
 	panel.free()
