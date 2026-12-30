@@ -112,3 +112,22 @@ func test_a_floor_under_the_system_makes_room_below() -> void:
 	check(floored.x > crowned.x, "the frame is taller with something under the system: %.0f against %.0f" % [floored.x, crowned.x])
 	near(floored.y, (64.0 - 60.0) / 2.0, 1e-4, "and the view sits between the crown and the floor")
 	equal(CameraRig.crowned(55.0, 64.0, 38.0, 1.6, 0.0, CameraRig.PITCH, edge * 0.5), crowned, "a floor inside the disc changes nothing")
+
+
+func test_a_zoom_keeps_the_look_point_where_it_stands_on_the_screen() -> void:
+	# a small system under a tall crown: the view is slid up by a rise made for the fitted distance
+	var frame := CameraRig.crowned(20.0, 60.0, 38.0, 1.6)
+	var fitted := frame.x
+	var rise := frame.y
+	check(rise > 5.0, "the crown slides the view")
+	var half := tan(deg_to_rad(38.0) / 2.0)
+	var at_fit := CameraRig.slide(rise, fitted, fitted) / (fitted * half)  # the look point's height on the screen, in half-heights below the middle
+	near(CameraRig.slide(rise, fitted, fitted), rise, 1e-4, "at the fitted distance the slide is the rise")
+	for notches in [1, 3, 6, 10, -2, -5]:
+		var distance := CameraRig.notch(fitted, notches > 0, absf(notches))
+		var seen := CameraRig.slide(rise, distance, fitted) / (distance * half)
+		near(seen, at_fit, 1e-4, "%d notches: the look point has not moved on the screen" % notches)
+		check(absf(seen) < 1.0, "and it is on the screen")
+	var kept := rise / (CameraRig.notch(fitted, true, 6.0) * half)
+	check(absf(kept) > absf(at_fit) * 1.5, "a rise kept as it was pushes the look point away as the camera closes in: %.2f against %.2f" % [kept, at_fit])
+	near(CameraRig.slide(3.0, 50.0, 0.0), 3.0, 1e-4, "no fitted distance, no change")

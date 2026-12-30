@@ -54,6 +54,9 @@ var bottom_cut := 0.0
 ## lower in the frame, and where that eases to (fit_to sets it).
 var rise := 0.0
 var rise_goal := 0.0
+## The distance the rise was made for (fit_to's): nearer or farther than that the slide is as
+## much less or more, so the look point keeps its place on the screen through a zoom (slide()).
+var rise_at := 0.0
 ## Extra distance while a flight between star systems runs (the camera pulls away and settles).
 var lift := 0.0
 var _time := 0.0
@@ -105,6 +108,7 @@ func fit_to(radius: float, bottom_cut_: float = 0.0, crown: float = 0.0, floor_:
 	var frame := crowned(radius, crown, fov, aspect, bottom_cut_, goal_pitch, floor_)
 	rise_goal = frame.y
 	var goal := maxf(DISTANCE, frame.x / fit())
+	rise_at = goal
 	zoom_to(goal)
 	return goal
 
@@ -153,7 +157,15 @@ func follow(shake: float, delta: float) -> void:
 	position = look + offset(_time) * (distance + lift) * fit() + jitter
 	look_at(look + jitter, Vector3.UP)
 	rise = lerpf(rise, rise_goal, 1.0 - exp(-delta / ZOOM_SETTLE))
-	v_offset = -bottom_cut * tan(deg_to_rad(fov) / 2.0) * (distance + lift) * fit() + rise
+	v_offset = -bottom_cut * tan(deg_to_rad(fov) / 2.0) * (distance + lift) * fit() + slide(rise, distance + lift, rise_at)
+
+
+## How far the view is slid up at `distance` for a rise made for the distance `fitted`: in
+## proportion, so the look point stands at the same height on the screen at every zoom. (A rise
+## kept as it was while the camera came closer pushed the look point down the screen, off its
+## bottom edge from close; none without a fitted distance.)
+static func slide(rise_: float, distance_: float, fitted: float) -> float:
+	return rise_ * distance_ / fitted if fitted > 0.0 else rise_
 
 
 ## Unit direction from the look point to the camera at time `at`: the yaw (plus the slow sway) and
