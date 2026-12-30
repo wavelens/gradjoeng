@@ -81,6 +81,21 @@ const CROWD_STEPPED := 500
 ## Comets in flight for one worker at most: a chatty worker's traffic thins to this, so a big
 ## fleet's messages never bury the system.
 const WORKER_FX := 24
+## The most comets in flight at once: past it a flow's escorts and the comets of the added flows
+## are left out (a comet that carries an arrival always flies), so the frame holds at any `comets`.
+const MAX_COMETS := 1400
+## Seconds between two comets of one flow, how much smaller and how much slower or faster an
+## escort is than the comet it follows, and how far its bend may differ.
+const STAGGER := 0.12
+const ESCORT_SIZE := 0.72
+const ESCORT_PACE := Vector2(0.9, 1.25)
+const ESCORT_BEND := 0.14
+## How many times longer a comet's trail is once the flows send more than one comet.
+const TRAIL_STRETCH := 2.6
+## The most comets one evaluation's new builds fan out at once (the rest of a large graph is told
+## by the dots themselves), and the seconds between them.
+const FAN_OUT := 32
+const FAN_GAP := 0.07
 const MAX_HEADLINES := 14
 const MAX_MESSAGES := 14
 ## Lines of each feed kept for the log over the tree (the solar system shows the newest MAX_* of them).
@@ -207,6 +222,15 @@ var streaks := 0
 var _crowd_turn := 0
 ## Worker id -> its comets in flight (WORKER_FX at most).
 var fx_by_worker := {}
+## How many comets a flow sends (`--comets`). 1 is one comet per worker message, per substitution
+## and per cache write, with the short trail: the amount of old. More sends that many down each
+## of those flows, STAGGER apart so they read as a stream, with longer trails, and puts comets on
+## the flows that had none: every dispatch (server to worker), every build that ends well (its
+## dot to the server), every build an evaluation's graph adds (server to evaluation) and every
+## build stored in a cache (its dot to the cache).
+var comets := 1.0
+## The comets in flight (the waiting ones of a stream included), see MAX_COMETS.
+var comets_live := 0
 var headlines: Array[Bodies.Headline] = []
 var messages: Array[Bodies.Headline] = []
 
@@ -415,8 +439,10 @@ func update(dt: float) -> void:
 			alive.append(effect)
 		elif effect is Spark:
 			sparks = maxi(sparks - 1, 0)
-		elif effect is Comet and effect.owner:
-			fx_by_worker[effect.owner] = maxi(comets_of(effect.owner) - 1, 0)
+		elif effect is Comet:
+			comets_live = maxi(comets_live - 1, 0)
+			if effect.owner:
+				fx_by_worker[effect.owner] = maxi(comets_of(effect.owner) - 1, 0)
 	fx = alive + fx
 
 
@@ -532,12 +558,17 @@ func spawn(effects: Array) -> void:
 		if effects.size() > room:
 			effects = effects.slice(0, room)
 		sparks += effects.size()
+	for effect in effects:
+		if effect is Comet:
+			comets_live += 1
+			if comets > 1.0:
+				effect.trail = Comet.TRAIL_TIME * TRAIL_STRETCH
 	fx.append_array(effects)
 
 
 ## A comet along `points` (callables), leg by leg, `duration` in all; the first leg is `owner`'s
-## (one comet in flight counts for the worker it belongs to).
-func spawn_comet_along_points(points: Array, color: Color, size: float, duration: float, bend: float, arrive: Callable, owner: String = "") -> void:
+## (one comet in flight counts for the worker it belongs to) and starts `delay` seconds from now.
+func spawn_comet_along_points(points: Array, color: Color, size: float, duration: float, bend: float, arrive: Callable, owner: String = "", delay: float = 0.0) -> void:
 	var rest := points.slice(1)
 	var leg_duration := duration / rest.size()
 	var next := arrive
@@ -545,7 +576,29 @@ func spawn_comet_along_points(points: Array, color: Color, size: float, duration
 		next = func() -> void: spawn_comet_along_points(rest, color, size, duration - leg_duration, bend, arrive)
 	var comet := Comet.new(points[0], rest[0], color, size, leg_duration, bend, next)
 	comet.owner = owner
+	comet.age = -delay
 	spawn([comet])
+
+
+## How many more comets a flow sends than the one it always sent (`comets` - 1, none at 1).
+func escorts() -> int:
+	return maxi(roundi(comets) - 1, 0)
+
+
+## The escorts of a flow's comet: escorts() more along the same points, each STAGGER behind the
+## one before, a little smaller, on a bend and at a pace of its own, the first `first` seconds
+## from now; they carry no arrival. None while MAX_COMETS are in flight.
+func escort(points: Array, color: Color, size: float, duration: float, bend: float, first: float = STAGGER) -> void:
+	for index in escorts():
+		if comets_live >= MAX_COMETS:
+			return
+		spawn_comet_along_points(points, color, size * ESCORT_SIZE, duration * randf_range(ESCORT_PACE.x, ESCORT_PACE.y), bend + randf_range(-ESCORT_BEND, ESCORT_BEND), Callable(), "", first + index * STAGGER)
+
+
+## A flow that had no comet before `comets`: a stream of escorts() comets along the points, the
+## first `delay` seconds from now. Nothing at 1.
+func stream(points: Array, color: Color, size: float, duration: float, delay: float = 0.0) -> void:
+	escort(points, color, size / ESCORT_SIZE, duration, randf_range(-0.3, 0.3), delay)
 
 
 func spawn_shockwave_legs(points: Array, color: Color, duration: float, arrive: Callable = Callable(), strength: float = 1.0) -> void:
@@ -630,7 +683,10 @@ func _message(message: Effects.WorkerMessage) -> void:
 	route.seed = hash("%s:%s:%s" % [message.worker_id, message.job_id, message.kind]) if message.job_id else randi()
 	var size := Comet.size_from_byte_count(message.size)
 	fx_by_worker[worker.id] = comets_of(worker.id) + 1
-	spawn_comet_along_points(points, Palette.message(message.kind), size, route.randf_range(0.55, 0.9), route.randf_range(-0.3, 0.3), arrive, worker.id)
+	var duration := route.randf_range(0.55, 0.9)
+	var bend := route.randf_range(-0.3, 0.3)
+	spawn_comet_along_points(points, Palette.message(message.kind), size, duration, bend, arrive, worker.id)
+	escort(points, Palette.message(message.kind), size, duration, bend)
 
 
 ## The comets in flight for a worker.
@@ -705,6 +761,7 @@ func _evaluation_changed(change: Effects.EvaluationChanged) -> void:
 		if change.progress_step and evaluation.phase in ["queued", "fetching"]:
 			evaluation.phase = change.progress_step
 		spawn([Comet.new(server_position, anchor, Palette.PROGRESS, 0.07, 0.9, 0.2)])
+		escort([server_position, anchor], Palette.PROGRESS, 0.07, 0.9, 0.2)
 		return
 	if change.phase == evaluation.phase:
 		return
@@ -741,6 +798,8 @@ func _build_changed(change: Effects.BuildChanged) -> void:
 	var evaluation: Bodies.Evaluation = evaluations[evaluation_id]
 	evaluation.count(change.build_id, change.state)
 	build_owner[change.build_id] = evaluation.id
+	if not evaluation.builds.has(change.build_id) and change.state in UNFINISHED_BUILD_STATES and comets > 1.0 and comets_live < MAX_COMETS:
+		_fan_out(evaluation)
 	var build := _build(evaluation, change.build_id)
 	if change.derivation_build:
 		_link_derivation(build, change.derivation_build)
@@ -770,10 +829,24 @@ func _build_changed(change: Effects.BuildChanged) -> void:
 		_substitute(evaluation, build, color)
 	elif change.state in EventParser.GOOD:
 		spawn(Spark.burst(build.position, color, 18, 3.8, 0.9))
+		var from := build.position
+		stream([func() -> Vector3: return from, server_position], color, 0.075, 0.9)
 	elif change.state in EventParser.BAD:
 		jolt(0.5)
 		spawn(Spark.burst(build.position, color, 45, 6.4, 1.3))
 		spawn([Ripple.new(func() -> Vector3: return build.position, color, 1.3, 0.8, 0.05)])
+
+
+## A build joins an evaluation's graph: one comet from the server to the evaluation, FAN_GAP
+## behind the last of the same graph, FAN_OUT at most at once (see `comets`).
+func _fan_out(evaluation: Bodies.Evaluation) -> void:
+	evaluation.fanned = maxf(evaluation.fanned, time) + FAN_GAP
+	if evaluation.fanned - time > FAN_OUT * FAN_GAP:
+		evaluation.fanned = time + FAN_OUT * FAN_GAP
+		return
+	var comet := Comet.new(server_position, func() -> Vector3: return evaluation.position, Palette.state("queued"), 0.06, randf_range(0.8, 1.1), randf_range(-0.3, 0.3))
+	comet.age = time - evaluation.fanned
+	spawn([comet])
 
 
 ## The fleet feed's word on which builds have an output in a binary cache of the instance: their
@@ -849,6 +922,8 @@ func _mark_stored(build: Bodies.Build, cache_name: String = "") -> void:
 	if cache:
 		build.bound = cache.id
 		build.electron.jump("cache:%s" % cache.id, func() -> Vector3: return cache.position, Orbit.new(0.0, 0.0, 0.0, 0.0))
+		var from := build.position
+		stream([func() -> Vector3: return from, func() -> Vector3: return cache.position], Palette.STORE, 0.07, 1.1)
 
 
 func _cache_named(name: String) -> Bodies.Cache:
@@ -1061,7 +1136,9 @@ func _streak(evaluation: Bodies.Evaluation, build: Bodies.Build, color: Color, r
 		streaks = maxi(streaks - 1, 0)
 		land.call()
 		spawn(Spark.burst(target.call(), tint, 18, 3.8, 0.9))
-	spawn([Comet.new(from, target, tint, 0.085, randf_range(1.0, 1.4), randf_range(-0.3, 0.3), arrive)])
+	var bend := randf_range(-0.3, 0.3)
+	spawn([Comet.new(from, target, tint, 0.085, randf_range(1.0, 1.4), bend, arrive)])
+	escort([from, target], tint, 0.085, 1.2, bend)
 
 
 ## The caches a substitution for the evaluation may come from: the ones it uploads to, else every cache known.
@@ -1075,6 +1152,7 @@ func _dispatch(dispatch: Effects.JobDispatched) -> void:
 	worker.heat = pop(worker.heat)
 	if offers.has(worker.id):
 		offers[worker.id].score = dispatch.score
+	stream(ProxyAsteroids.message_route_points(self, worker), Palette.state("building") if dispatch.derivation_build else Palette.state("evaluating"), 0.085, 0.8)
 	if dispatch.derivation_build:
 		if dispatch.evaluation_id and not evaluations.has(dispatch.evaluation_id):
 			_evaluation(dispatch.evaluation_id).phase = "building"
@@ -1251,7 +1329,10 @@ func _erupt() -> void:
 func _store(cache_id: String) -> void:
 	var cache := _cache(cache_id)
 	var arrive := func() -> void: cache.flash = 1.0
-	spawn([Comet.new(server_position, func() -> Vector3: return cache.position, Palette.STORE, 0.1, 1.3, randf_range(-0.2, 0.2), arrive)])
+	var at_cache := func() -> Vector3: return cache.position
+	var bend := randf_range(-0.2, 0.2)
+	spawn([Comet.new(server_position, at_cache, Palette.STORE, 0.1, 1.3, bend, arrive)])
+	escort([server_position, at_cache], Palette.STORE, 0.1, 1.3, bend)
 
 
 func _query_caches() -> void:

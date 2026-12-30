@@ -5,7 +5,7 @@
 class_name Cli
 extends RefCounted
 
-const USAGE := "usage: gradjoeng (--file FILE | --url URL) [--token-file FILE | --token TOKEN] [--hide-private-names] [--screen-fx 0..1 | --calm] [--view-only] [--poll SECONDS] [--fleet-url URL] [--fleet-poll SECONDS] [--control-url URL] [--control-poll SECONDS] [--events-url URL] [--url URL [--token-file FILE | --token TOKEN] [...]]... [--speed SPEED] [--size WIDTHxHEIGHT] [--banner DECT] [--fullscreen] [--flat|--tree]"
+const USAGE := "usage: gradjoeng (--file FILE | --url URL) [--token-file FILE | --token TOKEN] [--hide-private-names] [--screen-fx 0..1 | --calm] [--comets N] [--view-only] [--poll SECONDS] [--fleet-url URL] [--fleet-poll SECONDS] [--control-url URL] [--control-poll SECONDS] [--events-url URL] [--url URL [--token-file FILE | --token TOKEN] [...]]... [--speed SPEED] [--size WIDTHxHEIGHT] [--banner DECT] [--fullscreen] [--flat|--tree]"
 ## The feeds a bridge serves beside the Gradient API, under the one `--url`, unless given on their own.
 const FLEET_PATH := "/fleet"
 const CONTROL_PATH := "/control"
@@ -31,6 +31,12 @@ var events_url := ""
 var flat := false
 ## How much the screen moves by itself (the lens's tears, wobble and grain, the camera's shake): 0 a still screen, 1 the strongest.
 var screen_fx := Transmission.SCREEN_FX
+## How many comets a flow sends (`--comets`, World.comets): COMETS unless given, and 1 (one
+## comet per message, the short trail) with `--calm`.
+const COMETS := 4.0
+const COMETS_MOST := 16.0
+var comets := COMETS
+var _comets_given := false
 ## Nothing of a control server: none is asked, and the controls panel is not offered.
 var view_only := false
 var error := ""
@@ -120,6 +126,8 @@ static func parse(arguments: PackedStringArray) -> Cli:
 			options.flat = true
 		elif flag == "--calm":
 			options.screen_fx = 0.0
+			if not options._comets_given:
+				options.comets = 1.0
 		elif flag == "--view-only":
 			options.view_only = true
 		elif flag == "--hide-private-names":
@@ -192,6 +200,11 @@ func _assign(flag: String, value: String, pair: Connection) -> void:
 			if not value.is_valid_float() or not is_finite(scale) or scale < 0.0 or scale > 1.0:
 				error = "--screen-fx needs a number from 0 to 1"
 			screen_fx = scale
+		"--comets":
+			comets = _read_positive_number(flag, value)
+			_comets_given = true
+			if comets < 1.0 or comets > COMETS_MOST:
+				error = "--comets needs a number from 1 to %d" % int(COMETS_MOST)
 		"--poll":
 			pair.poll = _read_positive_number(flag, value)
 		"--banner":

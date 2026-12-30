@@ -125,7 +125,9 @@ static func exec_message(world: World, message: Effects.WorkerMessage, worker: B
 	if not message.outbound:
 		points.reverse()
 		arrive = func() -> void: world.core_flash = maxf(world.core_flash, 0.35 * world.quiet())
-	world.spawn_comet_along_points(points, Palette.message(message.kind), Comet.size_from_byte_count(message.size), randf_range(0.85, 1.35), randf_range(-0.3, 0.3), arrive)
+	var bend := randf_range(-0.3, 0.3)
+	world.spawn_comet_along_points(points, Palette.message(message.kind), Comet.size_from_byte_count(message.size), randf_range(0.85, 1.35), bend, arrive)
+	world.escort(points, Palette.message(message.kind), Comet.size_from_byte_count(message.size), 1.1, bend)
 	return true
 
 

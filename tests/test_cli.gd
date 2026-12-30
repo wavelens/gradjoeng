@@ -154,3 +154,16 @@ func test_view_only_is_a_switch() -> void:
 	check(not Cli.parse(["--file", "x"]).view_only)
 	check(Cli.parse(["--file", "x", "--view-only"]).view_only)
 	equal(Cli.parse(["--url", "https://gradient.example", "--view-only"]).error, "")
+
+
+func test_comets_take_a_multiplier_and_calm_keeps_one() -> void:
+	equal(Cli.parse(["--file", "x"]).comets, Cli.COMETS, "more than one by default")
+	check(Cli.COMETS >= 4.0, "clearly more")
+	equal(Cli.parse(["--file", "x", "--calm"]).comets, 1.0, "calm keeps one comet a message")
+	equal(Cli.parse(["--file", "x", "--comets", "8"]).comets, 8.0)
+	equal(Cli.parse(["--file", "x", "--calm", "--comets", "6"]).comets, 6.0, "a given number wins over calm")
+	equal(Cli.parse(["--file", "x", "--comets", "6", "--calm"]).comets, 6.0, "in either order")
+	equal(Cli.parse(["--file", "x", "--screen-fx", "0"]).comets, Cli.COMETS, "the screen's stillness alone changes no traffic")
+	for value in ["0", "0.5", "17", "many"]:
+		check(Cli.parse(["--file", "x", "--comets", value]).error != "", "--comets %s" % value)
+	check(Cli.parse(["--file", "x", "--comets"]).error != "", "--comets without a number")

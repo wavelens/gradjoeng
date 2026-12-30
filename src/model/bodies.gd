@@ -264,6 +264,8 @@ class Evaluation:
 	## name and display name, the attributes it was asked for (shortened), and its source
 	## (repository and commit, EvaluationNaming.source_of). The label is made from them.
 	var described := false
+	## When the last comet of the graph's fan-out leaves (World._fan_out).
+	var fanned := 0.0
 	var task_name := ""
 	var task_display := ""
 	var attrs: PackedStringArray = []

@@ -1465,3 +1465,59 @@ func test_a_crowd_of_dots_moves_in_turns_and_still_arrives() -> void:
 	small.update(0.1)
 	check(small.evaluations["e2"].builds.values().all(func(build: Bodies.Build) -> bool: return build.electron.hop > hops[build.index]), "a small evaluation moves every dot every step")
 
+
+
+func test_one_comet_a_flow_unless_more_are_asked_for() -> void:
+	var world := World.new()
+	world.apply(Effects.WorkerMessage.new("w1", true, "assign_job", 300, "build:d1"))
+	world.apply(Effects.JobDispatched.new("w1", "e1", "d1"))
+	equal([fx_of(world, Comet).size(), world.comets_live, world.escorts()], [1, 1, 0], "a message is one comet, a dispatch none")
+	equal(fx_of(world, Comet)[0].trail, Comet.TRAIL_TIME)
+
+
+func test_a_flow_is_a_staggered_stream_of_comets() -> void:
+	var world := World.new()
+	world.comets = 4.0
+	world.apply(Effects.WorkerMessage.new("w1", true, "assign_job", 300, "build:d1"))
+	var flow := fx_of(world, Comet)
+	equal([flow.size(), world.comets_live, world.comets_of("w1")], [4, 4, 1], "the comet and its three escorts; the worker's share counts the flow once")
+	var waits := flow.map(func(comet: Comet) -> float: return -comet.age)
+	waits.sort()
+	for index in 4:
+		near(waits[index], index * World.STAGGER, 1e-5, "comet %d leaves %d gaps later" % [index, index])
+	for comet in flow:
+		near(comet.trail, Comet.TRAIL_TIME * World.TRAIL_STRETCH, 1e-5, "a longer trail")
+	check(flow[1].size < flow[0].size, "an escort is smaller than the comet it follows")
+	world.update(World.STAGGER * 1.5)
+	equal(fx_of(world, Comet).filter(func(comet: Comet) -> bool: return comet.age > 0.0).size(), 2, "two have left, two wait")
+	for step in 40:
+		world.update(0.1)
+	equal([fx_of(world, Comet).size(), world.comets_live, world.comets_of("w1")], [0, 0, 0], "all landed and let go")
+
+
+func test_more_comets_put_streams_on_the_flows_that_had_none() -> void:
+	var world := World.new()
+	world.comets = 3.0
+	world.apply(Effects.JobDispatched.new("w1", "e1", "d1"))
+	equal(fx_of(world, Comet).size(), 2, "a dispatch: the server to the worker")
+	world.apply(Effects.BuildChanged.new("b1", "e1", "queued", "d1"))
+	equal(fx_of(world, Comet).size(), 3, "a build joins the graph: the server to the evaluation")
+	world.apply(Effects.BuildChanged.new("b1", "e1", "building", "d1"))
+	world.apply(Effects.BuildChanged.new("b1", "e1", "completed", "d1"))
+	equal(fx_of(world, Comet).size(), 5, "a build ends well: its dot to the server")
+	world.apply(Effects.CacheStored.new("c1"))
+	equal(fx_of(world, Comet).size(), 8, "a cache write: three instead of one")
+
+
+func test_the_comets_in_flight_stay_bounded() -> void:
+	var world := World.new()
+	world.comets = 16.0
+	for index in 400:
+		world.apply(Effects.WorkerMessage.new("w%d" % index, true, "assign_job", 300, "build:d%d" % index))
+	check(world.comets_live <= World.MAX_COMETS + 400, "escorts stop at the cap: %d" % world.comets_live)
+	check(world.comets_live >= World.MAX_COMETS, "and fill it: %d" % world.comets_live)
+	equal(fx_of(world, Comet).size(), world.comets_live)
+	world.comets = 4.0
+	for index in 200:
+		world.apply(Effects.BuildChanged.new("b%d" % index, "e1", "queued", "d%d" % index))
+	check(world.evaluations["e1"].builds.size() == 200, "every build has its dot")

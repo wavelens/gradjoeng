@@ -4,7 +4,9 @@
 
 class_name Comet
 extends RefCounted
-## A packet flying a bent path from `source` to `target`; its trail covers the last `TRAIL_TIME` seconds of that path.
+## A packet flying a bent path from `source` to `target`; its trail covers the last `trail` seconds
+## of that path (TRAIL_TIME unless the world stretches it). A comet made with an age below zero
+## waits that long before it shows and flies: the comets of one flow leave one after the other.
 
 const TRAIL_SEGMENTS := 13
 const TRAIL_TIME := TRAIL_SEGMENTS / 60.0
@@ -17,16 +19,17 @@ var duration: float
 var bend: float
 var on_arrive: Callable
 var age := 0.0
+var trail := TRAIL_TIME
 ## The worker whose message the comet carries ("" for the rest), for the world's per-worker cap.
 var owner := ""
 
 var progress: float:
 	get:
-		return minf(age / duration, 1.0)
+		return clampf(age / duration, 0.0, 1.0)
 
 var tail: float:
 	get:
-		return clampf((age - TRAIL_TIME) / duration, 0.0, 1.0)
+		return clampf((age - trail) / duration, 0.0, 1.0)
 
 
 func _init(p_source: Callable, p_target: Callable, p_color: Color, p_size: float, p_duration: float, p_bend: float, p_on_arrive: Callable = Callable()) -> void:

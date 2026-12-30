@@ -226,6 +226,7 @@ func _ready() -> void:
 	view_only = options.view_only
 	for star in systems:
 		star.transmission.screen_fx = screen_fx
+		star.world.comets = options.comets
 	moon_overlay = MoonOverlay.new()
 	moon_overlay.host_selected.connect(_on_host_selected)
 	hud.attach_overlay(moon_overlay)
