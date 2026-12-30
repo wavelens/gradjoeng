@@ -380,29 +380,31 @@ func test_full_replay_is_stable() -> void:
 	check(not world.workers.is_empty(), "workers seen")
 
 
-func test_caches_lie_on_a_ring_of_their_own_outside_the_workers() -> void:
+func test_caches_lie_on_a_flat_half_circle_above_the_system() -> void:
 	for count in [1, 3, 12]:
 		var world := World.new()
 		for i in 8:
 			world.worker_body("w%d" % i)
 		for i in count:
 			world.apply(Effects.CacheStored.new("c%02d" % i))
-		for frame in 120:
+		for frame in 240:
 			world.update(0.05)
 		var ids := world.caches.keys()
 		ids.sort()
 		var positions := ids.map(func(id): return world.caches[id].position)
-		var radius: float = positions[0].distance_to(World.CACHE_ARC_CENTER)
-		near(radius, world.band_goal(), 0.05, "on the band the world asks for")
-		check(radius >= world.worker_ring + world.pitch_goal() / 2.0 + WorldView.CACHE_RADIUS, "outside the workers' ring and what orbits a worker: %s" % radius)
-		var room := minf(World.CACHE_SPACING, radius * PI / 2.0 / count)
+		var centre := Vector3(0.0, world.band_height, 0.0)
+		near(world.band_height, world.height_goal(), 0.05, "at the height the world asks for")
+		var radius: float = positions[0].distance_to(centre)
+		near(radius, Bodies.band_radius(count), 1e-2, "on the band's circle")
 		for i in count:
-			near(positions[i].y, 0.0, 1e-3, "in the workers' plane: no tilt of the camera lays it over the ring")
-			near(positions[i].distance_to(World.CACHE_ARC_CENTER), radius, 1e-2, "on the ring")
-			check(positions[i].z < 0.0 and positions[i].x > 0.0, "on the far side, right of the far point")
+			near(positions[i].y, world.band_height, 1e-3, "flat")
+			near(positions[i].distance_to(centre), radius, 1e-2, "on the arc")
+			check(positions[i].z < 0.0, "behind the server")
 			if i > 0:
-				check(positions[i].distance_to(positions[i - 1]) >= room * 0.95, "spaced: %s" % positions[i].distance_to(positions[i - 1]))
-				check(positions[i].distance_to(positions[i - 1]) > 2.0 * WorldView.CACHE_RADIUS, "never touching")
+				check(positions[i].distance_to(positions[i - 1]) >= World.CACHE_SPACING * 0.95, "spaced: %s" % positions[i].distance_to(positions[i - 1]))
+		check(world.band_height > World.SUN_RADIUS + 3.0, "above the sun")
+		var edge := world.worker_ring + world.pitch_goal() / 2.0
+		check(world.band_height * cos(World.VIEW_PITCH) - radius * sin(World.VIEW_PITCH) > edge * sin(World.VIEW_PITCH), "and high enough to be seen above the far edge of the workers' ring from the resting tilt, on whichever side of the band a body is: %.1f" % world.band_height)
 
 
 func test_stored_nar_flies_from_server_into_its_cache_only() -> void:

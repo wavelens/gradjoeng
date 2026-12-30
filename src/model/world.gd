@@ -15,7 +15,13 @@ const WORKER_RING := 40.0
 ## each side of every worker); `worker_pitch` is the one in force.
 const WORKER_PITCH := 26.0
 const BARE_PITCH := 14.0
-## The room the cache band keeps outside the workers' reach (a cache's body and its name).
+## The resting tilt the system is seen from (the camera's own), the steepest tilt the cache band
+## still follows, and the room the band keeps above the system's edge as seen (a cache's body
+## and the names around it).
+const VIEW_PITCH := 0.62
+const TILT_MOST := 1.0
+const BAND_RISE := 5.0
+## The room the system's outer edge keeps outside the workers' reach (a worker's name).
 const BAND_CLEAR := 6.0
 ## How many evaluations of one group share its lane before the next ones take the emptiest lane.
 const LANE_ROOM := 6
@@ -157,8 +163,13 @@ var worker_pitch := BARE_PITCH
 ## The turn of the whole ring: the workers' slots are `target + ring_turn`, chosen each time a
 ## worker comes or goes so that the ones already there move as little as possible.
 var ring_turn := 0.0
-## The cache band's radius now: it eases to band_goal(), outside the workers' ring and reach.
-var band_radius := Bodies.CACHE_BAND_RADIUS
+## The radius of the system's outer edge in the workers' plane now (the workers' ring and reach,
+## where the merge queues' gates stand): it eases to band_goal().
+var band_radius := Bodies.GATE_RING
+## How high the cache band hangs above the workers' plane now: it eases to height_goal().
+var band_height := Bodies.CACHE_BAND_HEIGHT
+## The tilt the system is seen from (radians above the plane); the owner sets it from the camera.
+var view_pitch := VIEW_PITCH
 ## The heading the system is seen from (radians round the vertical, 0 the resting front): the
 ## owner sets it from the camera; the moons keep to the arc of their orbits that faces it.
 var view_heading := 0.0
@@ -223,14 +234,30 @@ func pitch_goal() -> float:
 	return maxf(worker_pitch, VmMoons.pitch_for(self))
 
 
-## The radius the cache band eases to: outside the workers' ring and everything around a worker
-## (half a pitch, or the fleet moons' reach), BAND_CLEAR beyond; never under the band's own least.
+## How wide the cache band's circle is now: by its fuller half.
+func band_reach() -> float:
+	return Bodies.band_radius(maxi(caches.size(), substituters.ordered().size()))
+
+
+## The height the cache band eases to. A point `h` above the plane and `d` from the axis is seen
+## at least `h * cos(tilt) - d * sin(tilt)` up the screen from the sun, the far edge of a ring of
+## radius `r` at `r * sin(tilt)`: the band clears the system's outer edge from every side when
+## `h >= (r + d) * tan(tilt)`, BAND_RISE more for its bodies and the names under it. The tilt is
+## the camera's, never less than the resting one (a lower camera only lifts the band on screen)
+## and never more than TILT_MOST (from straight above nothing is above anything).
+func height_goal() -> float:
+	var tilt := clampf(view_pitch, VIEW_PITCH, TILT_MOST)
+	return maxf(Bodies.CACHE_BAND_HEIGHT, (band_goal() - BAND_CLEAR / 2.0 + band_reach()) * tan(tilt) + BAND_RISE)
+
+
+## The radius the system's outer edge eases to: outside the workers' ring and everything around a
+## worker (half a pitch, or the fleet moons' reach), BAND_CLEAR beyond; never under its own least.
 func band_goal() -> float:
 	var ring := ring_goal()
 	var reach := ring + pitch_goal() / 2.0
 	if moons != null and not moons.moons.is_empty():
 		reach = maxf(reach, moons.extent_at(ring, workers.size()))
-	return maxf(Bodies.CACHE_BAND_RADIUS, reach + BAND_CLEAR)
+	return maxf(Bodies.GATE_RING, reach + BAND_CLEAR)
 
 
 static func worker_host(worker_id: String) -> String:
@@ -327,16 +354,17 @@ func update(dt: float) -> void:
 	core_flash *= pow(0.08, dt)
 	substituters.update(dt)
 	substituters.expire(time)
-	for entry in substituters.entries.values():
-		if entry.folded and caches.has(entry.folded):
-			entry.position = caches[entry.folded].position
 	_expire_pending_substitutions()
 	calm = 0.0 if _workers_busy() else calm + dt
 	drought += dt
 	_update_workers(dt)
 	band_radius = Spacing.step(band_radius, band_goal(), dt)
-	substituters.band = band_radius
+	band_height = Spacing.step(band_height, height_goal(), dt)
+	substituters.band = band_height
 	_settle_caches(dt)
+	for entry in substituters.entries.values():
+		if entry.folded and caches.has(entry.folded):
+			entry.position = caches[entry.folded].position
 	_update_evaluations(dt)
 	VmMoons.update(self, dt)
 	for cache in caches.values():
@@ -1216,7 +1244,7 @@ func _place_caches() -> void:
 		var cache: Bodies.Cache = caches[ids[index]]
 		if not cache.placed:
 			cache.placed = true
-			cache.position = Bodies.band_slot(index, ids.size(), true, band_radius)
+			cache.position = Bodies.band_slot(index, ids.size(), true, band_height)
 
 
 func _settle_caches(dt: float) -> void:
@@ -1224,7 +1252,7 @@ func _settle_caches(dt: float) -> void:
 	ids.sort()
 	for index in ids.size():
 		var cache: Bodies.Cache = caches[ids[index]]
-		cache.position = Spacing.glide(cache._orbit, Bodies.band_slot(index, ids.size(), true, band_radius), dt)
+		cache.position = Spacing.glide(cache._orbit, Bodies.band_slot(index, ids.size(), true, band_height), dt)
 
 
 func worker_body(worker_id: String) -> Bodies.Worker:

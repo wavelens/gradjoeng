@@ -102,12 +102,29 @@ func test_sixteen_workers_three_caches_and_forty_jobs_share_no_place() -> void:
 		settle(world, 4.0)
 		var found := overlaps(bodies_of(world))
 		check(found.is_empty(), "after %d s: %s" % [(checkpoint + 1) * 4, ", ".join(found.slice(0, 6))])
-	var reach := world.worker_ring + VmMoons.orbit_for(4) + WorldView.MOON_RADIUS
+	for heading in [0.0, 1.2, -2.4]:
+		var projector: Callable = lens(world.band_goal(), Vector2(1152.0, 720.0), heading)[0]
+		var below := []
+		for worker in world.workers.values():
+			below.append([worker.id, worker.position, WorldView.WORKER_RADIUS])
+		for moon in world.vms.values():
+			below.append([moon.id, moon.position, WorldView.MOON_RADIUS])
+		var above := []
+		for cache in world.caches.values():
+			above.append([cache.id, cache.position, WorldView.CACHE_RADIUS])
+		for entry in world.substituters.ordered():
+			above.append([entry.id, entry.position, WorldView.SUBSTITUTER_RADIUS])
+		var lowest_above := -INF
+		var highest_below := INF
+		for body in above:
+			var spot: Vector3 = projector.call(body[1])
+			lowest_above = maxf(lowest_above, spot.y + body[2] * spot.z)
+		for body in below:
+			var spot: Vector3 = projector.call(body[1])
+			highest_below = minf(highest_below, spot.y - body[2] * spot.z)
+		check(lowest_above < highest_below, "seen from %.1f rad round, every cache and source is above every worker and moon on screen (%.0f against %.0f)" % [heading, lowest_above, highest_below])
 	for cache in world.caches.values():
-		check(Vector3(cache.position).length() - WorldView.CACHE_RADIUS > reach, "a cache is clear of the workers' ring and their moons: %.1f against %.1f" % [Vector3(cache.position).length(), reach])
-		near(Vector3(cache.position).y, 0.0, 1e-4, "in the ring's plane, so no camera tilt lays it over a worker")
-	for entry in world.substituters.ordered():
-		check(Vector3(entry.position).length() - WorldView.SUBSTITUTER_RADIUS > reach, "a source's stack too")
+		near(Vector3(cache.position).y, world.band_height, 1e-3, "the caches hang above the system")
 	var ids := world.workers.keys()
 	ids.sort()
 	for index in ids.size():

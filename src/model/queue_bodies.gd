@@ -124,14 +124,14 @@ class Body:
 
 var bodies := {}
 var order: Array[String] = []
-## The cache band's radius now (the world's, widening with the workers' ring).
-var band := Bodies.CACHE_BAND_RADIUS
+## The radius of the system's outer edge now (the world's, widening with the workers' ring).
+var band := Bodies.GATE_RING
 
 
-## The slot of the index-th of `count` queues: the caches' slot of the band pushed out by QUEUE_STEP.
-static func slot(index: int, count: int, radius: float = Bodies.CACHE_BAND_RADIUS) -> Vector3:
-	var base := Bodies.band_slot(index, maxi(count, 1), true, radius)
-	return base + (base - Bodies.CACHE_BAND_CENTER).normalized() * QUEUE_STEP
+## The slot of the index-th of `count` queues: on the gates' ring in the workers' plane, QUEUE_STEP
+## outside the system's edge of `radius` (the caches hang above the system, not here).
+static func slot(index: int, count: int, radius: float = Bodies.GATE_RING) -> Vector3:
+	return Bodies.ring_slot(index, maxi(count, 1), radius + QUEUE_STEP)
 
 
 ## The direction away from the sun at `gate`, level.

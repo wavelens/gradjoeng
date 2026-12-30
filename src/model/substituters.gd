@@ -53,8 +53,8 @@ class Entry:
 
 var entries := {}
 var order: Array[String] = []
-## The cache band's radius now (the world's, widening with the workers' ring).
-var band := Bodies.CACHE_BAND_RADIUS
+## The cache band's height now (the world's, rising with the system's reach).
+var band := Bodies.CACHE_BAND_HEIGHT
 
 
 ## The source's entry, made on its first use: the next colour of the palette, a slot in
@@ -235,9 +235,9 @@ static func color_of(index: int) -> Color:
 	return PALETTE[maxi(index, 0) % PALETTE.size()]
 
 
-## The source's slot: the sources' side of the cache band, from the far point outwards.
-static func position_of(index: int, count: int, radius: float = Bodies.CACHE_BAND_RADIUS) -> Vector3:
-	return Bodies.band_slot(index, maxi(count, 1), false, radius)
+## The source's slot: the near half of the cache band, the stacks spread evenly along it.
+static func position_of(index: int, count: int, height: float = Bodies.CACHE_BAND_HEIGHT) -> Vector3:
+	return Bodies.band_slot(index, maxi(count, 1), false, height)
 
 
 ## The legend's text: every source with its session count (and the feed's total when it is

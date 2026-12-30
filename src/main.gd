@@ -385,6 +385,7 @@ func _process(delta: float) -> void:
 	rig.follow(world.shake, delta)
 	for star in systems:
 		star.world.view_heading = Spacing.turn(star.world.view_heading, rig.heading(), delta, HEADING_TURN)
+		star.world.view_pitch = rig.goal_pitch
 	galaxy.position = flight.step(delta)
 	_tree_step(delta)
 	for star in systems:
@@ -532,7 +533,7 @@ func _auto_fit() -> void:
 	if flat or TreeLayout.blend > 0.0 or focus.active() or not rig.is_inside_tree():
 		return
 	var moon_key: Array = fleet_moons.fit_key() if fleet_moons else [0, 0, 0, 0]
-	var key := moon_key + [mini(world.ring_workers(), 2), roundi(hud.band_inset() / 24.0), roundi(world.ring_goal() / FleetMoons.EXTENT_STEP), roundi(world.band_goal() / FleetMoons.EXTENT_STEP)]
+	var key := moon_key + [mini(world.ring_workers(), 2), roundi(hud.band_inset() / 24.0), roundi(world.ring_goal() / FleetMoons.EXTENT_STEP), roundi(world.band_goal() / FleetMoons.EXTENT_STEP), roundi(world.height_goal() / FleetMoons.EXTENT_STEP)]
 	if key == _fit_key:
 		return
 	_fit_key = key
@@ -555,12 +556,11 @@ func system_radius() -> float:
 	var ring := world.ring_goal()
 	for worker in world.workers.values():
 		radius = maxf(radius, maxf(Vector3(worker.position).length(), ring) + WorldView.WORKER_RADIUS * 2.5)
-	if not world.caches.is_empty() or not world.substituters.is_empty():
-		radius = maxf(radius, world.band_goal() + WorldView.CACHE_RADIUS)
 	if not queue_bodies.bodies.is_empty():
 		radius = maxf(radius, world.band_goal() + QueueBodies.QUEUE_STEP + WorldView.QUEUE_RADIUS)
 	var tilt := sin(rig.goal_pitch)
-	var title := StarSystem.title_lift(world.band_goal() + (QueueBodies.QUEUE_STEP + WorldView.QUEUE_RADIUS if not queue_bodies.bodies.is_empty() else 0.0), Vector3(0.0, cos(rig.goal_pitch), -tilt))
+	var banded := not world.caches.is_empty() or not world.substituters.is_empty()
+	var title := StarSystem.title_lift(world.band_goal() + (QueueBodies.QUEUE_STEP + WorldView.QUEUE_RADIUS if not queue_bodies.bodies.is_empty() else 0.0), Vector3(0.0, cos(rig.goal_pitch), -tilt), world.height_goal(), world.band_reach() if banded else -1.0)
 	radius = maxf(radius, (title + StarSystem.LABEL_SIZE * StarSystem.LABEL_PIXEL) / (tilt + CameraRig.FIT_THICKNESS))  # the sun's name over the far edge stays in the frame
 	if fleet_moons and moon_overlay.visible:
 		radius = maxf(radius, fleet_moons.extent_at(ring, world.workers.size()))

@@ -9,23 +9,42 @@ const TERMINAL_PHASES := ["completed", "failed", "aborted"]
 const MAX_NAME_LENGTH := 48
 ## The most a body's whole name keeps (where a name shows uncut: the detection's pill).
 const WHOLE_NAME_LENGTH := 160
-## The band the caches sit on: a ring of their own in the workers' plane, outside the workers'
-## ring and everything that orbits a worker (CACHE_BAND_RADIUS at least; the world widens it with
-## the ring), so no tilt of the camera lays a cache over a worker. Both kinds take the far side:
-## the instance's caches (satellites) to the right of the far point, the binary caches
-## substituted from (stacks) to its left, neighbours CACHE_BAND_SPACING apart along the arc
-## (closer only when a side's quarter of the ring is full).
-const CACHE_BAND_CENTER := Vector3.ZERO
-const CACHE_BAND_RADIUS := 54.0
-const CACHE_BAND_SPACING := 14.0
+## The band above the server where the caches sit: the instance's caches (satellites) on its far
+## half, the binary caches substituted from (stacks) on its near half, on the same circle, which
+## widens as either half fills so neighbours stay CACHE_BAND_SPACING apart. The band hangs
+## CACHE_BAND_HEIGHT above the workers' plane at least; the world lifts it with the system's
+## reach (band_height), high enough that it is seen above the workers' ring from the camera's
+## tilt and from any side, never over it.
+const CACHE_BAND_HEIGHT := 17.0
+const CACHE_BAND_CENTER := Vector3(0.0, CACHE_BAND_HEIGHT, 0.0)
+const CACHE_BAND_RADIUS := 12.0
+const CACHE_BAND_SPACING := 10.0
+## The least radius of the ring the merge queues' gates stand on, in the workers' plane outside
+## the workers (the world widens it with the workers' ring), and the room between two gates.
+const GATE_RING := 54.0
+const GATE_SPACING := 14.0
 
 
-## The slot of the index-th of `count` bodies on one side of the cache band of `radius`: from the
-## far point outwards, the instance's caches (`own`) to the right, the sources to the left.
-static func band_slot(index: int, count: int, own: bool, radius: float = CACHE_BAND_RADIUS) -> Vector3:
-	var step := minf(CACHE_BAND_SPACING / maxf(radius, 1.0), PI / 2.0 / maxi(count, 1))
-	var angle := (index + 0.5) * step * (1.0 if own else -1.0)
-	return CACHE_BAND_CENTER + Vector3(sin(angle), 0.0, -cos(angle)) * radius
+## The band's circle when its fuller half holds `count` bodies.
+static func band_radius(count: int) -> float:
+	return maxf(CACHE_BAND_RADIUS, CACHE_BAND_SPACING * (count + 1) / PI)
+
+
+## The slot of the index-th of `count` bodies on one half of the cache band `height` above the
+## plane: evenly spread over the half-circle, the far half (behind the server from the default
+## view) or the near one.
+static func band_slot(index: int, count: int, far: bool, height: float = CACHE_BAND_HEIGHT) -> Vector3:
+	var angle := PI * (index + 1) / (count + 1)
+	var side := -1.0 if far else 1.0
+	return Vector3(0.0, height, 0.0) + Vector3(cos(angle), 0.0, sin(angle)) * band_radius(count) * side
+
+
+## The slot of the index-th of `count` gates on their ring of `radius` in the workers' plane:
+## from the far point to the right, GATE_SPACING apart (closer once a quarter of the ring is full).
+static func ring_slot(index: int, count: int, radius: float = GATE_RING) -> Vector3:
+	var step := minf(GATE_SPACING / maxf(radius, 1.0), PI / 2.0 / maxi(count, 1))
+	var angle := (index + 0.5) * step
+	return Vector3(sin(angle), 0.0, -cos(angle)) * radius
 
 
 static func repository_label(repository: String) -> String:

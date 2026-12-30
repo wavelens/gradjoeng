@@ -28,6 +28,9 @@ const TITLE_COVERED := 0.16
 ## The room between the system's far edge and the middle of the sun's name (a cache's name and
 ## half the name's own height fit in it).
 const TITLE_CLEAR := 7.0
+## The room between the cache band's top as seen and the middle of the sun's name (a cache's
+## body, its name over it and half the sun's name).
+const BAND_TITLE_CLEAR := 14.0
 const TITLE_FADE := 0.5
 const DIM_SETTLE := 0.6
 
@@ -217,9 +220,14 @@ func reach() -> float:
 ## outermost ring as the eye sees it (a ring of radius `reach_` in the plane rises reach * the
 ## eye's tilt on screen), TITLE_CLEAR beyond, so no body of the system is ever under the name;
 ## never lower than just over the sun.
-static func title_lift(reach_: float, up: Vector3) -> float:
+## With a cache band (`band_reach` its circle's radius, negative for none) hanging `band_height`
+## above the plane, the name stands above the band's top as the eye sees it too.
+static func title_lift(reach_: float, up: Vector3, band_height: float = 0.0, band_reach: float = -1.0) -> float:
 	var tilt := Vector2(up.x, up.z).length()
-	return maxf(World.SUN_RADIUS * LABEL_LIFT, reach_ * tilt + TITLE_CLEAR)
+	var lift := maxf(World.SUN_RADIUS * LABEL_LIFT, reach_ * tilt + TITLE_CLEAR)
+	if band_reach >= 0.0:
+		lift = maxf(lift, band_height * up.y + band_reach * tilt + BAND_TITLE_CLEAR)
+	return lift
 
 
 ## The sun's name steps back while a body is under it on screen: it fades to TITLE_COVERED (the
@@ -251,7 +259,7 @@ func _title_boxes() -> Array[Rect2]:
 ## they clear the sun on screen from any pitch (lifted along the world's up they would fall onto
 ## the far side of the ring as the eye rises).
 func draw(eye: Vector3, moons_shown: bool, up: Vector3 = Vector3.UP, covered: Array[Rect2] = [], delta: float = 0.016) -> void:
-	name_label.position = up * title_lift(reach(), up)
+	name_label.position = up * title_lift(reach(), up, world.band_height, world.band_reach() if not world.caches.is_empty() or not world.substituters.is_empty() else -1.0)
 	status_label.position = -up * World.SUN_RADIUS * STATUS_DROP
 	view.set_origin(global_position)
 	var titles := _title_boxes()
