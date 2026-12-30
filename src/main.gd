@@ -8,6 +8,8 @@ const TITLE := Header.TITLE
 const MAX_STEP := 0.1
 ## The fastest the moons follow the camera round their workers (radians a second).
 const HEADING_TURN := 1.5
+## Seconds between two reads of the levers while the lever panel shows.
+const LEVER_EVERY := 10.0
 ## Seconds of failing polls after which the event stream is dropped and reconnected.
 const STREAM_RESET_AFTER := 30.0
 
@@ -119,6 +121,8 @@ var control_state: Dictionary:
 var controls_panel: ControlsPanel
 var celestial_list: CelestialList
 var queue_panel: QueuePanel
+var lever_panel: LeverPanel
+var _lever_asked := -INF
 var events_poll: EventsPoll:
 	get:
 		return system.events_poll
@@ -242,6 +246,11 @@ func _ready() -> void:
 	queue_panel.closed.connect(func() -> void: hud.flash("w: queue closed"))
 	hud.attach_queue(queue_panel)
 	moon_overlay.shields.append(queue_panel)
+	lever_panel = LeverPanel.new()
+	lever_panel.closed.connect(func() -> void: hud.flash("v: lever closed"))
+	lever_panel.apply_requested.connect(_on_lever_apply)
+	hud.attach_lever(lever_panel)
+	moon_overlay.shields.append(lever_panel)
 	celestial_list = CelestialList.new()
 	celestial_list.visible = false
 	celestial_list.selected.connect(_on_celestial_selected)
@@ -388,6 +397,7 @@ func _process(delta: float) -> void:
 	rig.bottom_cut = 0.0 if flat or TreeLayout.blend > 0.0 else hud.band_inset() / maxf(get_viewport().get_visible_rect().size.y, 1.0)
 	_auto_fit()
 	rig.follow(world.shake, delta)
+	_poll_lever(Time.get_ticks_msec() / 1000.0)
 	for star in systems:
 		star.world.view_heading = Spacing.turn(star.world.view_heading, rig.heading(), delta, HEADING_TURN)
 		star.world.view_pitch = rig.goal_pitch
@@ -637,7 +647,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_toggle_costs()
 		get_viewport().set_input_as_handled()
 		return
-	if _queue_key(event.keycode) or hud.log_key(event.keycode, get_viewport().get_mouse_position()) or _list_key(event.keycode) or _control_key(event.keycode):
+	if _lever_key(event.keycode) or _queue_key(event.keycode) or hud.log_key(event.keycode, get_viewport().get_mouse_position()) or _list_key(event.keycode) or _control_key(event.keycode):
 		get_viewport().set_input_as_handled()
 		return
 	match event.keycode:
@@ -779,6 +789,9 @@ func _escape() -> void:
 		"queue":
 			if not queue_panel.escape():
 				queue_panel.toggle()
+		"lever":
+			if not lever_panel.model.back():
+				lever_panel.toggle()
 
 
 func _panel_showing(name: String) -> bool:
@@ -791,6 +804,8 @@ func _panel_showing(name: String) -> bool:
 			return fleet_panel != null and fleet_panel.visible and fleet_panel.details
 		"queue":
 			return queue_panel.visible
+		"lever":
+			return lever_panel.visible
 	return false
 
 
@@ -1216,6 +1231,14 @@ func _fetch_result() -> void:
 ## the highlight moves); the pane pages back through the rest (`_on_chunk_wanted`). A read that
 ## failed changes nothing.
 func _on_control_result(_path: String, ok: bool, answer: Dictionary, star: StarSystem) -> void:
+	if _path.begins_with(InstanceLever.WHATIF_PATH):
+		if star == system:
+			lever_panel.model.observe_whatif(_path, ok, answer)
+		return
+	if _path.begins_with(InstanceLever.LEVERS_PATH):
+		if star == system:
+			lever_panel.model.observe(answer if ok else {"levers": [], "error": str(answer.get("error", "no answer"))})
+		return
 	if not ok or star != system:
 		return
 	var source := {"kind": "result", "seq": int(answer.get("seq", 0))}
@@ -1390,6 +1413,43 @@ func _selection_spot() -> Dictionary:
 ## view, where a click's pick is always marked.
 static func marker_shown(controls_open: bool, list_open: bool, tree: bool) -> bool:
 	return controls_open or list_open or tree
+
+
+## The instance-type lever's keys: `v` opens or closes it (with a control server); while it
+## shows and the list's filter box does not hold the keys, its own keys go to it.
+func _lever_key(keycode: int) -> bool:
+	if celestial_list.visible:
+		return false
+	if keycode == KEY_V:
+		if control_poll == null:
+			hud.flash("v: no control server, no lever")
+			return true
+		lever_panel.toggle()
+		if lever_panel.visible:
+			panels.opened("lever")
+			_lever_asked = -INF
+			hud.flash("v: instance-type lever (←→ class, ↑↓ pull, enter arms then confirms, esc back)")
+		return true
+	return lever_panel.visible and lever_panel.key(keycode)
+
+
+## While the lever shows, its levers are read every LEVER_EVERY seconds and a pull's what-if once.
+func _poll_lever(real: float) -> void:
+	if not lever_panel.visible or control_poll == null:
+		return
+	if real - _lever_asked >= LEVER_EVERY:
+		_lever_asked = real
+		control_poll.fetch(InstanceLever.LEVERS_PATH)
+	var due := lever_panel.model.whatif_due()
+	if due:
+		control_poll.fetch(due)
+
+
+## A confirmed pull on a lever the server lets apply. This console has no apply call: the lever
+## says so (the server's own answer is "not enabled" on every lever, so this is not reached).
+func _on_lever_apply(_lever: String, _type: String) -> void:
+	lever_panel.model.observe_apply(false, {"stage": InstanceLever.FAILED})
+	hud.flash("lever: apply is not available from this console")
 
 
 ## The queue inspector's keys: `w` opens or closes it (with a fleet feed); while it shows and
