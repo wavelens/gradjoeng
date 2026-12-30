@@ -321,10 +321,18 @@ func electrons() -> Array:
 	return result
 
 
-func _resolve(resolved: Dictionary) -> void:
+## Names from the stream and the boards. An evaluation the API's page has described keeps the name
+## of what it builds: a later name for it from elsewhere (the job board names an evaluation by its
+## task, the same for every request of that task) is passed over unless it is `described` too,
+## and the catch-all task's name is never a body's name (`request <short id>` until the page says more).
+func _resolve(resolved: Dictionary, described: bool = false) -> void:
 	for id in resolved:
 		var name := Bodies.fit_name_to_screen(resolved[id])
+		if EvaluationNaming.is_catch_all(name):
+			name = "request %s" % str(id).left(8)
 		if not name or names.get(id) == name:
+			continue
+		if not described and evaluations.has(id) and evaluations[id].described:
 			continue
 		names[id] = name
 		whole_names[id] = Bodies.printable_name(resolved[id], Bodies.WHOLE_NAME_LENGTH)
@@ -347,7 +355,7 @@ func _describe(described: Effects.EvaluationDescribed) -> void:
 	evaluation.attrs = described.attrs
 	evaluation.source = EvaluationNaming.source_of(described.repository, described.commit)
 	evaluation.described = true
-	_resolve({evaluation.id: EvaluationNaming.label_of(described.attrs, described.task_name, evaluation.id)})
+	_resolve({evaluation.id: EvaluationNaming.label_of(described.attrs, described.task_name, evaluation.id, evaluation.source)}, true)
 
 
 func move_body_name_into_logs(id: String) -> void:

@@ -97,7 +97,7 @@ static func sum(counts: Dictionary, states: Array) -> int:
 ## when its own dispatch builds there, plain for a shared build), a pip per cache uploaded to, its merge-queue entry as a pip in the
 ## entry's state colour when the evaluation stands for a queued pull request, and how long it has
 ## been quiet as a bar that fills towards its fade.
-## The task row's text: the task's tag and the source (`Build Requests · shop @ 9f1c2d3`), either
+## The task row's text: the task's tag and the source (`shop pr 4242 · shop @ 9f1c2d3`), either
 ## alone, "" without both (the row is left out).
 static func task_text(tag: String, source: String) -> String:
 	var parts := PackedStringArray()

@@ -11,11 +11,14 @@ extends RefCounted
 ## (`packages.x86_64-linux.hello` is `hello`, `apps.x86_64-linux.ci-*` is `ci-*`), a whole family
 ## keeps its name (`packages.x86_64-linux.*` is `packages.*`), the first SHOWN joined with ` · `
 ## and the rest counted (`+3`). An evaluation whose request names nothing is `<task kind>
-## <short id>` (`build request 4f1e2d3c`). The task stays as a small tag (its display name when
-## it is short, else its name as words), the source as `<repository> @ <commit>`. Pure.
+## source (`shop @ 9f1c2d3`), else `<task kind> <short id>`. A task of its own stays as a small tag
+## (its display name when it is short, else its name as words), the catch-all `build-request` task
+## never; the source as `<repository> @ <commit>`. Pure.
 
 const FAMILIES := ["packages", "apps", "checks", "devShells", "legacyPackages", "nixosConfigurations", "darwinConfigurations", "hydraJobs", "formatter"]
 const SHOWN := 2
+## The tasks every ad-hoc request shares (by name).
+const CATCH_ALL := ["build-request", "build-requests"]
 const TAG_LENGTH := 18
 const COMMIT_SHORT := 7
 
@@ -59,11 +62,14 @@ static func attrs_of(wildcard: String, entry_points: PackedStringArray) -> Packe
 
 
 ## The name: the first SHOWN attributes joined with ` · ` and ` +N` for the rest; without any,
-## the task's kind and the id's first eight characters (`build request 4f1e2d3c`), never the
-## bare task name.
-static func label_of(attrs: PackedStringArray, task_name: String, id: String) -> String:
+## the source it was built from (`shop @ 9f1c2d3`), else the task's kind and the id's first eight
+## characters (`shop pr 4242 4f1e2d3c`; a catch-all task's kind says nothing, so `request
+## 4f1e2d3c`), never the bare task name.
+static func label_of(attrs: PackedStringArray, task_name: String, id: String, source: String = "") -> String:
 	if attrs.is_empty():
-		var kind := words_of(task_name)
+		if source:
+			return source
+		var kind := "request" if is_catch_all(task_name) else words_of(task_name)
 		return "%s %s" % [kind if kind else "evaluation", id.left(8)]
 	var shown := PackedStringArray()
 	for index in mini(attrs.size(), SHOWN):
@@ -74,6 +80,12 @@ static func label_of(attrs: PackedStringArray, task_name: String, id: String) ->
 	return text
 
 
+## Whether a task is the catch-all every ad-hoc request lands in (`build-request`): its name is
+## the same on every submission, so it is never shown as a name or a tag.
+static func is_catch_all(task_name: String) -> bool:
+	return CATCH_ALL.has(task_name.to_lower().replace("_", "-").replace(" ", "-"))
+
+
 ## A task's name as words: `build-request` -> `build request`, `shop-pr-4242` -> `shop pr 4242`.
 static func words_of(task_name: String) -> String:
 	return " ".join(task_name.replace("-", " ").replace("_", " ").split(" ", false))
@@ -82,6 +94,8 @@ static func words_of(task_name: String) -> String:
 ## The small kind tag beside the name: the task's display name when it is short (at most
 ## TAG_LENGTH characters), else the task's name as words; "" without a task.
 static func tag_of(task_name: String, task_display: String) -> String:
+	if is_catch_all(task_name) or is_catch_all(task_display):
+		return ""
 	if task_display and task_display.length() <= TAG_LENGTH:
 		return task_display
 	if task_name:

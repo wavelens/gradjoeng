@@ -26,8 +26,8 @@ func test_an_evaluation_named_after_its_task_does_not_repeat_it() -> void:
 	world.apply(Effects.EvaluationChanged.new("4f1e2d3c-0000", "queued", ""))
 	world.apply(Effects.EvaluationDescribed.new("4f1e2d3c-0000", "build-request", "", PackedStringArray(), "", "9f1c2d3e4b5a69780"))
 	var evaluation: Bodies.Evaluation = world.evaluations["4f1e2d3c-0000"]
-	equal(evaluation.label, "build request 4f1e2d3c")
-	equal(Array(DetectionFacts.facts(world, evaluation)), ["9f1c2d3"])
+	equal(evaluation.label, "9f1c2d3")
+	equal(Array(DetectionFacts.facts(world, evaluation)), [], "its source is its name: not said twice")
 
 
 func test_a_worker_says_its_systems_slots_and_load() -> void:

@@ -49,7 +49,7 @@ static func evaluation(body: Bodies.Evaluation) -> PackedStringArray:
 	var tag := EvaluationNaming.tag_of(body.task_name, body.task_display)
 	if tag and not body.label.to_lower().begins_with(tag.to_lower()):
 		parts.append(tag)
-	if body.source:
+	if body.source and body.source != body.label:
 		parts.append(body.source)
 	var builds := maxi(body.build_states.size(), body.builds.size())
 	if builds > 0:

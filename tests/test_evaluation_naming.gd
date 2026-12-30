@@ -26,12 +26,16 @@ func test_the_label_is_the_attributes_or_the_tasks_kind_with_the_short_id() -> v
 	equal(EvaluationNaming.label_of(PackedStringArray(["ci-portal-e2e"]), "build-request", "4f1e2d3c-770a"), "ci-portal-e2e")
 	equal(EvaluationNaming.label_of(PackedStringArray(["packages.*", "ci-*"]), "shop-pr-4242", "5a6b7c8d-9b23"), "packages.* · ci-*")
 	equal(EvaluationNaming.label_of(PackedStringArray(["a", "b", "c", "d"]), "", "01a2"), "a · b +2")
-	equal(EvaluationNaming.label_of(PackedStringArray(), "build-request", "4f1e2d3c-770a-71a9"), "build request 4f1e2d3c", "never the bare task name")
+	equal(EvaluationNaming.label_of(PackedStringArray(), "build-request", "4f1e2d3c-770a-71a9"), "request 4f1e2d3c", "never the bare task name, and the catch-all task's kind says nothing")
+	equal(EvaluationNaming.label_of(PackedStringArray(), "build-request", "4f1e2d3c-770a-71a9", "shop @ 9f1c2d3"), "shop @ 9f1c2d3", "its source names it better than its id")
+	equal(EvaluationNaming.label_of(PackedStringArray(), "shop-pr-4242", "4f1e2d3c-770a-71a9"), "shop pr 4242 4f1e2d3c")
 	equal(EvaluationNaming.label_of(PackedStringArray(), "", "4f1e2d3c-770a-71a9"), "evaluation 4f1e2d3c")
 
 
 func test_the_tag_is_the_short_display_name_else_the_task_as_words() -> void:
-	equal(EvaluationNaming.tag_of("build-request", "Build Requests"), "Build Requests")
+	equal(EvaluationNaming.tag_of("build-request", "Build Requests"), "", "the catch-all task is no tag: every request carries it")
+	equal(EvaluationNaming.tag_of("", "Build Requests"), "")
+	equal(EvaluationNaming.tag_of("shop-ci", "Shop CI"), "Shop CI")
 	equal(EvaluationNaming.tag_of("shop-pr-4242", "PR 4242 - chore tidy the widget list"), "shop pr 4242")
 	equal(EvaluationNaming.tag_of("", ""), "")
 	equal(EvaluationNaming.tag_of("", "A display name that runs long"), "A display name tha")
@@ -64,7 +68,7 @@ func test_the_api_page_becomes_a_description() -> void:
 func test_the_description_names_the_evaluation_in_the_world_the_list_and_the_card() -> void:
 	var world := World.new()
 	world.apply(Effects.EvaluationChanged.new("e1", "building", "Build Requests", "task-1"))
-	equal(world.evaluations["e1"].label, "Build Requests", "the event's task name, until the page answers")
+	equal(world.evaluations["e1"].label, "request e1", "never the catch-all task's name, even before the page answers")
 	world.apply(EvaluationDetails.described("e1", page("apps.x86_64-linux.ci-portal-e2e", []))[0])
 	var evaluation: Bodies.Evaluation = world.evaluations["e1"]
 	equal(evaluation.label, "ci-portal-e2e")
@@ -72,17 +76,20 @@ func test_the_description_names_the_evaluation_in_the_world_the_list_and_the_car
 	equal([evaluation.described, evaluation.task_display, evaluation.source], [true, "Build Requests", "shop @ 9f1c2d3"])
 	world.apply(Effects.EvaluationChanged.new("e1", "completed", "Build Requests", "task-1"))
 	equal(evaluation.label, "ci-portal-e2e", "a later event does not take the name back")
+	world.apply(Effects.Names.new({"e1": "Build Requests"}))
+	world.apply(Effects.Names.new({"e1": "Shop CI"}))
+	equal([evaluation.label, world.names["e1"]], ["ci-portal-e2e", "ci-portal-e2e"], "nor does the job board's task name for it")
 	var facts := EvaluationFacts.of(world, "e1")
-	equal([facts["tag"], facts["source"]], ["Build Requests", "shop @ 9f1c2d3"])
+	equal([facts["tag"], facts["source"]], ["", "shop @ 9f1c2d3"])
 	var rows: Array = EvaluationFacts.card(facts)["rows"]
 	var task_rows := rows.filter(func(row: Dictionary) -> bool: return row.get("label") == "task")
 	equal(task_rows.size(), 1, "one task row on the card")
-	equal(task_rows[0]["text"], "Build Requests · shop @ 9f1c2d3")
+	equal(task_rows[0]["text"], "shop @ 9f1c2d3")
 	equal(Array(task_rows[0]["tip"]), ["ci-portal-e2e"], "the attributes behind it")
 	equal(EvaluationFacts.card(facts)["caption"]["name"], "ci-portal-e2e")
 	var listed: Array = Celestials.entries(world, null, false).filter(func(e: Celestials.Entry) -> bool: return e.kind == "evaluation")
 	equal(listed.size(), 1)
-	check(listed[0].detail.begins_with("Build Requests · "), "the list row's detail carries the tag: " + listed[0].detail)
+	check(not listed[0].detail.contains("Build Requests"), "the list row's detail carries no catch-all tag: " + listed[0].detail)
 	equal(listed[0].name, "ci-portal-e2e")
 
 
@@ -90,7 +97,7 @@ func test_an_evaluation_with_only_a_task_name_is_a_build_request_with_its_id() -
 	var world := World.new()
 	world.apply(Effects.EvaluationChanged.new("4f1e2d3c-770a-71a9", "building", "Build Requests", "task-1"))
 	world.apply(EvaluationDetails.described("4f1e2d3c-770a-71a9", page("", []))[0])
-	equal(world.evaluations["4f1e2d3c-770a-71a9"].label, "build request 4f1e2d3c")
+	equal(world.evaluations["4f1e2d3c-770a-71a9"].label, "shop @ 9f1c2d3", "its source, the best title left")
 
 
 func test_a_description_of_an_evaluation_the_world_does_not_show_is_ignored() -> void:
