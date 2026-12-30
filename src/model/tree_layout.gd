@@ -56,6 +56,12 @@ static func eased(t: float = blend) -> float:
 	return smoothstep(0.0, 1.0, clampf(t, 0.0, 1.0))
 
 
+## Whether a body has a row in the tree as it is laid out now (one that the rows had no room
+## for, or that the tree does not list, has none and would stay on its orbit).
+static func placed(kind: String, id: String) -> bool:
+	return targets.has(key_of(kind, id))
+
+
 ## Where a body is: on its orbit, in its row, or between the two.
 static func at(kind: String, id: String, orbit: Vector3) -> Vector3:
 	if blend <= 0.0:

@@ -1502,6 +1502,8 @@ func _queues(time: float = 0.0) -> void:
 		for queue in queues:
 			by_repo[queue.repo] = queue
 		for body in queue_bodies.ordered():
+			if TreeLayout.blend >= 1.0 and not TreeLayout.placed("queue", body.id):
+				continue  # no row for it in the tree: its gate would float where its orbit was
 			var queue: Fleet.Queue = by_repo.get(body.id)
 			var at: Vector3 = body.position
 			var flash: float = 0.0 if flat else body.flash

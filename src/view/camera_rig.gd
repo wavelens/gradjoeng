@@ -36,6 +36,8 @@ const FIT_THICKNESS := 0.12
 ## the room a frame slid up for a crown keeps below the look point, as a share of the disc's edge.
 const NEAR_SWELL := 1.3
 
+## Whether a drag is ignored: the tree view is a flat list and has nothing to orbit.
+var fixed := false
 var yaw := 0.0
 var pitch := PITCH
 ## Where the yaw and the pitch ease to (a drag moves them with the camera; home() sets them back).
@@ -169,6 +171,8 @@ func heading() -> float:
 ## A drag of `relative` pixels orbits the camera: the yaw with the pointer's x, the pitch with
 ## its y (inside PITCH_RANGE); the goals follow, so the drag holds and nothing eases it back.
 func drag(relative: Vector2) -> void:
+	if fixed:
+		return
 	yaw = wrapf(yaw - relative.x * DRAG, -PI, PI)
 	pitch = clampf(pitch + relative.y * DRAG, PITCH_RANGE.x, PITCH_RANGE.y)
 	goal_yaw = yaw

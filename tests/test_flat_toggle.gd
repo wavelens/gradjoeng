@@ -57,3 +57,35 @@ func test_the_selection_marker_always_shows_in_the_tree_view() -> void:
 	equal(main_script.marker_shown(true, false, false), true, "the controls panel shows it")
 	equal(main_script.marker_shown(false, true, false), true, "the list shows it")
 	equal(main_script.marker_shown(false, false, true), true, "the tree view always marks the pick")
+
+
+func test_the_tree_view_is_not_turned_by_a_drag_and_the_solar_view_is() -> void:
+	Settings.forget(PATH)
+	var main: Node3D = load("res://src/main.gd").new()
+	main.settings_path = PATH
+	main.rig = CameraRig.new()
+	main.view = WorldView.new()
+	main.hud = Hud.new(false, "")
+	main._set_flat(true)
+	var yaw: float = main.rig.yaw
+	var pitch: float = main.rig.pitch
+	main.rig.drag(Vector2(120.0, 40.0))
+	near(main.rig.yaw, yaw)
+	near(main.rig.pitch, pitch)
+	main._set_flat(false)
+	main.rig.drag(Vector2(120.0, 40.0))
+	check(absf(main.rig.yaw - yaw) > 0.01, "the solar view turns")
+	Settings.forget(PATH)
+	main.rig.free()
+	main.view.free()
+	main.hud.free()
+	main.free()
+
+
+func test_a_body_without_a_row_is_not_placed_in_the_tree() -> void:
+	var before: Dictionary = TreeLayout.targets.duplicate()
+	TreeLayout.targets.clear()
+	check(not TreeLayout.placed("queue", "org/repo"))
+	TreeLayout.targets[TreeLayout.key_of("queue", "org/repo")] = Vector3.ZERO
+	check(TreeLayout.placed("queue", "org/repo"))
+	TreeLayout.targets = before

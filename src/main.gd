@@ -908,6 +908,8 @@ func _radius_of(kind: String, id: String) -> float:
 func _set_flat(on: bool, remember: bool = true) -> void:
 	flat = on
 	_feeds_open = not on
+	if rig:
+		rig.fixed = on  # the tree is not turned by a drag
 	for star in systems:
 		star.view.set_flat(on)
 		if star.build_links:
