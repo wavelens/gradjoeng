@@ -316,3 +316,26 @@ func test_the_plan_state_chip_warns_when_stale_or_signed_out_and_is_absent_witho
 	lever.observe({"levers": [], "error": ""})
 	check(lever.keeper.is_empty())
 
+
+func test_a_class_that_stops_idle_hosts_prices_a_change_for_the_hosts_awake_now() -> void:
+	var document := catalogue(40, 12, 0)
+	var model := InstanceLever.new()
+	model.observe(document)
+	equal([model.lever()["awake"], InstanceLever.paying(model.lever())], [-1, 12], "a server that says nothing of it: every host is paid for")
+	model.cursor = 3
+	model.choose()
+	var picked := model.pulled_type()
+	var per_host: float = model.rows().filter(func(entry: Dictionary) -> bool: return entry["type"] == picked)[0]["d_usd"]
+	near(float(model.row_whatif()["usd_h_delta"]), per_host * 12.0)
+	document["levers"][0]["awake"] = 12
+	model.observe(document)
+	near(float(model.row_whatif()["usd_h_delta"]), per_host * 12.0, 1e-6, "twelve awake: the same")
+	document["levers"][0]["awake"] = 2
+	model.observe(document)
+	equal([model.pulled_type(), InstanceLever.paying(model.lever())], [picked, 2])
+	near(float(model.row_whatif()["usd_h_delta"]), per_host * 2.0, 1e-6, "ten went to sleep while the panel was open: the class's price change counts the two awake")
+	var readout := InstanceLever.readout(model.shown_whatif())
+	equal([readout["hosts"], readout["affected"], readout["awake"]], [12, 12, 2], "all twelve would still change type; two are awake")
+	document["levers"][0]["awake"] = 0
+	model.observe(document)
+	near(float(model.row_whatif()["usd_h_delta"]), 0.0, 1e-6, "none awake, nothing paid by the hour")

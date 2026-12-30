@@ -7,7 +7,8 @@ extends RefCounted
 ## The instance-type levers of a control server (`GET /control/levers`): per worker class (the
 ## exec hosts of a pool, a node group of workers, a Slurm partition) the instance type it runs on
 ## now and every type it could run on (all the region offers that fit the class), each with its
-## vcpus, memory and price per hour. The types are a list to pick from, each row with what it
+## vcpus, memory and price per hour, and optionally how many of its hosts are `awake` now (a
+## class that stops idle hosts: only those are paid for by the hour). The types are a list to pick from, each row with what it
 ## would change against the current type already worked out (vcpus, memory, the price per hour
 ## for one host and for the whole class at its host count, whether running work would be
 ## disturbed), sortable and filtered by typing. Picking a row other than the current one arms it and asks the
@@ -74,13 +75,21 @@ static func parse(document: Variant) -> Array[Dictionary]:
 			if entry is Dictionary and str(entry.get("type", "")):
 				allowed.append({"type": str(entry["type"]), "vcpu": int(_number(entry.get("vcpu"))), "mem_gb": _number(entry.get("mem_gb")), "usd_h": _number(entry.get("usd_h"))})
 		result.append({"id": str(row["id"]), "label": str(row.get("label", row["id"])), "kind": str(row.get("kind", "")), "current": str(row.get("current", "")),
-			"hosts": int(_number(row.get("hosts"), -1.0)), "busy": int(_number(row.get("busy"), -1.0)), "allowed": allowed, "error": str(row.get("error", "")),
+			"hosts": int(_number(row.get("hosts"), -1.0)), "busy": int(_number(row.get("busy"), -1.0)), "awake": int(_number(row.get("awake"), -1.0)), "allowed": allowed, "error": str(row.get("error", "")),
 			"mechanism": str(row.get("mechanism", "")), "apply": str(row.get("apply", "not enabled"))})
 	return result
 
 
 static func _number(value: Variant, otherwise: float = 0.0) -> float:
 	return float(value) if value is float or value is int else otherwise
+
+
+## The hosts of a class that are paid for by the hour now: the ones awake when the server says
+## how many are (`awake`: a class whose hosts are stopped while idle), else all of them. A price
+## change for the class counts these, so it follows the hosts as they start and stop.
+static func paying(lever_: Dictionary) -> int:
+	var awake := int(lever_.get("awake", -1))
+	return maxi(awake if awake >= 0 else int(lever_.get("hosts", -1)), 0)
 
 
 ## The levers as the server lists them now: the one shown stays shown (by its id), and the
@@ -213,7 +222,7 @@ func row_whatif() -> Dictionary:
 		if row["type"] == pulled_type():
 			var hosts := int(shown.get("hosts", -1))
 			return {"class": shown["id"], "from": str(shown.get("current", "")), "to": row["type"], "same": row["current"], "hosts": hosts, "affected": 0 if row["current"] else maxi(hosts, 0),
-				"busy": int(shown.get("busy", -1)), "disturbs": null if row["disturbs"] == "unknown" else row["disturbs"] == "yes", "usd_h_delta": row["d_class"],
+				"busy": int(shown.get("busy", -1)), "awake": int(shown.get("awake", -1)), "disturbs": null if row["disturbs"] == "unknown" else row["disturbs"] == "yes", "usd_h_delta": row["d_class"],
 				"mechanism": str(shown.get("mechanism", "")), "apply": str(shown.get("apply", "not enabled")), "local": true}
 	return {}
 
@@ -335,7 +344,8 @@ const HANDLE_SPEED := 6.0
 ## The rows of the list for the lever shown: every allowed type that matches the filter (a part of
 ## its name), sorted (`price`: the cheapest first, the unpriced last; `vcpu` and `memory`: the
 ## smallest first; `name`), each {type, vcpu, mem_gb, usd_h, priced, current, d_vcpu, d_mem,
-## d_usd (per host and hour; null when either price is unknown), d_class (for all its hosts),
+## d_usd (per host and hour; null when either price is unknown), d_class (for the hosts paid for
+## now, see `paying`),
 ## disturbs ("no" for the current type, else "yes", "no" or "unknown" by the class's busy count)}.
 func rows() -> Array[Dictionary]:
 	return rows_of(lever(), filter, sort)
@@ -360,7 +370,7 @@ static func rows_of(lever_: Dictionary, filter_: String = "", sort_: String = "p
 		var d_usd: Variant = float(row["usd_h"]) - float(base["usd_h"]) if both else null
 		result.append({"type": row["type"], "vcpu": int(row["vcpu"]), "mem_gb": float(row["mem_gb"]), "usd_h": float(row["usd_h"]), "priced": priced, "current": is_current,
 			"d_vcpu": int(row["vcpu"]) - int(base.get("vcpu", row["vcpu"])), "d_mem": float(row["mem_gb"]) - float(base.get("mem_gb", row["mem_gb"])),
-			"d_usd": d_usd, "d_class": float(d_usd) * hosts if d_usd != null else null,
+			"d_usd": d_usd, "d_class": float(d_usd) * paying(lever_) if d_usd != null else null,
 			"disturbs": "no" if is_current or hosts == 0 else ("unknown" if busy < 0 else ("yes" if busy > 0 else "no"))})
 	result.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		match sort_:
@@ -452,6 +462,7 @@ static func readout(answer: Dictionary) -> Dictionary:
 	var delta: Variant = answer.get("usd_h_delta")
 	var disturbs: Variant = answer.get("disturbs")
 	return {"error": "", "from": str(answer.get("from", "")), "to": str(answer.get("to", "")), "affected": int(_number(answer.get("affected"))), "hosts": int(_number(answer.get("hosts"), -1.0)),
+		"awake": int(_number(answer.get("awake"), -1.0)),
 		"busy": int(_number(answer.get("busy"), -1.0)), "delta": price_text(float(delta)) if delta is float or delta is int else "?",
 		"cheaper": (delta is float or delta is int) and float(delta) < 0.0, "disturbs": "unknown" if disturbs == null else ("yes" if disturbs else "no"),
 		"mechanism": str(answer.get("mechanism", ""))}

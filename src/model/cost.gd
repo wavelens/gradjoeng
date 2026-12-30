@@ -120,10 +120,11 @@ func spent_since_launch(machine: Machine, now: float) -> float:
 	return spent_by(machine, machine.launched_at, now)
 
 
-## The burn now: {total, kinds: {kind: per hour}, machines, unpriced} over the running machines,
-## the caches' storage as the kind `storage`.
+## The burn now: {total, kinds: {kind: per hour}, counts: {kind: priced machines running},
+## machines, unpriced} over the running machines, the caches' storage as the kind `storage`.
 func burn() -> Dictionary:
 	var kinds := {}
+	var counts := {}
 	var total := 0.0
 	var count := 0
 	var unpriced := 0
@@ -135,12 +136,13 @@ func burn() -> Dictionary:
 			unpriced += 1
 			continue
 		kinds[machine.kind] = kinds.get(machine.kind, 0.0) + rate_of(machine)
+		counts[machine.kind] = counts.get(machine.kind, 0) + 1
 		total += rate_of(machine)
 	var storage := storage_rate()
 	if storage > 0.0:
 		kinds["storage"] = storage
 		total += storage
-	return {"total": total, "kinds": kinds, "machines": count, "unpriced": unpriced}
+	return {"total": total, "kinds": kinds, "counts": counts, "machines": count, "unpriced": unpriced}
 
 
 ## What everything cost between two times: {total, kinds}; the machines that came and went in

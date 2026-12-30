@@ -9,12 +9,18 @@ extends Control
 ## and adds its second line, and the server wears the whole burn: a ring around it split by
 ## kind, the burn per hour, the day so far and a chip per kind. A body with nothing known wears
 ## nothing. The numbers are estimates on the feed's prices (the basis is named under the server's).
-## The owner hands the tags once in a while (`show_tags`) and the bodies' places every frame
-## (`track`).
+## The owner hands the tags whenever the fleet changed and once in a while between (`show_tags`)
+## and the bodies' places every frame (`track`). A number never jumps to a new one: it counts
+## there (CostEase), its bar and the server's arcs sliding with it, tinted while under way
+## (RISING, FALLING), and the server shows a pip per running machine of each kind, so a host
+## that starts or stops is seen coming or going. A tag never stands on the server's box.
 
 const PANEL := Color(0.03, 0.05, 0.08, 0.78)
 const INK := Color(1, 1, 1)
 const MONEY := Color("ffe08a")
+## The tint of a number while it counts up or down.
+const RISING := Color("ff9a6a")
+const FALLING := Color("8af0a8")
 const PAD := Vector2(5.0, 3.0)
 const SIZE := 8
 const PICKED_SIZE := 12
@@ -26,6 +32,11 @@ const RING_REACH := 1.32
 const RING_MIN := 18.0
 const RING_MAX := 260.0
 const CHIP := 6.0
+## The server's machine pips: the size of one, the room between two, the most one kind shows (a
+## larger crowd shows this many and its count beside them).
+const PIP := Vector2(3.0, 6.0)
+const PIP_GAP := 1.5
+const PIP_MOST := 12
 ## In the tree view the tags stand in a column, each on its body's row: where the column starts
 ## and how wide the bar under a number is.
 const TREE_COLUMN := 540.0
@@ -39,6 +50,12 @@ var shields: Array[Control] = []
 var band: Control = null
 ## Whether the bodies stand in the tree's rows (the tags then stand in a column beside them).
 var tree := false
+## The numbers as they show now, on their way to the tags' own.
+var ease := CostEase.new()
+var _most := 0.0
+## Where the server's box was drawn this frame (no size without one): a tag that would stand on
+## it gives way, unless it is the picked body's.
+var _server_box := Rect2()
 var _placed: Array[Dictionary] = []
 var _pill := StyleBoxFlat.new()
 
@@ -55,6 +72,48 @@ func _ready() -> void:
 
 func show_tags(rows: Array[Dictionary]) -> void:
 	tags = rows
+	ease.observe(rows)
+
+
+## The shown numbers start over on the tags' own (the view opened, or shows another system).
+func settle() -> void:
+	ease = CostEase.new()
+
+
+func _process(delta: float) -> void:
+	if visible:
+		ease.step(delta)
+
+
+## The number a tag shows now: its value on the way to the tag's own, in the tag's unit (a tag
+## without a value shows its text as it is).
+func amount_of(tag: Dictionary) -> String:
+	if not tag.has("value"):
+		return str(tag.get("amount", ""))
+	var text := CostFacts.amount_text(ease.value_of(tag["kind"], tag["id"], float(tag["value"])), str(tag.get("unit", "")))
+	return text if text else str(tag.get("amount", ""))
+
+
+## The colour of a tag's number: the money's, tinted while it counts up or down.
+func ink_of(tag: Dictionary) -> Color:
+	match ease.trend_of(tag["kind"], tag["id"]):
+		1:
+			return RISING
+		-1:
+			return FALLING
+	return MONEY
+
+
+## The room a tag's number takes: the wider of the number shown and the one it is going to, so
+## the pill does not breathe while the number counts.
+func _amount_width(tag: Dictionary, font: Font, size_: int) -> float:
+	return maxf(font.get_string_size(amount_of(tag), HORIZONTAL_ALIGNMENT_LEFT, -1, size_).x, font.get_string_size(str(tag.get("amount", "")), HORIZONTAL_ALIGNMENT_LEFT, -1, size_).x)
+
+
+## The bar's share of a tag as it shows now, against the dearest shown (`_most`, once a frame).
+func _share(tag: Dictionary) -> float:
+	var rate := ease.rate_of(tag["kind"], tag["id"], float(tag.get("rate", 0.0)))
+	return share(rate, _most)
 
 
 ## A frame: where each tag's body is on screen (`place_of`: kind, id -> {at: Vector3, radius} or
@@ -97,11 +156,20 @@ static func share_of(rate: float, rows: Array[Dictionary]) -> float:
 	for row in rows:
 		if row["kind"] != "sun":
 			most = maxf(most, float(row.get("rate", 0.0)))
+	return share(rate, most)
+
+
+static func share(rate: float, most: float) -> float:
 	return clampf(rate / most, 0.0, 1.0) if most > 0.0 and rate > 0.0 else 0.0
 
 
 func _draw() -> void:
 	var font := Hud.monospace()
+	_most = 0.0
+	_server_box = Rect2()
+	for tag in tags:
+		if tag["kind"] != "sun":
+			_most = maxf(_most, ease.rate_of(tag["kind"], tag["id"], float(tag.get("rate", 0.0))))
 	if tree:
 		for entry in _placed:
 			_row(entry, font)
@@ -124,9 +192,9 @@ func _tag(entry: Dictionary, font: Font) -> void:
 		return
 	var picked: bool = tag.get("picked", false)
 	var size := PICKED_SIZE if picked else SIZE
-	var amount := str(tag["amount"])
+	var amount := amount_of(tag)
 	var detail := str(tag.get("detail", "")) if picked else ""
-	var width := font.get_string_size(amount, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	var width := _amount_width(tag, font, size)
 	if detail:
 		width = maxf(width, font.get_string_size(detail, HORIZONTAL_ALIGNMENT_LEFT, -1, DETAIL_SIZE).x)
 	var height := font.get_height(size) + BAR + 2.0 + (font.get_height(DETAIL_SIZE) if detail else 0.0)
@@ -134,13 +202,15 @@ func _tag(entry: Dictionary, font: Font) -> void:
 	var top: Vector2 = entry["centre"] + Vector2(-box.x / 2.0, float(entry["reach"]) + float(tag.get("drop", 12.0)))
 	var screen := get_viewport_rect().size
 	top = Vector2(clampf(top.x, 4.0, maxf(4.0, screen.x - box.x - 4.0)), clampf(top.y, 4.0, maxf(4.0, screen.y - box.y - 4.0)))
+	if not picked and _server_box.has_area() and _server_box.intersects(Rect2(top, box)):
+		return
 	_pill.bg_color = Color(PANEL, PANEL.a * alpha)
 	_pill.border_color = Color(MONEY, (0.8 if picked else 0.3) * alpha)
 	draw_style_box(_pill, Rect2(top, box))
 	var text_at := top + PAD + Vector2(0.0, font.get_ascent(size))
-	draw_string(font, text_at, amount, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(MONEY, alpha))
+	draw_string(font, text_at, amount, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(ink_of(tag), alpha))
 	var bar_y := top.y + PAD.y + font.get_height(size) + 1.0
-	var share := share_of(float(tag.get("rate", 0.0)), tags)
+	var share := _share(tag)
 	draw_rect(Rect2(top.x + PAD.x, bar_y, width, BAR), Color(INK, 0.12 * alpha))
 	if share > 0.0:
 		draw_rect(Rect2(top.x + PAD.x, bar_y, maxf(width * share, 1.0), BAR), Color(MONEY, 0.9 * alpha))
@@ -157,11 +227,11 @@ func _row(entry: Dictionary, font: Font) -> void:
 		return
 	var server: bool = tag["kind"] == "sun"
 	var picked: bool = tag.get("picked", false)
-	var amount := str(tag["amount"])
+	var amount := amount_of(tag)
 	var detail := str(tag.get("detail", "")) if server or picked else ""
 	if server:
 		detail += " · estimate · %s" % str(tag.get("basis", "list price"))
-	var amount_width := maxf(font.get_string_size(amount, HORIZONTAL_ALIGNMENT_LEFT, -1, SIZE).x, TREE_BAR)
+	var amount_width := maxf(_amount_width(tag, font, SIZE), TREE_BAR)
 	var detail_width := font.get_string_size(detail, HORIZONTAL_ALIGNMENT_LEFT, -1, DETAIL_SIZE).x + 8.0 if detail else 0.0
 	var box := Vector2(amount_width + detail_width + PAD.x * 2.0, font.get_height(SIZE) + BAR + 1.0 + PAD.y)
 	var top := Vector2(TREE_COLUMN, float(entry["centre"].y) - box.y / 2.0)
@@ -169,13 +239,13 @@ func _row(entry: Dictionary, font: Font) -> void:
 	_pill.border_color = Color(MONEY, (0.8 if picked else 0.0) * alpha)
 	draw_style_box(_pill, Rect2(top, box))
 	var base := top.y + PAD.y / 2.0 + font.get_ascent(SIZE)
-	draw_string(font, Vector2(top.x + PAD.x, base), amount, HORIZONTAL_ALIGNMENT_LEFT, -1, SIZE, Color(MONEY, alpha))
+	draw_string(font, Vector2(top.x + PAD.x, base), amount, HORIZONTAL_ALIGNMENT_LEFT, -1, SIZE, Color(ink_of(tag), alpha))
 	var bar_y := top.y + PAD.y / 2.0 + font.get_height(SIZE)
-	var share := 1.0 if server else share_of(float(tag.get("rate", 0.0)), tags)
+	var share := 1.0 if server else _share(tag)
 	draw_rect(Rect2(top.x + PAD.x, bar_y, TREE_BAR, BAR), Color(INK, 0.12 * alpha))
 	if server:
 		var x := top.x + PAD.x
-		for part in tag.get("kinds", []):
+		for part in ease.parts_of("sun", tag["id"], Cost.KINDS + ["storage"]):
 			var width := TREE_BAR * float(part["share"])
 			draw_rect(Rect2(x, bar_y, width, BAR), Color(part["color"], alpha))
 			x += width
@@ -189,14 +259,14 @@ func _server(entry: Dictionary, font: Font) -> void:
 	var tag: Dictionary = entry["tag"]
 	var centre: Vector2 = entry["centre"]
 	var radius := clampf(float(entry["reach"]) * RING_REACH, RING_MIN, RING_MAX)
-	var kinds: Array = tag.get("kinds", [])
+	var kinds: Array = ease.parts_of("sun", tag["id"], Cost.KINDS + ["storage"])
 	var from := -PI / 2.0
 	for part in kinds:
 		var sweep := TAU * float(part["share"])
 		var gap := minf(RING_GAP, sweep * 0.25) if kinds.size() > 1 else 0.0
 		draw_arc(centre, radius, from + gap / 2.0, from + sweep - gap / 2.0, maxi(8, int(48.0 * float(part["share"])) + 2), Color(part["color"], 0.95), RING_WIDTH, true)
 		from += sweep
-	var title := str(tag["amount"])
+	var title := amount_of(tag)
 	var detail := str(tag.get("detail", ""))
 	var basis := "estimate · %s" % str(tag.get("basis", "list price"))
 	var chips_width := 0.0
@@ -207,18 +277,25 @@ func _server(entry: Dictionary, font: Font) -> void:
 		chips.append({"text": text, "width": width, "color": part["color"]})
 		chips_width += width + 8.0
 	chips_width = maxf(chips_width - 8.0, 0.0)
-	var width := maxf(maxf(font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, PICKED_SIZE + 2).x, font.get_string_size(detail, HORIZONTAL_ALIGNMENT_LEFT, -1, SIZE).x),
-		maxf(chips_width, font.get_string_size(basis, HORIZONTAL_ALIGNMENT_LEFT, -1, DETAIL_SIZE).x))
+	var title_width := _amount_width(tag, font, PICKED_SIZE + 2)
+	var width := maxf(maxf(title_width + 12.0, font.get_string_size(detail, HORIZONTAL_ALIGNMENT_LEFT, -1, SIZE).x),
+		maxf(maxf(chips_width, pips_width(kinds, font)), font.get_string_size(basis, HORIZONTAL_ALIGNMENT_LEFT, -1, DETAIL_SIZE).x))
 	var line := font.get_height(SIZE) + 2.0
-	var box := Vector2(width + PAD.x * 2.0, font.get_height(PICKED_SIZE + 2) + line * 3.0 + PAD.y * 2.0)
+	var box := Vector2(width + PAD.x * 2.0, font.get_height(PICKED_SIZE + 2) + line * 4.0 + PAD.y * 2.0)
 	var screen := get_viewport_rect().size
 	var top := centre + Vector2(-box.x / 2.0, radius + 10.0)
 	top = Vector2(clampf(top.x, 4.0, maxf(4.0, screen.x - box.x - 4.0)), clampf(top.y, 4.0, maxf(4.0, screen.y - box.y - 4.0)))
 	_pill.bg_color = PANEL
 	_pill.border_color = Color(MONEY, 0.6)
 	draw_style_box(_pill, Rect2(top, box))
+	_server_box = Rect2(top, box)
 	var y := top.y + PAD.y + font.get_ascent(PICKED_SIZE + 2)
-	draw_string(font, Vector2(top.x + PAD.x, y), title, HORIZONTAL_ALIGNMENT_LEFT, -1, PICKED_SIZE + 2, MONEY)
+	draw_string(font, Vector2(top.x + PAD.x, y), title, HORIZONTAL_ALIGNMENT_LEFT, -1, PICKED_SIZE + 2, ink_of(tag))
+	var trend := ease.trend_of("sun", tag["id"])
+	if trend != 0:
+		# an arrowhead beside the burn while it moves: up while it rises, down while it falls
+		var tip := Vector2(top.x + PAD.x + title_width + 7.0, y - 5.0)
+		draw_colored_polygon(PackedVector2Array([tip + Vector2(0.0, -4.0 * trend), tip + Vector2(-4.0, 3.0 * trend), tip + Vector2(4.0, 3.0 * trend)]), ink_of(tag))
 	y += font.get_descent(PICKED_SIZE + 2) + 2.0 + font.get_ascent(SIZE)
 	draw_string(font, Vector2(top.x + PAD.x, y), detail, HORIZONTAL_ALIGNMENT_LEFT, -1, SIZE, Color(INK, 0.9))
 	y += line
@@ -228,4 +305,44 @@ func _server(entry: Dictionary, font: Font) -> void:
 		draw_string(font, Vector2(x + CHIP + 3.0, y), chip["text"], HORIZONTAL_ALIGNMENT_LEFT, -1, DETAIL_SIZE, Color(INK, 0.8))
 		x += float(chip["width"]) + 8.0
 	y += line
+	x = top.x + PAD.x
+	for part in kinds:
+		for run in pips_of(float(part["count"])):
+			if run.has("more"):
+				draw_string(font, Vector2(x, y), str(run["more"]), HORIZONTAL_ALIGNMENT_LEFT, -1, DETAIL_SIZE, Color(part["color"], 0.9))
+				x += font.get_string_size(str(run["more"]), HORIZONTAL_ALIGNMENT_LEFT, -1, DETAIL_SIZE).x
+			else:
+				draw_rect(Rect2(x, y - PIP.y, PIP.x, PIP.y), Color(part["color"], float(run["alpha"])))
+				x += PIP.x + PIP_GAP
+		if float(part["count"]) > 0.0:
+			x += 5.0
+	y += line
 	draw_string(font, Vector2(top.x + PAD.x, y), basis, HORIZONTAL_ALIGNMENT_LEFT, -1, DETAIL_SIZE, Color(INK, 0.5))
+
+
+## A kind's machines as pips: one {alpha} per machine, the one coming or going fainter (the count
+## eases, so its last pip fades in or out), PIP_MOST at most and then {more: the count}.
+static func pips_of(count: float) -> Array[Dictionary]:
+	var runs: Array[Dictionary] = []
+	if count <= 0.0:
+		return runs
+	var whole := int(floorf(count + 0.0001))
+	for index in mini(whole, PIP_MOST):
+		runs.append({"alpha": 0.95})
+	var rest := count - float(whole)
+	if whole < PIP_MOST and rest > 0.02:
+		runs.append({"alpha": 0.95 * rest})
+	if whole > PIP_MOST:
+		runs.append({"more": "%d" % roundi(count)})
+	return runs
+
+
+## The room the pips of the server's kinds take in a row.
+static func pips_width(kinds: Array, font: Font) -> float:
+	var width := 0.0
+	for part in kinds:
+		for run in pips_of(float(part["count"])):
+			width += font.get_string_size(str(run["more"]), HORIZONTAL_ALIGNMENT_LEFT, -1, DETAIL_SIZE).x if run.has("more") else PIP.x + PIP_GAP
+		if float(part["count"]) > 0.0:
+			width += 5.0
+	return width

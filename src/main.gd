@@ -92,6 +92,7 @@ var ring_labels: RingLabelOverlay
 ## The cost view (`$`): what every body costs, worn as tags (CostOverlay).
 var cost_overlay: CostOverlay
 var _cost_tick := 0
+var _cost_system: StarSystem = null
 var fleet: Fleet:
 	get:
 		return system.fleet
@@ -692,6 +693,7 @@ func _unhandled_input(event: InputEvent) -> void:
 ## `$` shows or hides the cost view; without a feed that carries costs it says so.
 func _toggle_costs() -> void:
 	cost_overlay.visible = not cost_overlay.visible
+	cost_overlay.settle()
 	_cost_tick = 0
 	if not cost_overlay.visible:
 		hud.flash("$: cost view off")
@@ -701,11 +703,17 @@ func _toggle_costs() -> void:
 		hud.flash("$: cost view on, but this system's feed carries no costs")
 
 
-## The cost view's frame: the tags made again every COST_EVERY frames (what each body costs
-## now, the picked body's larger), their places every frame.
+## The cost view's frame: the tags made again from the live fleet on the frame after a feed
+## answered (a host that started or stopped, a pool that grew) and every COST_EVERY frames
+## between (what each body costs now, the picked body's larger), their places every frame. The
+## overlay eases its numbers to the new tags; one that shows another system starts on its own.
 func _track_costs() -> void:
 	if not cost_overlay.visible:
 		return
+	if _cost_system != system:
+		_cost_system = system
+		cost_overlay.settle()
+		_cost_tick = 0
 	if _cost_tick % COST_EVERY == 0:
 		cost_overlay.show_tags(_cost_tags())
 	_cost_tick += 1
@@ -1131,6 +1139,8 @@ func _on_fleet(snapshot: Fleet, star: StarSystem) -> void:
 	if star.fleet_moons == null:
 		_show_fleet_layers(star)
 	star.fleet = snapshot
+	if star == system:
+		_cost_tick = 0  # the cost view follows the fleet: its tags are made again on the next frame
 	star.slurm_queue.observe(snapshot.jobs, Time.get_ticks_msec() / 1000.0)
 	if snapshot.project != star.project:
 		star.set_project(snapshot.project)

@@ -192,3 +192,121 @@ func test_the_bar_compares_a_rate_with_the_dearest_body() -> void:
 	near(CostOverlay.share_of(4.0, rows), 1.0)
 	near(CostOverlay.share_of(0.0, rows), 0.0)
 	near(CostOverlay.share_of(1.0, [] as Array[Dictionary]), 0.0)
+
+
+## The feed with `awake` exec hosts on a machine each (4.0 an hour), the rest of twelve ended.
+static func exec_feed(awake: int) -> Dictionary:
+	var document := feed()
+	document["cost"]["prices"]["instances"]["metal.exec"] = 4.0
+	for index in 12:
+		document["cost"]["machines"].append({"group": "exec", "kind": "exec", "instance_type": "metal.exec", "capacity": "on-demand",
+			"launched_at": T0 - 3.0 * HOUR, "ended_at": 0 if index < awake else T0 - 60.0, "hosts": ["exec-%d" % index] if index < awake else []})
+	return document
+
+
+static func server_row(document: Dictionary) -> Array[Dictionary]:
+	var fleet := Fleet.parse(document)
+	var facts := CostFacts.of("sun", "", fleet.cost, CostLedger.new(), World.new(), fleet, T0, T0 - 2.0 * HOUR)
+	facts["kind"] = "sun"
+	facts["id"] = ""
+	return [facts]
+
+
+func test_the_burn_follows_the_hosts_awake_in_the_next_feed() -> void:
+	var twelve := server_row(exec_feed(12))[0]
+	var two := server_row(exec_feed(2))[0]
+	near(twelve["value"], 5.51 + 48.0, 0.01)
+	near(two["value"], 5.51 + 8.0, 0.01, "ten hosts stopped: their price left the burn")
+	equal([twelve["unit"], twelve["amount"], two["amount"]], ["/h", "$53.51/h", "$13.51/h"])
+	var counts := func(row: Dictionary) -> Dictionary:
+		var result := {}
+		for part in row["kinds"]:
+			result[part["kind"]] = part["count"]
+		return result
+	equal([counts.call(twelve)["exec"], counts.call(two)["exec"], counts.call(two)["x86"], counts.call(two)["storage"]], [12, 2, 2, 0], "each part of the split counts its running machines")
+	near(two["today"], twelve["today"] - 10.0 * 4.0 * 60.0 / HOUR, 0.01, "what the stopped hosts cost before they stopped stays in the day")
+
+
+func test_a_number_counts_to_the_new_one_and_never_jumps() -> void:
+	var ease := CostEase.new()
+	ease.observe(server_row(exec_feed(12)))
+	near(ease.value_of("sun", ""), 53.51, 0.01, "a body first seen starts on its number")
+	equal([ease.trend_of("sun", ""), ease.step(1.0 / 60.0)], [0, false], "and is at rest")
+	ease.observe(server_row(exec_feed(2)))
+	near(ease.value_of("sun", ""), 53.51, 0.01, "a new feed moves the goal, not the number shown")
+	equal(ease.trend_of("sun", ""), -1, "falling")
+	var last := ease.value_of("sun", "")
+	var largest := 0.0
+	var frames := 0
+	while ease.step(1.0 / 60.0) and frames < 2000:
+		var now := ease.value_of("sun", "")
+		check(now <= last and now >= 13.5, "it only moves towards the goal: %f after %f" % [now, last])
+		largest = maxf(largest, last - now)
+		last = now
+		frames += 1
+	check(largest < 40.0 * 0.06, "no step is a jump (the largest %f of 40)" % largest)
+	check(frames > 30 and frames < 600, "it takes a moment, not for ever (%d frames)" % frames)
+	near(ease.value_of("sun", ""), 13.51, 0.01)
+	equal(ease.trend_of("sun", ""), 0, "at rest on the new number")
+	var parts := ease.parts_of("sun", "", Cost.KINDS + ["storage"])
+	var exec: Dictionary = parts.filter(func(part: Dictionary) -> bool: return part["kind"] == "exec")[0]
+	near(exec["count"], 2.0)
+	near(exec["rate"], 8.0)
+	near(parts.reduce(func(sum: float, part: Dictionary) -> float: return sum + part["share"], 0.0), 1.0, 1e-4, "the shown shares fill the ring")
+
+
+func test_a_part_of_the_split_that_left_shrinks_away_and_a_body_gone_is_forgotten() -> void:
+	var ease := CostEase.new()
+	ease.observe(server_row(exec_feed(3)))
+	ease.observe(server_row(feed()))
+	var has_exec := func() -> bool:
+		return ease.parts_of("sun", "", Cost.KINDS + ["storage"]).any(func(part: Dictionary) -> bool: return part["kind"] == "exec")
+	ease.step(1.0 / 60.0)
+	check(has_exec.call(), "the exec part is still there a frame after its last host stopped, smaller")
+	for frame in 1200:
+		ease.step(1.0 / 60.0)
+	check(not has_exec.call(), "and gone once it has shrunk away")
+	ease.observe(server_row(exec_feed(1)))
+	equal(ease.parts_of("sun", "", ["exec"]).size(), 0, "a part that comes while the view shows grows in from nothing")
+	ease.step(1.0 / 60.0)
+	var coming: float = ease.parts_of("sun", "", ["exec"])[0]["count"]
+	check(coming > 0.0 and coming < 0.2, "a frame on, a sliver of its first host: %f" % coming)
+	ease.observe([] as Array[Dictionary])
+	equal(ease.shown.size(), 0)
+	ease.step(10.0)
+	equal(ease.value_of("sun", "", -1.0), -1.0)
+
+
+func test_a_slow_frame_lands_on_the_goal_and_not_past_it() -> void:
+	var ease := CostEase.new()
+	ease.observe(server_row(exec_feed(12)))
+	ease.observe(server_row(exec_feed(2)))
+	ease.step(5.0)
+	near(ease.value_of("sun", ""), 13.51, 0.01)
+
+
+func test_the_overlay_shows_the_number_on_its_way_and_keeps_the_pill_as_wide_as_the_wider() -> void:
+	var overlay := CostOverlay.new()
+	overlay.show_tags(server_row(exec_feed(12)))
+	equal([overlay.amount_of(overlay.tags[0]), overlay.ink_of(overlay.tags[0])], ["$53.51/h", CostOverlay.MONEY])
+	overlay.show_tags(server_row(exec_feed(2)))
+	equal(overlay.amount_of(overlay.tags[0]), "$53.51/h", "the tag is the new number, the text shown still the old")
+	equal(overlay.ink_of(overlay.tags[0]), CostOverlay.FALLING)
+	overlay.ease.step(0.1)
+	var between := overlay.amount_of(overlay.tags[0])
+	check(between != "$53.51/h" and between != "$13.51/h", "under way: %s" % between)
+	overlay.settle()
+	overlay.show_tags(server_row(exec_feed(2)))
+	equal(overlay.amount_of(overlay.tags[0]), "$13.51/h", "a view that opens starts on the numbers")
+	equal(overlay.amount_of({"kind": "moon", "id": "x", "amount": "$1.00/h"}), "$1.00/h", "a tag without a value shows its text")
+	overlay.free()
+
+
+func test_the_servers_machines_show_as_pips_a_crowd_as_a_count() -> void:
+	equal(CostOverlay.pips_of(0.0).size(), 0)
+	equal(CostOverlay.pips_of(3.0).map(func(run: Dictionary) -> float: return run["alpha"]), [0.95, 0.95, 0.95])
+	var going := CostOverlay.pips_of(2.4)
+	equal(going.size(), 3)
+	near(going[2]["alpha"], 0.95 * 0.4, 1e-4, "the pip of a host on its way out fades")
+	var crowd := CostOverlay.pips_of(44.0)
+	equal([crowd.size(), crowd[-1]], [CostOverlay.PIP_MOST + 1, {"more": "44"}])

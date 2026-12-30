@@ -13,8 +13,10 @@ extends RefCounted
 ## prices (Cost.basis), not a bill. Pure.
 
 
-## `amount` is the number the body wears, `detail` the second line a picked body adds, `rate`
-## the body's price per hour (0 when it has none; the bars compare it), `kinds` the server's split.
+## `amount` is the number the body wears (`value` with its `unit`: "/h", "/mo" or "" for money
+## spent, so the view can show the number on its way to a new one), `detail` the second line a
+## picked body adds, `rate` the body's price per hour (0 when it has none; the bars compare it),
+## `kinds` the server's split, each part with the `count` of machines running in it.
 static func of(kind: String, id: String, cost: Cost, ledger: CostLedger, world: World, fleet: Fleet, now: float, day_from: float, ship_evaluation: String = "") -> Dictionary:
 	if cost == null or not cost.any():
 		return {}
@@ -45,11 +47,11 @@ static func server(cost: Cost, ledger: CostLedger, now: float, day_from: float) 
 	var kinds: Array[Dictionary] = []
 	for kind in Cost.KINDS + ["storage"]:
 		if burn["kinds"].get(kind, 0.0) > 0.0:
-			kinds.append({"kind": kind, "rate": burn["kinds"][kind], "share": burn["kinds"][kind] / burn["total"], "color": Cost.color_of(kind)})
+			kinds.append({"kind": kind, "rate": burn["kinds"][kind], "share": burn["kinds"][kind] / burn["total"], "count": int(burn["counts"].get(kind, 0)), "color": Cost.color_of(kind)})
 	var detail := "%s today · %s in 24 h" % [Cost.money(today["total"]), Cost.money(day["total"])]
 	if burn["unpriced"] > 0:
 		detail += " · %d unpriced" % burn["unpriced"]
-	return {"amount": Cost.per_hour(burn["total"]), "detail": detail, "rate": burn["total"], "kinds": kinds, "basis": cost.basis,
+	return {"amount": Cost.per_hour(burn["total"]), "value": burn["total"], "unit": "/h", "detail": detail, "rate": burn["total"], "kinds": kinds, "basis": cost.basis,
 		"today": today["total"], "day": day["total"], "idle": ledger.idle if ledger else 0.0, "machines": burn["machines"]}
 
 
@@ -65,7 +67,7 @@ static func host(cost: Cost, name: String, now: float) -> Dictionary:
 		detail += " · " + machine.capacity
 	if since > 0.0:
 		detail += " · %s since launch" % Cost.money(since)
-	return {"amount": Cost.per_hour(rate), "detail": detail, "rate": rate}
+	return {"amount": Cost.per_hour(rate), "value": rate, "unit": "/h", "detail": detail, "rate": rate}
 
 
 static func worker(cost: Cost, world: World, fleet: Fleet, id: String, now: float) -> Dictionary:
@@ -83,7 +85,7 @@ static func worker(cost: Cost, world: World, fleet: Fleet, id: String, now: floa
 			var pool := cost.pool(names, now)
 			if pool["rate"] <= 0.0:
 				return {}
-			return {"amount": Cost.per_hour(pool["rate"]), "detail": "%d machines · %s since launch" % [pool["machines"], Cost.money(pool["spent"])], "rate": pool["rate"]}
+			return {"amount": Cost.per_hour(pool["rate"]), "value": pool["rate"], "unit": "/h", "detail": "%d machines · %s since launch" % [pool["machines"], Cost.money(pool["spent"])], "rate": pool["rate"]}
 	return {}
 
 
@@ -91,7 +93,7 @@ static func worker(cost: Cost, world: World, fleet: Fleet, id: String, now: floa
 static func charged(amount: float, rate: float) -> Dictionary:
 	if amount <= 0.0:
 		return {}
-	return {"amount": Cost.money(amount), "detail": "%s now" % Cost.per_hour(rate) if rate > 0.0 else "so far", "rate": rate}
+	return {"amount": Cost.money(amount), "value": amount, "unit": "", "detail": "%s now" % Cost.per_hour(rate) if rate > 0.0 else "so far", "rate": rate}
 
 
 ## A build by the console's id (`<evaluation>/<build>`): the ledger knows it by its own id or by
@@ -113,4 +115,10 @@ static func cache(cost: Cost, world: World, id: String) -> Dictionary:
 	var month := cost.cache_month(name)
 	if month <= 0.0:
 		return {}
-	return {"amount": "%s/mo" % Cost.money(month), "detail": "%s stored" % Cost.size_text(cost.cache_bytes(name)), "rate": month / Cost.MONTH_HOURS}
+	return {"amount": "%s/mo" % Cost.money(month), "value": month, "unit": "/mo", "detail": "%s stored" % Cost.size_text(cost.cache_bytes(name)), "rate": month / Cost.MONTH_HOURS}
+
+
+## A number as a body wears it: the money with its unit ("" for nothing).
+static func amount_text(value: float, unit: String) -> String:
+	var text := Cost.money(value)
+	return text + unit if text else ""

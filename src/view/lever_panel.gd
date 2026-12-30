@@ -229,6 +229,8 @@ func _draw_heading(lever: Dictionary, top: float, font: Font) -> void:
 	var kind := str(InstanceLever.KINDS.get(lever["kind"], lever["kind"]))
 	var hosts := "%d host%s" % [lever["hosts"], "" if lever["hosts"] == 1 else "s"] if lever["hosts"] >= 0 else "hosts ?"
 	var busy := " · %d busy" % lever["busy"] if lever["busy"] > 0 else ""
+	if lever["awake"] >= 0 and lever["awake"] != lever["hosts"]:
+		hosts += " · %d awake" % lever["awake"]
 	var all: int = lever["allowed"].size()
 	var shown := model.rows().size()
 	var count := "%d types" % all if shown == all else "%d of %d types" % [shown, all]
@@ -293,7 +295,7 @@ func _draw_row(row: Dictionary, y: float, alpha: float, under_cursor: bool, pull
 		draw_string(font, Vector2(x + BAR + 4.0, base), "%d" % int(row[part[1]]), HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(TEXT, 0.85 * alpha))
 		if not row["current"]:
 			draw_string(font, Vector2(x + BAR + 30.0, base), InstanceLever.delta_text(float(row[part[2]])), HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(color, 0.8 * alpha))
-	var hosts := maxf(float(model.lever().get("hosts", 0)), 0.0)
+	var hosts := float(InstanceLever.paying(model.lever()))
 	for part in [["host", "d_usd", 1.0], ["class", "d_class", hosts]]:
 		var x := left + float(COLUMNS[part[0]])
 		if row["current"]:
@@ -342,8 +344,15 @@ func _draw_readout(lever: Dictionary, at: Vector2, font: Font) -> void:
 	draw_string(font, at + Vector2(0, 20.0), "%s →" % (answer["from"] if answer["from"] else "?"), HORIZONTAL_ALIGNMENT_LEFT, width, 10, DIM)
 	draw_string(font, at + Vector2(0, 35.0), str(answer["to"]), HORIZONTAL_ALIGNMENT_LEFT, width, 11, TEXT)
 	var pips: int = mini(maxi(int(answer["hosts"]), 0), 30)
+	var awake: int = int(answer["awake"]) if int(answer["awake"]) >= 0 else pips
 	for pip in pips:
-		draw_rect(Rect2(at.x + (pip % 15) * 7.0, at.y + 45.0 + (pip / 15) * 11.0, 5.0, 9.0), Color(WARN if pip < int(answer["affected"]) else STEEL, 0.9 if pip < int(answer["affected"]) else 0.35))
+		# a host that is stopped (not paid for by the hour now) is an outline, an awake one filled
+		var box := Rect2(at.x + (pip % 15) * 7.0, at.y + 45.0 + (pip / 15) * 11.0, 5.0, 9.0)
+		var tone := Color(WARN if pip < int(answer["affected"]) else STEEL, 0.9 if pip < int(answer["affected"]) else 0.35)
+		if pip < awake:
+			draw_rect(box, tone)
+		else:
+			draw_rect(box.grow(-0.5), Color(tone, tone.a * 0.7), false, 1.0)
 	draw_string(font, at + Vector2(0, 80.0), "%d of %s change" % [answer["affected"], str(answer["hosts"]) if int(answer["hosts"]) >= 0 else "?"], HORIZONTAL_ALIGNMENT_LEFT, width, 9, DIM)
 	draw_string(font, at + Vector2(0, 102.0), str(answer["delta"]), HORIZONTAL_ALIGNMENT_LEFT, width, 13, LIT if answer["cheaper"] else (TEXT if str(answer["delta"]).begins_with("±") else WARN))
 	var lamp: Color = LAMPS[answer["disturbs"]]
