@@ -7,7 +7,10 @@ extends RefCounted
 ## The node planner's newest plan as the fleet feed carries it (its `solver` object): when it was
 ## planned and how, and what it would change: per instance type how many nodes it keeps, adds and
 ## releases, per node (a worker, by its id) whether the plan releases it or it was started ahead
-## of the queue. Unknown without the object: a feed of an instance without a planner has none.
+## of the queue. A plan may also count the nodes in pools (`pools`): the workers, and the hosts of
+## a cluster that builds are handed on to, one pool per architecture; of those hosts it names
+## none, only how many there are and how many it wants. Unknown without the object: a feed of an
+## instance without a planner has none.
 
 class Type:
 	var instance_type := ""
@@ -44,6 +47,44 @@ class PlannedNode:
 	var ready := true
 
 
+## A pool of nodes of the plan in a few numbers (a row of the feed's `pools`).
+class Pool:
+	var name := ""
+	## The architecture of a pool of the fleet's hosts (`x86_64-linux`); empty for the pool of
+	## the plan's own nodes, the workers.
+	var architecture := ""
+	var instance_type := ""
+	var queued := 0
+	var running := 0
+	var nodes_now := 0
+	var nodes_planned := 0
+	var add := 0
+	var release := 0
+	var actual_per_hour := 0.0
+	var planned_per_hour := 0.0
+	## Whether the server sets the pool's autoscaler by the plan, and whether this plan did.
+	var acting := false
+	var wrote := false
+
+	## Whether the pool is hosts of the fleet (the feed's `nodes`) instead of workers.
+	func of_hosts() -> bool:
+		return not architecture.is_empty()
+
+	## Whether a host of architecture `arch` (`x86_64`, as the feed's `nodes` say it) is the pool's.
+	func holds(arch: String) -> bool:
+		return of_hosts() and not arch.is_empty() and (architecture == arch or architecture.get_slice("-", 0) == arch)
+
+	## The resize the plan decides for the pool: 1..3 when it only adds nodes, -1..-3 when it
+	## only releases some (one step under a quarter of the nodes there are, two under three
+	## quarters, three beyond), 0 when it does neither or both.
+	func resize() -> int:
+		if (add > 0) == (release > 0):
+			return 0
+		var share := float(maxi(add, release)) / maxi(nodes_now, 1)
+		var steps := 1 if share < 0.25 else 2 if share < 0.75 else 3
+		return steps if add > 0 else -steps
+
+
 var known := false
 ## The plan's own time: a new one is a new solve.
 var planned_at := ""
@@ -53,6 +94,8 @@ var objective := ""
 var mode := ""
 var types: Array[Type] = []
 var nodes: Array[PlannedNode] = []
+## The plan's pools of nodes (none in a feed without `pools`).
+var pools: Array[Pool] = []
 var unplaced := 0
 ## What the plan has to place, the classes it found no node for last.
 var work: Array[Work] = []
@@ -117,7 +160,49 @@ static func parse(document: Variant) -> Solver:
 		node.holds_work = row.get("holds_work") is bool and row.get("holds_work")
 		node.ready = not (row.get("ready") is bool and not row.get("ready"))
 		solver.nodes.append(node)
+	for row in _rows(document.get("pools")):
+		var pool := Pool.new()
+		pool.name = str(row.get("name", ""))
+		if pool.name.is_empty():
+			continue
+		pool.architecture = str(row.get("architecture", ""))
+		pool.instance_type = str(row.get("instance_type", ""))
+		pool.queued = _count(row.get("queued"))
+		pool.running = _count(row.get("running"))
+		pool.nodes_now = _count(row.get("nodes_now"))
+		pool.nodes_planned = _count(row.get("nodes_planned"))
+		pool.add = _count(row.get("add"))
+		pool.release = _count(row.get("release"))
+		pool.actual_per_hour = _number(row.get("actual_per_hour"))
+		pool.planned_per_hour = _number(row.get("planned_per_hour"))
+		pool.acting = row.get("acting") is bool and row.get("acting")
+		pool.wrote = row.get("wrote") is bool and row.get("wrote")
+		solver.pools.append(pool)
 	return solver
+
+
+## The pools of the fleet's hosts.
+func host_pools() -> Array[Pool]:
+	var result: Array[Pool] = []
+	for pool in pools:
+		if pool.of_hosts():
+			result.append(pool)
+	return result
+
+
+## The hosts (Fleet.Host) a pool's release would take, by name: the plan says how many, not
+## which, so these are the picture's: hosts of the pool without a job, the last-numbered first,
+## as many as the plan releases and never one that runs a job.
+static func released_hosts(pool: Pool, hosts: Array) -> Array[String]:
+	var free: Array[String] = []
+	for host in hosts:
+		if pool.holds(host.arch) and host.job_ids.is_empty():
+			free.append(host.name)
+	free.sort_custom(func(a: String, b: String) -> bool:
+		var x := FleetMoons.ordinal_of(a)
+		var y := FleetMoons.ordinal_of(b)
+		return x > y if x != y else a > b)
+	return free.slice(0, pool.release)
 
 
 ## How many nodes the plan adds, over every type.
@@ -140,20 +225,30 @@ func releases() -> int:
 	return maxi(total, marked)
 
 
-## Whether the plan differs from the fleet as it stands (it adds, releases, or a node runs ahead).
+## Whether the plan differs from the fleet as it stands (it adds, releases, or a node runs
+## ahead; a pool of hosts that grows or shrinks counts).
 func rebalances() -> bool:
 	if adds() > 0 or releases() > 0:
 		return true
+	for pool in pools:
+		if pool.of_hosts() and (pool.add > 0 or pool.release > 0):
+			return true
 	for node in nodes:
 		if node.ahead:
 			return true
 	return false
 
 
-## How much the plan would change the spend (0 none, 1 all of it).
+## How much the plan would change the spend (0 none, 1 all of it), the pools of hosts included.
 func change() -> float:
-	var most := maxf(actual_per_hour, planned_per_hour)
-	return clampf(absf(actual_per_hour - planned_per_hour) / most, 0.0, 1.0) if most > 0.0 else 0.0
+	var actual := actual_per_hour
+	var planned := planned_per_hour
+	for pool in pools:
+		if pool.of_hosts():
+			actual += pool.actual_per_hour
+			planned += pool.planned_per_hour
+	var most := maxf(actual, planned)
+	return clampf(absf(actual - planned) / most, 0.0, 1.0) if most > 0.0 else 0.0
 
 
 ## How far the plans under the two objectives stand apart (0 the same plan, 1 nothing shared):

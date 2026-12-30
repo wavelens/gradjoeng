@@ -221,6 +221,15 @@ func tick(delta: float, step: float, paused: bool, parents_every: int) -> void:
 			if not worker.is_proxy_worker:
 				angles.append(atan2(worker.position.z - centre.z, worker.position.x - centre.x))
 		solver_show.place(angles, world.worker_ring, centre, step)
+	if fleet_moons and not solver_show.host_ghosts.is_empty():
+		var spots := {}
+		for mark in solver_show.host_marks.values():
+			var moon: FleetMoons.Moon = fleet_moons.moons.get(mark.host)
+			if moon != null and moon.alpha > 0.0:
+				if not spots.has(mark.pool):
+					spots[mark.pool] = []
+				spots[mark.pool].append(moon.position)
+		solver_show.place_hosts(spots, world.worker_ring, World.server_position(), step)
 	pr_links.observe(queue_bodies, fleet, world, build_links, world.time)
 	pr_links.update(step)
 	if details:

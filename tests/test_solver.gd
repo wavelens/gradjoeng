@@ -547,3 +547,171 @@ func test_nothing_of_the_planner_is_drawn_on_a_worker_that_is_still_at_the_sun()
 		equal(view.ribbons._count, 0, "no reticle, no lattice, no release ring on the sun")
 		check(view.hub._count > 0, "the rings are there")
 	view.free()
+
+
+## A feed whose plan also counts the hosts of a farm in two pools: six x86 hosts (the first
+## three run a job) and two arm hosts (both run one); `release` of the x86 pool and `add` of
+## the arm pool are the plan's.
+static func pool_feed(release: int = 0, add: int = 0, planned_at: String = "p", acting: bool = false) -> Dictionary:
+	var document := feed(planned_at, false)
+	var nodes := []
+	for index in 6:
+		nodes.append({"name": "x86-%d" % index, "arch": "x86_64", "partition": "x86", "state": "allocated" if index < 3 else "idle", "cpus_total": 16, "jobs": ["j%d" % index] if index < 3 else []})
+	for index in 2:
+		nodes.append({"name": "arm-%d" % index, "arch": "aarch64", "partition": "arm", "state": "allocated", "cpus_total": 16, "jobs": ["a%d" % index]})
+	document["nodes"] = nodes
+	document["solver"]["actual_per_hour"] = 12.0
+	document["solver"]["planned_per_hour"] = 12.0
+	document["solver"]["pools"] = [
+		{"name": "workers", "nodes_now": 3, "nodes_planned": 3, "add": 0, "release": 0, "actual_per_hour": 12.0, "planned_per_hour": 12.0},
+		{"name": "farm/x86_64-linux", "architecture": "x86_64-linux", "instance_type": "mid.x", "queued": 0, "running": 3, "nodes_now": 6, "nodes_planned": 6 - release, "add": 0, "release": release, "actual_per_hour": 6.0, "planned_per_hour": 6.0 - release, "acting": acting, "wrote": acting},
+		{"name": "farm/aarch64-linux", "architecture": "aarch64-linux", "instance_type": "mid.a", "queued": add, "running": 2, "nodes_now": 2, "nodes_planned": 2 + add, "add": add, "release": 0, "actual_per_hour": 2.0, "planned_per_hour": 2.0 + add, "acting": acting},
+		{"queued": 3}, "no row",
+	]
+	return document
+
+
+func test_the_plans_pools_parse_and_a_pool_of_hosts_is_told_from_the_workers() -> void:
+	var solver := Fleet.parse(pool_feed(2, 1)).solver
+	equal(solver.pools.size(), 3, "a row without a name is no pool")
+	check(not solver.pools[0].of_hosts(), "the workers' pool is the plan's own nodes")
+	equal(solver.host_pools().size(), 2)
+	var x86 := solver.pools[1]
+	equal([x86.nodes_now, x86.nodes_planned, x86.release, x86.add, x86.instance_type], [6, 4, 2, 0, "mid.x"])
+	check(x86.holds("x86_64") and x86.holds("x86_64-linux") and not x86.holds("aarch64") and not x86.holds(""))
+	check(not solver.pools[0].holds("x86_64"))
+	check(solver.rebalances(), "a pool of hosts that shrinks or grows is a change of the fleet")
+	check(not Fleet.parse(pool_feed()).solver.rebalances())
+	near(Fleet.parse(pool_feed(3, 0)).solver.change(), 3.0 / 20.0, 1e-4, "the spend the plan moves counts the pools of hosts")
+	equal(Fleet.parse(feed()).solver.pools.size(), 0, "a feed without pools has none")
+
+
+func test_a_pools_resize_is_its_step_up_or_down_and_nothing_when_it_keeps_its_nodes() -> void:
+	var pool := Solver.Pool.new()
+	pool.architecture = "x86_64-linux"
+	pool.nodes_now = 8
+	equal(pool.resize(), 0, "a pool the plan keeps is no resize")
+	pool.release = 1
+	equal(pool.resize(), -1)
+	pool.release = 4
+	equal(pool.resize(), -2)
+	pool.release = 8
+	equal(pool.resize(), -3)
+	pool.release = 0
+	pool.add = 1
+	equal(pool.resize(), 1)
+	pool.add = 20
+	equal(pool.resize(), 3)
+	pool.release = 2
+	equal(pool.resize(), 0, "a pool that adds and releases at once has no one direction")
+	pool.nodes_now = 0
+	pool.release = 0
+	equal(pool.resize(), 3, "nodes for a pool without any")
+
+
+func test_the_hosts_a_release_would_take_are_free_ones_last_numbered_first_and_never_a_busy_one() -> void:
+	var fleet := Fleet.parse(pool_feed(2, 0))
+	var x86 := fleet.solver.pools[1]
+	equal(Solver.released_hosts(x86, fleet.hosts), ["x86-5", "x86-4"] as Array[String])
+	x86.release = 5
+	equal(Solver.released_hosts(x86, fleet.hosts), ["x86-5", "x86-4", "x86-3"] as Array[String], "the three without a job, never one that runs a job")
+	var arm := fleet.solver.pools[2]
+	arm.release = 2
+	equal(Solver.released_hosts(arm, fleet.hosts), [] as Array[String], "both arm hosts run a job")
+
+
+func test_every_host_of_a_pool_is_a_planned_node_and_the_workers_marks_are_as_before() -> void:
+	var show := SolverShow.new()
+	var fleet := Fleet.parse(pool_feed())
+	show.observe(fleet.solver, 1.0, fleet.hosts)
+	equal(show.marks.size(), 3, "the workers' marks are the plan's nodes, as without pools")
+	equal(show.host_marks.size(), 8)
+	var mark: SolverShow.Mark = show.host_marks[SolverShow.HOST + "x86-1"]
+	equal([mark.host, mark.pool, mark.instance_type, mark.wants_holds, mark.wants_release, mark.shift], ["x86-1", "farm/x86_64-linux", "mid.x", true, false, 0])
+	check(not show.host_marks[SolverShow.HOST + "x86-4"].wants_holds)
+	check(show.host_ghosts.is_empty() and show.ghosts.is_empty())
+	for id in show.host_marks:
+		equal(show.host_marks[id].shift, 0, "a pool the plan keeps: no host wears a step, whatever comes or goes by itself")
+	var plain := SolverShow.new()
+	plain.observe(Fleet.parse(feed("p", false)).solver, 1.0, fleet.hosts)
+	check(plain.host_marks.is_empty(), "a plan without pools marks no host")
+	show.observe(Solver.new(), 2.0, fleet.hosts)
+	for id in show.host_marks:
+		check(not show.host_marks[id].planned)
+	show.update(5.0, 7.0)
+	check(show.host_marks.is_empty() and show.host_scan_id.is_empty(), "nothing stays on the hosts once the planner is gone")
+
+
+func test_a_pool_that_shrinks_marks_the_hosts_it_would_take_with_the_step_down() -> void:
+	var show := SolverShow.new()
+	var fleet := Fleet.parse(pool_feed(2, 0))
+	show.observe(fleet.solver, 1.0, fleet.hosts)
+	var taken := []
+	for id in show.host_marks:
+		var mark: SolverShow.Mark = show.host_marks[id]
+		if mark.wants_release:
+			taken.append(mark.host)
+			equal(mark.shift, -2, "two of six: two steps down")
+		else:
+			equal(mark.shift, 0)
+	taken.sort()
+	equal(taken, ["x86-4", "x86-5"])
+	check(show.host_ghosts.is_empty())
+	near(show.host_strength("farm/x86_64-linux", 0.7), 0.7, 1e-4, "a plan that is advice only shows dimmer")
+	fleet = Fleet.parse(pool_feed(2, 0, "q", true))
+	show.observe(fleet.solver, 2.0, fleet.hosts)
+	near(show.host_strength("farm/x86_64-linux", 0.7), 1.0, 1e-4, "whole once the server sets the autoscaler by the plan")
+	fleet = Fleet.parse(pool_feed(0, 0, "r"))
+	show.observe(fleet.solver, 3.0, fleet.hosts)
+	for id in show.host_marks:
+		check(not show.host_marks[id].wants_release and show.host_marks[id].shift == 0, "a plan that keeps the pool undoes it")
+
+
+func test_a_pool_that_grows_has_a_ghost_per_added_node_beside_its_hosts_with_the_step_up() -> void:
+	var show := SolverShow.new()
+	var fleet := Fleet.parse(pool_feed(0, 2))
+	show.observe(fleet.solver, 1.0, fleet.hosts)
+	equal(show.host_ghosts.size(), 2)
+	check(show.ghosts.is_empty(), "they are not the workers' ghosts")
+	var spots := {"farm/aarch64-linux": [Vector3(30, 0, 0), Vector3(34, 0, 0)]}
+	show.place_hosts(spots, 40.0, Vector3.ZERO, 0.1)
+	for key in show.host_ghosts:
+		var ghost: SolverShow.Ghost = show.host_ghosts[key]
+		equal([ghost.pool, ghost.shift, ghost.instance_type], ["farm/aarch64-linux", 3, "mid.a"])
+		check(ghost.placed)
+		near(Vector2(ghost.position.x - 32.0, ghost.position.z).length(), 2.0 + SolverShow.HOST_GHOST_OUT, 1e-3, "outside the pool's hosts, round their middle")
+		near(ghost.position.y, SolverShow.GHOST_LIFT)
+	fleet = Fleet.parse(pool_feed(0, 40, "q"))
+	show.observe(fleet.solver, 2.0, fleet.hosts)
+	equal(show.host_ghosts.size(), SolverShow.HOST_GHOSTS, "a pool shows so many ghosts at most")
+	fleet = Fleet.parse(pool_feed(0, 0, "r"))
+	show.observe(fleet.solver, 3.0, fleet.hosts)
+	show.update(5.0, 8.0)
+	check(show.host_ghosts.is_empty())
+	var lone := SolverShow.new()
+	lone.observe(Fleet.parse(pool_feed(0, 1)).solver, 1.0, [])
+	lone.place_hosts({}, 40.0, Vector3.ZERO, 0.1)
+	near(Vector2(lone.host_ghosts.values()[0].position.x, lone.host_ghosts.values()[0].position.z).length(), 48.0, 1e-3, "a pool without a host in sight: outside the workers' ring")
+
+
+func test_the_second_reticle_goes_round_the_hosts_in_order_and_out_of_turn_to_one_whose_release_changed() -> void:
+	var show := SolverShow.new()
+	var fleet := Fleet.parse(pool_feed())
+	show.observe(fleet.solver, 0.0, fleet.hosts)
+	show.update(0.1, 0.1)
+	var worker_scan := show.scan_id
+	check(show.marks.has(worker_scan), "the workers' reticle goes its own round")
+	equal(show.host_scan_id, SolverShow.HOST + "arm-0")
+	show.update(0.1, 0.2)
+	equal(show.host_scan_id, SolverShow.HOST + "arm-0", "it stays for its time")
+	show.update(0.1, 0.2 + SolverShow.HOST_DWELL)
+	equal(show.host_scan_id, SolverShow.HOST + "arm-1")
+	fleet = Fleet.parse(pool_feed(1, 0, "q"))
+	show.observe(fleet.solver, 2.0, fleet.hosts)
+	show.update(0.1, 0.3 + 2.0 * SolverShow.HOST_DWELL)
+	equal(show.host_scan_id, SolverShow.HOST + "x86-5", "out of turn to the host the plan would now release")
+	near(show.host_dwell_of(show.host_scan_id), SolverShow.HOST_DWELL_LONG)
+	equal(SolverShow.readout_since(0.0, SolverShow.HOST_DWELL), 0)
+	equal(SolverShow.readout_since(SolverShow.HOST_DWELL, SolverShow.HOST_DWELL), SolverShow.READOUT)
+	near(SolverShow.lock_since(SolverShow.LOCK), 1.0)
+	check(SolverShow.lock_since(0.0) > 2.0, "wide as it arrives")

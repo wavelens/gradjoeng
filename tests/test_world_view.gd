@@ -234,3 +234,45 @@ func test_the_trees_sun_is_a_screen_aligned_disc_not_the_sphere() -> void:
 	check(view.sun.visible, "and back")
 	root.remove_child(view)
 	view.free()
+
+
+## The lines the view draws of the planner for `document` (a feed) on a system of three workers
+## and the feed's hosts as moons, some frames in.
+func _planner_lines(document: Dictionary) -> int:
+	var fleet := Fleet.parse(document)
+	var world := World.new()
+	world.apply(Effects.WorkersConnected.new({"w1": 10.0, "w2": 20.0, "w3": 30.0}))
+	var moons := FleetMoons.new()
+	moons.observe(fleet, 0.0)
+	var show := SolverShow.new()
+	show.observe(fleet.solver, 0.0, fleet.hosts)
+	for frame in 80:
+		world.update(0.1)
+		moons.update(0.1)
+		show.update(0.1, world.time)
+	var spots := {}
+	for mark in show.host_marks.values():
+		if not spots.has(mark.pool):
+			spots[mark.pool] = []
+		spots[mark.pool].append(moons.moons[mark.host].position)
+	show.place_hosts(spots, world.worker_ring, World.server_position(), 0.1)
+	var view := WorldView.new()
+	view._ready()
+	view.solver = show
+	view.draw(world, Vector3(0, 60, 120), moons)
+	var lines: int = view.ribbons._count
+	view.free()
+	return lines
+
+
+func test_the_planner_shows_on_the_hosts_of_its_pools_and_only_a_resize_adds_marks() -> void:
+	var suite: Script = load("res://tests/test_solver.gd")
+	var without: Dictionary = suite.pool_feed()
+	without["solver"].erase("pools")
+	var plain := _planner_lines(without)
+	var kept := _planner_lines(suite.pool_feed())
+	var shrunk := _planner_lines(suite.pool_feed(2, 0))
+	var grown := _planner_lines(suite.pool_feed(0, 2))
+	check(kept > plain, "a reticle and its connections on a host of a pool (%d lines against %d)" % [kept, plain])
+	check(shrunk > kept, "the hosts a release would take wear its marks (%d against %d)" % [shrunk, kept])
+	check(grown > kept, "the nodes a pool adds stand beside its hosts (%d against %d)" % [grown, kept])

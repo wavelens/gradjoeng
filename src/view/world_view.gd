@@ -329,6 +329,7 @@ func draw(world: World, p_eye: Vector3, moons: FleetMoons = null) -> void:
 	if not flat:
 		_links(world)
 		_solver(world)
+		_solver_hosts(world, moons)
 		_healer(world)
 		_build_links(world, moons)  # a pull request's own lanes went with its ship: it is its evaluation now
 	_orbits(world)
@@ -839,30 +840,7 @@ func _solver_machine(world: World, vertices: Array, level: float, k: float) -> v
 	if not scanned.is_empty():
 		var mark: SolverShow.Mark = scanned["mark"]
 		var at: Vector3 = scanned["at"]
-		var since := now - solver.scanned
-		var lit := solver.readout(now)
-		var verdict := Palette.SOLVER_RELEASE if mark.wants_release else Palette.SOLVER_ADD if mark.wants_ahead else wire
-		var color := verdict if solver.decided(now) else wire
-		var frame := host_frame(at, eye)
-		var right: Vector3 = frame["right"]
-		var up: Vector3 = frame["up"]
-		var locked: float = frame["half"]
-		var half := locked * solver.lock(now)
-		var ink := _ink(color, level * 1.5)
-		for corner in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
-			var tip: Vector3 = at + right * corner.x * half + up * corner.y * half
-			_solver_segment(tip, tip - right * corner.x * half * 0.45, ink, ink, _solver_line * 1.5)
-			_solver_segment(tip, tip - up * corner.y * half * 0.45, ink, ink, _solver_line * 1.5)
-		if since >= SolverShow.LOCK:
-			var sweep := fposmod((since - SolverShow.LOCK) / 0.55, 1.0) * 2.0 - 1.0
-			var line := _ink(wire, level * 0.9)
-			_solver_segment(at - right * half * 0.9 + up * sweep * half * 0.9, at + right * half * 0.9 + up * sweep * half * 0.9, line, line, _solver_line)
-			for index in SolverShow.READOUT:  # the readout: a column of marks beside the brackets
-				var spot := at + right * half * 1.25 + up * half * (-0.9 + 1.8 * (index + 0.5) / SolverShow.READOUT)
-				var tick := _ink(color, level * (1.4 if index < lit else 0.25))
-				_solver_segment(spot, spot + right * half * 0.3, tick, tick, _solver_line * 1.6)
-			if mark.wants_holds:  # it holds work: a bar over the brackets
-				_solver_segment(at + up * half * 1.2 - right * half * 0.3, at + up * half * 1.2 + right * half * 0.3, ink, ink, _solver_line * 2.6)
+		_solver_reticle(at, host_frame(at, eye), mark, now - solver.scanned, solver.readout(now), level)
 		# its connections, there while it is under the reticle and gone when the reticle moves on: to the sun, to its neighbours on the ring
 		var lines := _ink(wire.lerp(Color.WHITE, 0.45), level * 1.3)
 		var out := at - centre
@@ -931,6 +909,123 @@ func _solver_machine(world: World, vertices: Array, level: float, k: float) -> v
 			var corners: Array[Vector3] = [spot - across - upward, spot + across - upward, spot + across + upward, spot - across + upward]
 			for side in 4:
 				_solver_segment(corners[side], corners[(side + 1) % 4], ink, ink, _solver_line * 1.4)
+
+
+## The reticle on the node under assessment: four corner brackets that have been on it for
+## `since` seconds (they snap shut, SolverShow.lock_since), a scan line, a column of marks of
+## which `lit` are lit, the brackets in the plan's word for the node once all are, and a bar
+## over them when it holds work.
+func _solver_reticle(at: Vector3, frame: Dictionary, mark: SolverShow.Mark, since: float, lit: int, level: float) -> void:
+	var wire := Palette.SOLVER_WIRE
+	var verdict := Palette.SOLVER_RELEASE if mark.wants_release else Palette.SOLVER_ADD if mark.wants_ahead else wire
+	var color := verdict if lit >= SolverShow.READOUT else wire
+	var right: Vector3 = frame["right"]
+	var up: Vector3 = frame["up"]
+	var locked: float = frame["half"]
+	var half := locked * SolverShow.lock_since(since)
+	var ink := _ink(color, level * 1.5)
+	for corner in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+		var tip: Vector3 = at + right * corner.x * half + up * corner.y * half
+		_solver_segment(tip, tip - right * corner.x * half * 0.45, ink, ink, _solver_line * 1.5)
+		_solver_segment(tip, tip - up * corner.y * half * 0.45, ink, ink, _solver_line * 1.5)
+	if since >= SolverShow.LOCK:
+		var sweep := fposmod((since - SolverShow.LOCK) / 0.55, 1.0) * 2.0 - 1.0
+		var line := _ink(wire, level * 0.9)
+		_solver_segment(at - right * half * 0.9 + up * sweep * half * 0.9, at + right * half * 0.9 + up * sweep * half * 0.9, line, line, _solver_line)
+		for index in SolverShow.READOUT:  # the readout: a column of marks beside the brackets
+			var spot := at + right * half * 1.25 + up * half * (-0.9 + 1.8 * (index + 0.5) / SolverShow.READOUT)
+			var tick := _ink(color, level * (1.4 if index < lit else 0.25))
+			_solver_segment(spot, spot + right * half * 0.3, tick, tick, _solver_line * 1.6)
+		if mark.wants_holds:  # it holds work: a bar over the brackets
+			_solver_segment(at + up * half * 1.2 - right * half * 0.3, at + up * half * 1.2 + right * half * 0.3, ink, ink, _solver_line * 2.6)
+
+
+## The planner on the fleet's hosts (the plan's pools of hosts, SolverShow.host_marks), as on
+## the workers: a second reticle goes round the hosts of the pools one at a time, and while a
+## host is under it its connections are there, whole: to the sun and to the hosts beside it in
+## its pool; they are gone when the reticle moves on. A host the pool's release would take
+## wears the amber of a released node and, beside it, the chevrons of the pool's step down; a
+## node a pool adds is a ghost beside the pool's hosts (HOST_GHOST of a worker's ghost), the
+## first of them with the chevrons of the pool's step up. A pool
+## the plan leaves as it is shows the reticle and nothing else: a host that comes or goes by
+## itself wears no chevron. The marks of a pool the server sets the autoscaler of are whole,
+## those of a plan that is advice only are dimmer (HOST_ADVICE).
+const HOST_ADVICE := 0.7
+const HOST_GHOST := 0.7
+
+
+func _solver_hosts(world: World, moons: FleetMoons) -> void:
+	if solver == null or not solver.any() or moons == null or (solver.host_marks.is_empty() and solver.host_ghosts.is_empty()):
+		return
+	var dressing := TreeLayout.dressing()
+	if dressing <= 0.0:
+		return
+	var centre := World.server_position()
+	var now := world.time
+	var level := SolverShow.smooth(solver.presence) * dressing
+	var by_pool := {}
+	var scanned: Dictionary = {}
+	for id in solver.host_marks:
+		var mark: SolverShow.Mark = solver.host_marks[id]
+		var moon: FleetMoons.Moon = moons.moons.get(mark.host)
+		if moon == null or moon.alpha <= 0.0:
+			continue  # a host without a body in sight: nothing of the planner is drawn for it
+		var vertex := {"id": id, "at": moon.position, "mark": mark, "weight": moon.alpha, "size": moon_radius(moon), "ordinal": FleetMoons.ordinal_of(mark.host)}
+		if not by_pool.has(mark.pool):
+			by_pool[mark.pool] = []
+		by_pool[mark.pool].append(vertex)
+		if id == solver.host_scan_id:
+			scanned = vertex
+		if mark.release > 0.0:
+			var amount: float = SolverShow.smooth(mark.release) * vertex["weight"] * level * solver.host_strength(mark.pool, HOST_ADVICE)
+			_solver_line = solver_line(eye.distance_to(moon.position))
+			_solver_release(moon.position, amount, now, moon.phase, maxf(vertex["size"], WORKER_RADIUS * 0.6))
+			if mark.shift != 0 and mark.wants_release:
+				var frame := moon_frame(moon.position, eye, vertex["size"])
+				var half: float = frame["half"]
+				_solver_chevrons(moon.position - frame["right"] * half * 1.45, frame["right"], frame["up"], half * 0.34, mark.shift, amount)
+	for key in solver.host_ghosts:
+		var ghost: SolverShow.Ghost = solver.host_ghosts[key]
+		if not ghost.placed:
+			continue
+		var shown: float = SolverShow.smooth(ghost.alpha) * level * solver.host_strength(ghost.pool, HOST_ADVICE)
+		_solver_line = solver_line(eye.distance_to(ghost.position))
+		_solver_ghost(ghost, shown, now, WORKER_RADIUS * HOST_GHOST)
+		if ghost.shift != 0 and ghost.index == 0:  # the pool's step up, once: beside its first ghost
+			var frame := moon_frame(ghost.position, eye, WORKER_RADIUS * HOST_GHOST)
+			var half: float = frame["half"]
+			_solver_chevrons(ghost.position - frame["right"] * half * 1.45, frame["right"], frame["up"], half * 0.34, ghost.shift, shown)
+	if scanned.is_empty():
+		return
+	var mark: SolverShow.Mark = scanned["mark"]
+	var at: Vector3 = scanned["at"]
+	var weight: float = scanned["weight"] * level
+	var frame := moon_frame(at, eye, scanned["size"])
+	_solver_line = solver_line(eye.distance_to(at))
+	_solver_reticle(at, frame, mark, now - solver.host_scanned, SolverShow.readout_since(now - solver.host_scanned, solver.host_dwell_of(solver.host_scan_id)), weight)
+	var lines := _ink(Palette.SOLVER_WIRE.lerp(Color.WHITE, 0.45), weight * 1.3)
+	var out := at - centre
+	if out.length() > World.SUN_RADIUS * SOLVER_HEX[1]:
+		_solver_segment(centre + out.normalized() * World.SUN_RADIUS * SOLVER_HEX[1], at - out.normalized() * scanned["size"] * 1.7, lines, lines, _solver_line * 1.8)
+	var pool: Array = by_pool[mark.pool]
+	pool.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["ordinal"] < b["ordinal"] if a["ordinal"] != b["ordinal"] else a["id"] < b["id"])
+	var place := pool.find(scanned)
+	var count := pool.size()
+	var seen := {place: true}
+	for step in ([1, -1] if count >= 2 else []):
+		var other := posmod(place + step, count)
+		if seen.has(other):
+			continue
+		seen[other] = true
+		_solver_segment(at, pool[other]["at"], lines, lines, _solver_line * 1.3)
+
+
+## host_frame for a host's moon of radius `size`: twice its body, or wider so that it is never
+## under 13 pixels on the screen.
+static func moon_frame(at: Vector3, from_eye: Vector3, size: float) -> Dictionary:
+	var frame := host_frame(at, from_eye)
+	frame["half"] = maxf(size * 2.0, 13.0 * SOLVER_PIXEL * (at - from_eye).length())
+	return frame
 
 
 ## The frame the planner's marks on a node hang on: centred on the node's body where it is drawn
@@ -1005,35 +1100,36 @@ func _solver_circle(at: Vector3, radius: float, color: Color, width: float, segm
 
 
 ## A worker the plan releases: a turning dashed ring, two rings leaving it, motes rising from it.
-func _solver_release(at: Vector3, amount: float, now: float, seed: float) -> void:
+func _solver_release(at: Vector3, amount: float, now: float, seed: float, body: float = WORKER_RADIUS) -> void:
 	var amber := Palette.SOLVER_RELEASE
-	_solver_circle(at, WORKER_RADIUS * 1.9, _ink(amber, 1.0 * amount), _solver_line * 1.3, 24, -now * 0.5 + seed, true)
+	var small := body / WORKER_RADIUS
+	_solver_circle(at, body * 1.9, _ink(amber, 1.0 * amount), _solver_line * 1.3, 24, -now * 0.5 + seed, true)
 	for index in 2:
 		var phase := fposmod(now * 0.3 + seed + index * 0.5, 1.0)
 		var eased := SolverShow.smooth(phase)
-		_solver_circle(at, WORKER_RADIUS * (1.9 + 2.2 * eased), _ink(amber, 0.8 * amount * (1.0 - eased) * SolverShow.smooth(phase * 6.0)), _solver_line, 32)
+		_solver_circle(at, body * (1.9 + 2.2 * eased), _ink(amber, 0.8 * amount * (1.0 - eased) * SolverShow.smooth(phase * 6.0)), _solver_line, 32)
 	var motes := 6
 	for index in motes:
 		var phase := fposmod(now * 0.22 + seed * 3.0 + float(index) / motes, 1.0)
 		var a := seed * 7.0 + index * TAU / motes + phase * 0.9
-		var spot := at + Vector3(cos(a), 0.0, sin(a)) * WORKER_RADIUS * (1.25 + 0.9 * phase) + Vector3.UP * (4.5 * phase * phase + 0.4)
-		glows.add(spot, 0.42 * (1.0 - 0.5 * phase), _ink(amber, 1.6 * amount * sin(PI * phase)))
+		var spot := at + Vector3(cos(a), 0.0, sin(a)) * body * (1.25 + 0.9 * phase) + Vector3.UP * (4.5 * phase * phase + 0.4) * small
+		glows.add(spot, 0.42 * (1.0 - 0.5 * phase) * small, _ink(amber, 1.6 * amount * sin(PI * phase)))
 
 
 ## A node the plan adds: an empty outline hovering over the ring, a turning dashed ring round it,
 ## a soft light in it that breathes, a tether down to a small ring on the plane.
-func _solver_ghost(ghost: SolverShow.Ghost, amount: float, now: float) -> void:
+func _solver_ghost(ghost: SolverShow.Ghost, amount: float, now: float, body: float = WORKER_RADIUS) -> void:
 	if amount <= 0.0:
 		return
 	var mint := Palette.SOLVER_ADD
 	var at := ghost.position + Vector3.UP * 0.35 * sin(now * 0.8 + ghost.seed * TAU)
 	var breath := 0.75 + 0.25 * sin(now * 1.7 + ghost.seed * TAU)
-	glows.add(at, WORKER_RADIUS * 1.12, _ink(mint, 1.1 * amount * breath), Color(RING, 0.07, 0.0, 0.0))
-	glows.add(at, WORKER_RADIUS * 2.4, _ink(mint, 0.45 * amount * breath))
-	_solver_circle(at, WORKER_RADIUS * 1.9, _ink(mint, 0.8 * amount), _solver_line * 1.3, 24, now * 0.5 + ghost.seed * TAU, true)
+	glows.add(at, body * 1.12, _ink(mint, 1.1 * amount * breath), Color(RING, 0.07, 0.0, 0.0))
+	glows.add(at, body * 2.4, _ink(mint, 0.45 * amount * breath))
+	_solver_circle(at, body * 1.9, _ink(mint, 0.8 * amount), _solver_line * 1.3, 24, now * 0.5 + ghost.seed * TAU, true)
 	var foot := Vector3(ghost.position.x, World.server_position().y, ghost.position.z)
-	_solver_circle(foot, WORKER_RADIUS * 0.9, _ink(mint, 0.45 * amount), _solver_line, 20)
-	_solver_segment(at + Vector3.DOWN * WORKER_RADIUS * 1.3, foot, _ink(mint, 0.4 * amount), _ink(mint, 0.4 * amount), _solver_line)
+	_solver_circle(foot, body * 0.9, _ink(mint, 0.45 * amount), _solver_line, 20)
+	_solver_segment(at + Vector3.DOWN * body * 1.3, foot, _ink(mint, 0.4 * amount), _ink(mint, 0.4 * amount), _solver_line)
 
 
 ## An arc from `from` to `to`, lifted `lift` over the plane at its middle: a still line from the

@@ -27,8 +27,13 @@ extends RefCounted
 ## there for a beat (linked()), then the packet stands at the node (landed_at()); one the plan
 ## found no node for blinks where it is. A type the plan adds in place of one it releases carries
 ## the size of that step on its token and on the released nodes (shift: up for a dearer type,
-## down for a cheaper); nothing else is a resize. Light comes in steps (step()). Pure: the view
-## draws.
+## down for a cheaper); nothing else is a resize. Light comes in steps (step()).
+##
+## A plan with pools of the fleet's hosts (Solver.Pool) is shown on those hosts in the same way:
+## every host of a pool is a planned node (host_marks), a second reticle goes round them
+## (host_scan_id) with its connections, a host the pool's release would take wears `release`
+## and the size of that step (shift, down), and every node a pool adds is a ghost beside the
+## pool's hosts (host_ghosts) with the step up. Pure: the view draws.
 
 ## Seconds a solve's light takes to settle, and to cross the lattice from the sun to its rim.
 const SETTLE := 3.6
@@ -72,6 +77,14 @@ const LINK := 0.5
 const STAY := 0.8
 ## Steps of light.
 const LIGHT_STEPS := 4
+## What a host's mark is filed under: this and the host's name (a worker's is its id).
+const HOST := "host:"
+## Seconds the second reticle stays on a host, and on one the plan releases.
+const HOST_DWELL := 1.0
+const HOST_DWELL_LONG := 2.0
+## The most ghosts of one pool of hosts, and how far outside the pool's hosts they stand.
+const HOST_GHOSTS := 6
+const HOST_GHOST_OUT := 3.0
 
 
 class Mark:
@@ -86,6 +99,9 @@ class Mark:
 	var wants_ahead := false
 	var wants_holds := false
 	var planned := true
+	## A host of the fleet instead of a worker: its name and its pool's ("" for a worker).
+	var host := ""
+	var pool := ""
 
 
 class Token:
@@ -126,6 +142,11 @@ class Ghost:
 	var placed := false
 	## A stable number in 0..1 of the ghost's own (its turn's phase).
 	var seed := 0.0
+	## The pool of hosts it is added to ("" for a worker), its turn among that pool's ghosts and
+	## the size of the pool's step up (1..3, 0 for none).
+	var pool := ""
+	var index := 0
+	var shift := 0
 
 
 ## Whether a planner is there at all, eased (0 without one).
@@ -159,13 +180,24 @@ var ceiling := false
 var scan_id := ""
 var scanned := -INF
 var urgent: Array[String] = []
+## HOST + name -> Mark, the hosts of the plan's pools; key -> Ghost, the nodes those pools add;
+## the host under the second reticle, since when, and the hosts it goes to next out of turn.
+var host_marks := {}
+var host_ghosts := {}
+var host_scan_id := ""
+var host_scanned := -INF
+var host_urgent: Array[String] = []
+## Pool name -> whether the server sets that pool's autoscaler by the plan.
+var acting := {}
 var _known := false
 var _rebalances := false
 
 
-## Takes the feed's newest plan in at `now` (the world's time).
-func observe(solver: Solver, now: float) -> void:
+## Takes the feed's newest plan in at `now` (the world's time), and the fleet's `hosts`
+## (Fleet.Host) the plan's pools of hosts are about.
+func observe(solver: Solver, now: float, hosts: Array = []) -> void:
 	_known = solver != null and solver.known
+	_observe_hosts(solver if _known else null, hosts)
 	if not _known:
 		_rebalances = false
 		for mark in marks.values():
@@ -238,6 +270,64 @@ func observe(solver: Solver, now: float) -> void:
 		leaned = now
 	_observe_tokens(solver)
 	_observe_packets(solver)
+
+
+## The pools of hosts: a mark per host of a pool (it holds work while it runs a job, the plan
+## releases it when it is one of Solver.released_hosts, with the pool's step down), a ghost per
+## node a pool adds (HOST_GHOSTS at most, with the pool's step up). A host whose release
+## changed is where the second reticle goes next.
+func _observe_hosts(solver: Solver, hosts: Array) -> void:
+	var named := {}
+	var wanted := {}
+	acting = {}
+	for pool in solver.host_pools() if solver != null else []:
+		acting[pool.name] = pool.acting
+		var released := Solver.released_hosts(pool, hosts)
+		var shift: int = pool.resize()
+		for host in hosts:
+			if not pool.holds(host.arch) or host.name.is_empty():
+				continue
+			var id: String = HOST + host.name
+			var release: bool = released.has(host.name)
+			named[id] = true
+			var mark: Mark = host_marks.get(id)
+			if mark == null:
+				mark = Mark.new()
+				mark.worker_id = id
+				mark.host = host.name
+				host_marks[id] = mark
+			elif mark.wants_release != release and not host_urgent.has(id):
+				host_urgent.append(id)
+			mark.planned = true
+			mark.pool = pool.name
+			mark.instance_type = pool.instance_type
+			mark.wants_release = release
+			mark.wants_holds = not host.job_ids.is_empty()
+			mark.shift = shift if release and shift < 0 else 0
+		for index in mini(pool.add, HOST_GHOSTS):
+			var key := "%s#%d" % [pool.name, index]
+			wanted[key] = true
+			var ghost: Ghost = host_ghosts.get(key)
+			if ghost == null:
+				ghost = Ghost.new()
+				ghost.key = key
+				ghost.pool = pool.name
+				ghost.index = index
+				ghost.seed = float(hash(key) % 1000) / 1000.0
+				host_ghosts[key] = ghost
+			ghost.instance_type = pool.instance_type
+			ghost.shift = maxi(shift, 0)
+			ghost.gone = false
+	for id in host_marks:
+		if not named.has(id):
+			var mark: Mark = host_marks[id]
+			mark.planned = false
+			mark.shift = 0
+			mark.wants_release = false
+			mark.wants_holds = false
+	for key in host_ghosts:
+		if not wanted.has(key):
+			host_ghosts[key].gone = true
 
 
 func _observe_tokens(solver: Solver) -> void:
@@ -345,6 +435,21 @@ func update(dt: float, now: float = 0.0) -> void:
 		ghost.alpha = move_toward(ghost.alpha, 0.0 if ghost.gone else 1.0, rate)
 		if ghost.gone and ghost.alpha <= 0.0:
 			ghosts.erase(key)
+	for id in host_marks.keys():
+		var mark: Mark = host_marks[id]
+		mark.release = move_toward(mark.release, 1.0 if mark.wants_release else 0.0, rate)
+		mark.holds = move_toward(mark.holds, 1.0 if mark.wants_holds else 0.0, rate)
+		if not mark.planned and mark.release <= 0.0:
+			host_marks.erase(id)
+	for key in host_ghosts.keys():
+		var ghost: Ghost = host_ghosts[key]
+		ghost.alpha = move_toward(ghost.alpha, 0.0 if ghost.gone else 1.0, rate)
+		if ghost.gone and ghost.alpha <= 0.0:
+			host_ghosts.erase(key)
+	if _known:
+		_scan_hosts(now)
+	else:
+		host_scan_id = ""
 
 
 ## Moves the reticle on when its time on a node is over: to a node whose word changed, else to
@@ -368,16 +473,54 @@ func _scan(now: float) -> void:
 	scanned = now
 
 
+## Moves the second reticle on among the hosts when its time on one is over: to a host whose
+## release changed, else to the next host in the order of their names.
+func _scan_hosts(now: float) -> void:
+	if host_marks.is_empty():
+		host_scan_id = ""
+		return
+	if host_marks.has(host_scan_id) and now - host_scanned < host_dwell_of(host_scan_id):
+		return
+	var order := host_marks.keys()
+	order.sort_custom(func(a: String, b: String) -> bool: return a.naturalnocasecmp_to(b) < 0)
+	var next := ""
+	while not host_urgent.is_empty() and next.is_empty():
+		var id: String = host_urgent.pop_front()
+		if host_marks.has(id) and id != host_scan_id:
+			next = id
+	if next.is_empty():
+		next = order[(order.find(host_scan_id) + 1) % order.size()]
+	host_scan_id = next
+	host_scanned = now
+
+
 ## Seconds the reticle stays on a node.
 func dwell_of(id: String) -> float:
 	var mark: Mark = marks.get(id)
 	return DWELL_LONG if mark != null and (mark.wants_release or mark.wants_holds) else DWELL
 
 
+## How strong the marks of a pool of hosts show: whole when the server sets the pool's
+## autoscaler by the plan, `advice` when the plan is advice only.
+func host_strength(pool: String, advice: float) -> float:
+	return 1.0 if acting.get(pool, false) else advice
+
+
+## Seconds the second reticle stays on a host.
+func host_dwell_of(id: String) -> float:
+	var mark: Mark = host_marks.get(id)
+	return HOST_DWELL_LONG if mark != null and mark.wants_release else HOST_DWELL
+
+
 ## The reticle's size at `now` against its locked size: wide as it arrives, closing in a line to
 ## a little under, then locked at 1.
 func lock(now: float) -> float:
-	var t := (now - scanned) / LOCK
+	return lock_since(now - scanned)
+
+
+## The same for a reticle that has been on its node for `since` seconds.
+static func lock_since(since: float) -> float:
+	var t := since / LOCK
 	if t >= 1.0:
 		return 1.0
 	if t < 0.7:
@@ -388,10 +531,15 @@ func lock(now: float) -> float:
 ## How many of a node's READOUT marks are lit at `now`: none until the reticle locks, then one
 ## more at even steps until all are, a moment before it moves on.
 func readout(now: float) -> int:
-	var span := dwell_of(scan_id) - LOCK - 0.3
+	return readout_since(now - scanned, dwell_of(scan_id))
+
+
+## The same for a reticle that has been on its node for `since` of the `dwell` seconds it stays.
+static func readout_since(since: float, dwell: float) -> int:
+	var span := dwell - LOCK - 0.3
 	if span <= 0.0:
 		return READOUT
-	return clampi(int(floor((now - scanned - LOCK) / span * READOUT)) + 1, 0, READOUT) if now - scanned >= LOCK else 0
+	return clampi(int(floor((since - LOCK) / span * READOUT)) + 1, 0, READOUT) if since >= LOCK else 0
 
 
 ## Whether the brackets show the plan's word for the node yet (its readout is full).
@@ -499,6 +647,36 @@ func place(angles: Array, radius: float, centre: Vector3, dt: float) -> void:
 		var turn: int = (index / gaps.size()) % GAP_PLACES.size()
 		var angle: float = gap.x + gap.y * GAP_PLACES[turn]
 		var to := centre + Vector3(cos(angle) * radius, GHOST_LIFT, sin(angle) * radius)
+		if not ghost.placed:
+			ghost.position = to
+			ghost.placed = true
+		else:
+			ghost.position = ghost.position.lerp(to, clampf(dt / GHOST_MOVE * 3.0, 0.0, 1.0))
+
+
+## Puts the ghosts of the pools of hosts beside their pool's hosts: `spots` is pool name -> the
+## places (Vector3) of its hosts in sight; a pool's ghosts stand round the middle of them,
+## HOST_GHOST_OUT outside the farthest, lifted like the others, a turn apart. The ghosts of a
+## pool without a host in sight stand outside the ring of `radius` round `centre`. Each eases
+## to its place over GHOST_MOVE (a new one starts there).
+func place_hosts(spots: Dictionary, radius: float, centre: Vector3, dt: float) -> void:
+	for key in host_ghosts:
+		var ghost: Ghost = host_ghosts[key]
+		var places: Array = spots.get(ghost.pool, [])
+		var middle := centre
+		var reach := radius * 1.2
+		var turn := ghost.seed * TAU
+		if not places.is_empty():
+			middle = Vector3.ZERO
+			for place in places:
+				middle += place
+			middle /= places.size()
+			reach = 0.0
+			for place in places:
+				reach = maxf(reach, (place - middle).length())
+			reach += HOST_GHOST_OUT
+			turn = float(hash(ghost.pool) % 1000) / 1000.0 * TAU + ghost.index * TAU / HOST_GHOSTS
+		var to := Vector3(middle.x + cos(turn) * reach, centre.y + GHOST_LIFT, middle.z + sin(turn) * reach)
 		if not ghost.placed:
 			ghost.position = to
 			ghost.placed = true
