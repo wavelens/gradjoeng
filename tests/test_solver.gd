@@ -130,6 +130,7 @@ func test_the_view_draws_the_solver_only_with_one() -> void:
 	view.with_environment = false
 	var world := World.new()
 	view.ribbons.begin()
+	view.hub.begin()
 	view.glows.begin()
 	view._solver(world)
 	equal(view.ribbons._count, 0)
@@ -139,7 +140,7 @@ func test_the_view_draws_the_solver_only_with_one() -> void:
 	for step in 30:
 		show.update(0.1)
 	view._solver(world)
-	check(view.ribbons._count >= 18, "the sun's rings are there without any worker")
+	check(view.hub._count >= 2 * (12 + 12 + SolverShow.CLICKS), "the sun's rings and the dial are there without any worker, each line over its dark stroke")
 	view.free()
 
 

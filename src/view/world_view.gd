@@ -19,6 +19,7 @@ const PROMINENCE_SHADER := preload("res://src/shaders/prominence.gdshader")
 const LENS_SHADER := preload("res://src/shaders/lens.gdshader")
 const ORBIT_SHADER := preload("res://src/shaders/orbit.gdshader")
 const LINK_SHADER := preload("res://src/shaders/link.gdshader")
+const HUB_SHADER := preload("res://src/shaders/hub.gdshader")
 const COMET_SHADER := preload("res://src/shaders/comet.gdshader")
 const COMET_HEAD_SHADER := preload("res://src/shaders/comet_head.gdshader")
 const MOON_SHADER := preload("res://src/shaders/moon.gdshader")
@@ -142,6 +143,8 @@ var fleet_moons := SpriteBatch.new(MOON_SHADER)
 var activity := ActivityBatch.new(ACTIVITY_SHADER)
 var ribbons := RibbonBatch.new(RIBBON_SHADER)
 var links := RibbonBatch.new(LINK_SHADER)
+## The planner's home rings: lines that cover what is under them (the hub shader), drawn last.
+var hub := RibbonBatch.new(HUB_SHADER)
 ## The activity links' lanes (the lane shader: a solid guide and a dashed lane per link, widths
 ## in pixels, the dashes by the periods counted along the lane with the shader's offset as the
 ## phase, LinkDashes) and the links themselves (the owner sets them; none without a fleet feed).
@@ -200,9 +203,10 @@ var _flat_sun_material: StandardMaterial3D
 
 func _ready() -> void:
 	prominences.material_override.set_shader_parameter("radius", World.SUN_RADIUS)
+	hub.material_override.render_priority = 100
 	links.material_override.set_shader_parameter("spacing", LINK_DOT_SPACING)
 	activity_lanes.material_override.set_shader_parameter("fill", LinkDashes.FILL)
-	var children := [_lens(), _sun(), _sunlight(), _chromosphere(), prominences, orbits, links, activity_lanes, ribbons, comets, comet_heads, glows, activity, bodies, planets, asteroids, fleet_moons, wormhole, labels]
+	var children := [_lens(), _sun(), _sunlight(), _chromosphere(), prominences, orbits, links, activity_lanes, ribbons, comets, comet_heads, glows, activity, bodies, planets, asteroids, fleet_moons, wormhole, hub, labels]
 	if with_environment:
 		children.push_front(_environment())
 	for child in children:
@@ -224,7 +228,7 @@ func set_dim(level: float) -> void:
 func _apply_dim() -> void:
 	if not _built:
 		return
-	for batch in [glows, activity, bodies, planets, fleet_moons, ribbons, links, activity_lanes, comets, comet_heads, orbits, prominences]:
+	for batch in [glows, activity, bodies, planets, fleet_moons, ribbons, links, hub, activity_lanes, comets, comet_heads, orbits, prominences]:
 		batch.dim = 1.0 - dim
 	labels.dim = 1.0 - dim
 	_light.light_energy = LIGHT_ENERGY * (1.0 - 0.85 * dim)
@@ -284,7 +288,7 @@ func transmit(transmission: Transmission) -> void:
 
 ## Where the view sits in the world (its system's place): the batches draw there (SpriteBatch).
 func set_origin(at: Vector3) -> void:
-	for batch in [glows, activity, bodies, planets, fleet_moons, ribbons, links, activity_lanes, comets, comet_heads, orbits, prominences]:
+	for batch in [glows, activity, bodies, planets, fleet_moons, ribbons, links, hub, activity_lanes, comets, comet_heads, orbits, prominences]:
 		batch.set_offset(at)
 
 
@@ -298,6 +302,7 @@ func draw(world: World, p_eye: Vector3, moons: FleetMoons = null) -> void:
 	activity.begin()
 	ribbons.begin()
 	links.begin()
+	hub.begin()
 	activity_lanes.begin()
 	comets.begin()
 	orbits.begin()
@@ -335,6 +340,7 @@ func draw(world: World, p_eye: Vector3, moons: FleetMoons = null) -> void:
 	activity.commit()
 	ribbons.commit()
 	links.commit()
+	hub.commit()
 	activity_lanes.commit()
 	comets.commit()
 	comet_heads.mirror(comets)
@@ -635,25 +641,30 @@ func _solver(world: World) -> void:
 	var k := _solver_line / SOLVER_LINE
 	_solver_line = solver_line(maxf(eye.distance_to(centre) - World.SUN_RADIUS * 1.1, 1.0))
 	var axes := screen_axes(centre)
-	for index in SOLVER_RINGS.size():
-		var radius: float = World.SUN_RADIUS * SOLVER_RINGS[index]
-		var phase := turn if index == 0 else -turn + PI / 6.0
-		var leaning := lean if index == 1 else 0.0
-		var color := _ink(tone if index == 0 else tone.lerp(Palette.SOLVER_WIRE, 0.6), level * core * (1.0 if index == 0 else 0.75))
-		for side in 6:
-			var a := phase + side * TAU / 6.0
-			var b := phase + (side + 1) * TAU / 6.0
-			var from := home_point(centre, axes[0], axes[1], a, radius, leaning)
-			_solver_segment(from, home_point(centre, axes[0], axes[1], b, radius, leaning), color, color, _solver_line * 1.6)
-			_solver_segment(from, home_point(centre, axes[0], axes[1], a, radius * 1.07, leaning), color, color, _solver_line * 1.4)  # a lug at each corner
-	# the index marks the rings click past: one per click of the turn, every fourth longer, the ones under the first ring's lugs lit
-	var dial: float = World.SUN_RADIUS * SOLVER_RINGS[1] * 1.14
+	var dial: float = World.SUN_RADIUS * SOLVER_RINGS[1] * 1.08
+	hub.material_override.set_shader_parameter("exposure", SHOW_EXPOSURE)
+	for pass_ in 2:  # a dark stroke under each line, then the line: it reads over the white a busy sun adds up to
+		for index in SOLVER_RINGS.size():
+			var radius: float = World.SUN_RADIUS * SOLVER_RINGS[index]
+			var phase := turn if index == 0 else -turn + PI / 6.0
+			var leaning := lean if index == 1 else 0.0
+			var shown := (tone if index == 0 else tone.lerp(Palette.SOLVER_WIRE, 0.6)).srgb_to_linear()
+			var color := Color(0.0, 0.0, 0.0, 0.7 * level) if pass_ == 0 else Color(shown.r, shown.g, shown.b, minf(level * core * (1.0 if index == 0 else 0.85), 1.0))
+			var lines := 4.0 if pass_ == 0 else 2.0
+			for side in 6:
+				var a := phase + side * TAU / 6.0
+				var b := phase + (side + 1) * TAU / 6.0
+				var from := home_point(centre, axes[0], axes[1], a, radius, leaning)
+				_hub_segment(from, home_point(centre, axes[0], axes[1], b, radius, leaning), color, lines)
+				_hub_segment(from, home_point(centre, axes[0], axes[1], a, radius * 1.07, leaning), color, lines)  # a lug at each corner
+		# the index marks the rings click past: one per click of the turn, every fourth longer, the ones under the first ring's lugs lit
+		var marks := Palette.SOLVER_WIRE.srgb_to_linear()
+		for index in SolverShow.CLICKS:
+			var a := index * TAU / SolverShow.CLICKS
+			var at_lug := posmod(solver.clicks - index, SolverShow.CLICKS / 6) == 0
+			var mark := Color(0.0, 0.0, 0.0, 0.6 * level) if pass_ == 0 else Color(marks.r, marks.g, marks.b, level * (1.0 if at_lug else 0.45))
+			_hub_segment(home_point(centre, axes[0], axes[1], a, dial), home_point(centre, axes[0], axes[1], a, dial * (1.05 if index % 4 == 0 else 1.025)), mark, 2.6 if pass_ == 0 else 1.2)
 	var wire := Palette.SOLVER_WIRE
-	for index in SolverShow.CLICKS:
-		var a := index * TAU / SolverShow.CLICKS
-		var at_lug := posmod(solver.clicks - index, SolverShow.CLICKS / 6) == 0
-		var mark := _ink(wire, level * (0.9 if at_lug else 0.3))
-		_solver_segment(home_point(centre, axes[0], axes[1], a, dial), home_point(centre, axes[0], axes[1], a, dial * (1.07 if index % 4 == 0 else 1.035)), mark, mark, _solver_line * 1.2)
 	# the spend ceiling: a segmented ring outside the dial that blinks while it binds the plan
 	if solver.ceiling:
 		var bound := _ink(Palette.SOLVER_RELEASE, level * (1.0 if fposmod(now, 0.5) < 0.3 else 0.3))
@@ -1032,6 +1043,12 @@ func _solver_arc(from: Vector3, to: Vector3, lift: float, color_from: Color, col
 		var t_before := float(index - 1) / SOLVER_ARC_SEGMENTS
 		_solver_segment(before, point, _ink(color_from.lerp(color_to, t_before), amount * 0.6), _ink(color_from.lerp(color_to, t), amount * 0.6), _solver_line * 1.6)
 		before = point
+
+
+## A segment of the planner's home (the hub batch): `lines` lines wide at each end by that end's
+## own distance to the eye.
+func _hub_segment(from: Vector3, to: Vector3, color: Color, lines: float) -> void:
+	hub.segment(from, to, color, color, lines * solver_line(eye.distance_to(from)), lines * solver_line(eye.distance_to(to)))
 
 
 ## A segment of the planner's, `width` given against the line's width of the moment (_solver_line)
