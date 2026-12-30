@@ -13,16 +13,19 @@ extends RefCounted
 ## gaps between the workers. A plan that keeps everything leaves all of them at rest and the
 ## solve is a faint heartbeat (strength()).
 ##
-## Between solves the planner is a machine at work, and everything that moves is something the
-## plan holds. Its two rings are the two objectives' plans: they turn against each other in
-## clicks (turn()), the faster the more the plan would change the spend, and the second leans
-## by how far the two plans stand apart (lean()). A reticle goes round the planned nodes one at a
-## time (scan_id, lock(), readout()), longer on one the plan releases or that holds work, and
-## jumps to a node whose word changed since the plan before. The instance types are tokens.
-## The work the plan has to place is packets (Packet): each waits on the table, tries the nodes
-## of the type the plan gives it (trial()), then runs a wire to one (route()); one the plan
-## found no node for stays and blinks. Motion here is stepped on purpose: clicks, linear runs
-## with hard stops, light in steps (step()). Pure: the view draws.
+## Between solves the planner is a machine at work, and everything shown is something the plan
+## holds. Nothing travels: things are there or they are not. Its two rings are the two
+## objectives' plans: they click one mark against each other when a plan lands and once more
+## when it differs from the plan before (turn()), and the second leans by how far the two plans
+## stand apart (lean). A reticle jumps round the planned nodes one beat each (scan_id), a beat
+## longer on one the plan releases or that holds work, first in the machine's colour and then in
+## the plan's word for the node (decided()), and goes out of turn to a node whose word changed.
+## The instance types are tokens. The work the plan has to place is packets (Packet): each
+## stands at its type's token, then a line to a node of that type is there for a beat
+## (linked()), then the packet stands at the node (landed()); one the plan found no node for
+## blinks where it is. A type the plan adds in place of one it releases carries the size of that
+## step on its token and on the released nodes (shift: up for a dearer type, down for a cheaper);
+## nothing else is a resize. Light comes in steps (step()). Pure: the view draws.
 
 ## Seconds a solve's light takes to settle, and to cross the lattice from the sun to its rim.
 const SETTLE := 3.6
@@ -39,31 +42,27 @@ const CALM := 0.6
 const GHOST_LIFT := 5.0
 ## Where in a gap its ghosts stand, by turn.
 const GAP_PLACES := [0.5, 0.26, 0.74]
-## Clicks in a turn of the rings, seconds between clicks at rest and with a plan that changes
-## everything, and the seconds a click takes.
+## Clicks in a turn of the rings.
 const CLICKS := 24
-const TICK := 0.8
-const TICK_FAST := 0.22
-const CLICK := 0.12
 ## The widest the second ring leans (radians), in LEAN_STEPS steps.
 const LEAN := 0.7
 const LEAN_STEPS := 4
 ## Seconds the reticle stays on a node, on one the plan releases or that holds work, and the
-## seconds it takes to lock.
-const DWELL := 1.3
-const DWELL_LONG := 2.3
-const LOCK := 0.16
-## Marks of a node's readout.
-const READOUT := 8
-## The most packets (a plan with more work shows these), a packet's round in seconds and the
-## parts of it: on the table, trying nodes, on the wire.
+## seconds before its brackets take the plan's word for the node; the part of its stay the line
+## to its type's token is there.
+const DWELL := 0.8
+const DWELL_LONG := 1.2
+const VERDICT := 0.3
+const WIRED := 0.65
+## The most packets (a plan with more work shows these) and the most of their lines at once; a
+## packet's round in seconds and the parts of it: at the token, the line there, at the node,
+## then gone until the next round.
 const PACKETS := 40
-const ROUND := 7.0
-const WAIT := 0.22
-const TRIAL := 0.5
-const ARRIVE := 0.92
-## Seconds a trial stays on one node.
-const TRIAL_STEP := 0.14
+const LINKS := 3
+const ROUND := 6.0
+const WAIT := 0.4
+const LINK := 0.5
+const STAY := 0.8
 ## Steps of light.
 const LIGHT_STEPS := 4
 
@@ -71,6 +70,8 @@ const LIGHT_STEPS := 4
 class Mark:
 	var worker_id := ""
 	var instance_type := ""
+	## The plan replaces its type by a dearer one (1..3) or a cheaper one (-1..-3); 0 for neither.
+	var shift := 0
 	var release := 0.0
 	var ahead := 0.0
 	var holds := 0.0
@@ -89,6 +90,8 @@ class Token:
 	var jobs := 0.0
 	## Its price against the dearest type's (0..1).
 	var weight := 0.0
+	## The plan adds it in place of a cheaper type (1..3) or a dearer one (-1..-3); 0 for neither.
+	var shift := 0
 	var alpha := 0.0
 	var gone := false
 
@@ -135,20 +138,16 @@ var tokens := {}
 var packets := {}
 ## How many jobs the plan has to place, and how many of them are packets (PACKETS at most).
 var jobs := 0
-## The rings' clicks so far and when the last one fell; how fast they fall (0 rest, 1 fastest).
+## The rings' clicks so far, and the second ring's lean.
 var clicks := 0
-var clicked := -INF
-var change := 0.0
-## The second ring's lean: from, to, since.
-var lean_from := 0.0
-var lean_to := 0.0
-var leaned := -INF
+var lean := 0.0
+## What the plan before did with the types (the rings click again when it differs).
+var _shape := ""
 var ceiling := false
 ## The node under the reticle, since when, and the nodes it goes to next out of turn.
 var scan_id := ""
 var scanned := -INF
 var urgent: Array[String] = []
-var _tick := 0.0
 var _known := false
 var _rebalances := false
 
@@ -160,6 +159,7 @@ func observe(solver: Solver, now: float) -> void:
 		_rebalances = false
 		for mark in marks.values():
 			mark.planned = false
+			mark.shift = 0
 			mark.wants_release = false
 			mark.wants_ahead = false
 			mark.wants_holds = false
@@ -174,6 +174,13 @@ func observe(solver: Solver, now: float) -> void:
 		planned_at = solver.planned_at
 		landed = now
 		solves += 1
+		clicks += 1
+		var shape := ""
+		for type in solver.types:
+			shape += "%s:%d:%d:%d;" % [type.instance_type, type.keep, type.add, type.release]
+		if shape != _shape and not _shape.is_empty():
+			clicks += 1
+		_shape = shape
 	exact = solver.method == "exact" or solver.method.is_empty()
 	_rebalances = solver.rebalances()
 	var named := {}
@@ -218,13 +225,8 @@ func observe(solver: Solver, now: float) -> void:
 	for key in ghosts:
 		if not wanted.has(key):
 			ghosts[key].gone = true
-	change = solver.change()
 	ceiling = solver.ceiling_binds
-	var lean := step(solver.disagreement(), LEAN_STEPS) * LEAN
-	if not is_equal_approx(lean, lean_to):
-		lean_from = lean_at(now)
-		lean_to = lean
-		leaned = now
+	lean = step(solver.disagreement(), LEAN_STEPS) * LEAN
 	_observe_tokens(solver)
 	_observe_packets(solver)
 
@@ -248,9 +250,17 @@ func _observe_tokens(solver: Solver) -> void:
 		token.release = type.release
 		token.jobs = type.jobs
 		token.weight = type.price / dearest if dearest > 0.0 else 0.0
+		token.shift = 0
+	var from := {}
+	for pair in solver.replacements():
+		tokens[pair["to"]].shift = pair["steps"]
+		from[pair["from"]] = pair["steps"]
+	for mark in marks.values():
+		mark.shift = from.get(mark.instance_type, 0) if mark.wants_release else 0
 	for key in tokens:
 		if not named.has(key):
 			tokens[key].gone = true
+			tokens[key].shift = 0
 
 
 ## One packet per job the plan has to place, PACKETS at most, each given the instance type the
@@ -305,12 +315,6 @@ func update(dt: float, now: float = 0.0) -> void:
 			if item.gone and item.alpha <= 0.0:
 				table.erase(key)
 	if _known:
-		_tick += dt
-		var every := lerpf(TICK, TICK_FAST, change)
-		if _tick >= every:
-			_tick = fmod(_tick, every)
-			clicks += 1
-			clicked = now
 		_scan(now)
 	presence = move_toward(presence, 1.0 if _known else 0.0, rate)
 	rebalance = move_toward(rebalance, 1.0 if _rebalances else 0.0, rate)
@@ -355,57 +359,39 @@ func dwell_of(id: String) -> float:
 	return DWELL_LONG if mark != null and (mark.wants_release or mark.wants_holds) else DWELL
 
 
-## The reticle's size at `now` against its locked size: wide as it arrives, closing in a line to
-## a little under, then locked at 1.
-func lock(now: float) -> float:
-	var t := (now - scanned) / LOCK
-	if t >= 1.0:
-		return 1.0
-	if t < 0.7:
-		return lerpf(2.6, 0.9, maxf(t, 0.0) / 0.7)
-	return lerpf(0.9, 1.0, (t - 0.7) / 0.3)
+## Whether the brackets show the plan's word for the node yet.
+func decided(now: float) -> bool:
+	return now - scanned >= VERDICT
 
 
-## How many of a node's READOUT marks are lit at `now`: none until the reticle locks, then one
-## more at even steps until all are, a moment before it moves on.
-func readout(now: float) -> int:
-	var span := dwell_of(scan_id) - LOCK - 0.3
-	if span <= 0.0:
-		return READOUT
-	return clampi(int(floor((now - scanned - LOCK) / span * READOUT)) + 1, 0, READOUT) if now - scanned >= LOCK else 0
+## Whether the line from the node under the reticle to its type's token is there.
+func wired(now: float) -> bool:
+	return now - scanned < dwell_of(scan_id) * WIRED
 
 
-## The rings' turn at `now` (radians): CLICKS to the turn, each click a quick line past its mark
-## and back onto it.
-func turn(now: float) -> float:
-	return (clicks - 1.0 + snap((now - clicked) / CLICK)) * TAU / CLICKS
+## The rings' turn (radians): a click is a step, with nothing between.
+func turn() -> float:
+	return clicks * TAU / CLICKS
 
 
-## The second ring's lean at `now`: stepped to its new angle in a click when the plans' distance
-## changes.
-func lean_at(now: float) -> float:
-	return lerpf(lean_from, lean_to, snap((now - leaned) / CLICK))
-
-
-## Where a packet is in its round at `now` (0..1).
+## Where a packet is in its round at `now` (0..1): the packets take their turns one after the
+## other, so that few lines are there at once.
 static func round_of(packet: Packet, now: float) -> float:
-	return fposmod(now / ROUND + packet.seed, 1.0)
+	return fposmod(now / ROUND - packet.index * 0.137, 1.0)
 
 
-## Which of `count` nodes a packet tries at `phase` of its round (-1 outside its trials): one
-## after the other, TRIAL_STEP each, on or off and nothing between.
-static func trial(phase: float, count: int) -> int:
-	if count <= 0 or phase < WAIT or phase >= TRIAL:
-		return -1
-	return int(floor((phase - WAIT) * ROUND / TRIAL_STEP)) % count
+## Whether a packet's line to its node is there at `phase` of its round, and whether the packet
+## stands at the node (before, it stands at its token; after STAY it is gone until the next round).
+static func linked(phase: float) -> bool:
+	return phase >= WAIT and phase < LINK
 
 
-## How far along its wire a packet is at `phase` (0..1; -1 off the wire): a straight run at one
-## speed from TRIAL to ARRIVE.
-static func run(phase: float) -> float:
-	if phase < TRIAL or phase >= ARRIVE:
-		return -1.0
-	return (phase - TRIAL) / (ARRIVE - TRIAL)
+static func landed_at(phase: float) -> bool:
+	return phase >= WAIT and phase < STAY
+
+
+static func waiting(phase: float) -> bool:
+	return phase < LINK
 
 
 ## The wire from `from` to `to` on the plane: along the one axis, a right angle, along the other
@@ -413,29 +399,6 @@ static func run(phase: float) -> float:
 static func route(from: Vector3, to: Vector3) -> PackedVector3Array:
 	var corner := Vector3(to.x, from.y, from.z) if absf(to.x - from.x) >= absf(to.z - from.z) else Vector3(from.x, from.y, to.z)
 	return PackedVector3Array([from, corner, to])
-
-
-## The point `part` (0..1) of the way along a wire, at one speed through its corner.
-static func along(wire: PackedVector3Array, part: float) -> Vector3:
-	var total := 0.0
-	for index in wire.size() - 1:
-		total += wire[index].distance_to(wire[index + 1])
-	var left := clampf(part, 0.0, 1.0) * total
-	for index in wire.size() - 1:
-		var piece := wire[index].distance_to(wire[index + 1])
-		if left <= piece or index == wire.size() - 2:
-			return wire[index].lerp(wire[index + 1], left / piece if piece > 0.0 else 1.0)
-		left -= piece
-	return wire[wire.size() - 1]
-
-
-## A click's motion: a line to a little past the mark, a line back onto it, then still.
-static func snap(t: float) -> float:
-	if t >= 1.0:
-		return 1.0
-	if t <= 0.0:
-		return 0.0
-	return t / 0.7 * 1.12 if t < 0.7 else lerpf(1.12, 1.0, (t - 0.7) / 0.3)
 
 
 ## `value` (0..1) in `steps` steps of light.

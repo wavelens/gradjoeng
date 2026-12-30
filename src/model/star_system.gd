@@ -61,6 +61,8 @@ var fleet_moons: FleetMoons:
 var build_links := BuildLinks.new()
 ## The node planner's show (from the fleet feed's `solver`).
 var solver_show := SolverShow.new()
+## The planner's news for the event feed.
+var solver_notes := SolverNotes.new()
 ## The healer's show (from the fleet feed's `healer`).
 var healer_show := HealerShow.new()
 ## The queued pull requests' links to their evaluations, workers and hosts (PrLinks).

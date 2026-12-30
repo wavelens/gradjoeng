@@ -174,6 +174,33 @@ func disagreement() -> float:
 	return clampf(maxf(nodes, price), 0.0, 1.0)
 
 
+## The replacements the plan makes: [{from, to, steps}], a type it only releases paired with a
+## type it only adds; `steps` is 1..3 for an upgrade (the added type is the dearer: under 1.5
+## times, under 2.5 times, more) and -1..-3 for a downgrade. Only a pairing the plan leaves no
+## doubt about is made: one released type (with any number of added ones) or one added type
+## (with any number of released ones), both priced; anything else is no replacement. The
+## types' sizes are judged by their price per hour (the plan carries no other measure of them).
+func replacements() -> Array:
+	var released: Array[Type] = []
+	var added: Array[Type] = []
+	for type in types:
+		if type.release > 0 and type.add == 0 and type.keep == 0:
+			released.append(type)
+		elif type.add > 0 and type.release == 0:
+			added.append(type)
+	var pairs := []
+	if released.is_empty() or added.is_empty() or (released.size() > 1 and added.size() > 1):
+		return pairs
+	for from in released:
+		for to in added:
+			if from.price <= 0.0 or to.price <= 0.0 or is_equal_approx(from.price, to.price):
+				continue
+			var ratio := maxf(to.price / from.price, from.price / to.price)
+			var steps := 1 if ratio < 1.5 else 2 if ratio < 2.5 else 3
+			pairs.append({"from": from.instance_type, "to": to.instance_type, "steps": steps if to.price > from.price else -steps})
+	return pairs
+
+
 static func _number(value: Variant) -> float:
 	return float(value) if value is float or value is int else 0.0
 

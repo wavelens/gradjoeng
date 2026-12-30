@@ -252,27 +252,24 @@ func test_every_packet_is_a_job_of_the_plan_and_every_token_a_type() -> void:
 	equal(show.jobs, 501)
 
 
-func test_the_rings_turn_in_clicks_faster_with_a_plan_that_changes_more() -> void:
-	var calm := SolverShow.new()
-	calm.observe(Fleet.parse(feed("a", false)).solver, 0.0)
-	var busy := SolverShow.new()
-	var changing := working_feed()
-	changing["solver"]["planned_per_hour"] = 2.0
-	busy.observe(Fleet.parse(changing).solver, 0.0)
+func test_the_rings_click_when_a_plan_lands_and_again_when_it_differs() -> void:
+	var show := SolverShow.new()
+	show.observe(Fleet.parse(feed("a", false)).solver, 0.0)
+	equal(show.clicks, 1)
 	for step in 100:
-		calm.update(0.05, step * 0.05)
-		busy.update(0.05, step * 0.05)
-	check(calm.clicks >= 5 and busy.clicks > calm.clicks * 2)
-	near(SolverShow.snap(0.0), 0.0)
-	check(SolverShow.snap(0.7) > 1.0, "a click passes its mark")
-	near(SolverShow.snap(1.0), 1.0)
-	near(calm.turn(calm.clicked + SolverShow.CLICK), calm.clicks * TAU / SolverShow.CLICKS, 1e-4, "and stands on it")
-	near(calm.turn(calm.clicked + SolverShow.CLICK + 0.3), calm.clicks * TAU / SolverShow.CLICKS, 1e-4, "still between clicks")
-	near(busy.lean_at(100.0), SolverShow.LEAN, 1e-4, "plans far apart lean the second ring all the way")
-	near(calm.lean_at(100.0), 0.0)
+		show.update(0.05, step * 0.05)
+	equal(show.clicks, 1, "nothing turns between plans")
+	show.observe(Fleet.parse(feed("b", false)).solver, 5.0)
+	equal(show.clicks, 2, "the same plan again: one click")
+	show.observe(Fleet.parse(feed("c", true)).solver, 6.0)
+	equal(show.clicks, 4, "a plan that differs: two")
+	near(show.turn(), 4.0 * TAU / SolverShow.CLICKS)
+	near(show.lean, 0.0)
+	show.observe(Fleet.parse(working_feed()).solver, 7.0)
+	near(show.lean, SolverShow.step(4.0 / 6.0, SolverShow.LEAN_STEPS) * SolverShow.LEAN)
 
 
-func test_the_reticle_goes_round_the_planned_nodes_and_jumps_to_one_that_changed() -> void:
+func test_the_reticle_jumps_round_the_planned_nodes_and_to_one_that_changed() -> void:
 	var show := SolverShow.new()
 	show.observe(Fleet.parse(feed("a", false)).solver, 0.0)
 	var seen := {}
@@ -282,10 +279,8 @@ func test_the_reticle_goes_round_the_planned_nodes_and_jumps_to_one_that_changed
 		show.update(0.05, time)
 		seen[show.scan_id] = true
 	equal(seen.size(), 3, "every planned node gets its turn")
-	near(show.lock(show.scanned), 2.6)
-	near(show.lock(show.scanned + SolverShow.LOCK), 1.0)
-	equal(show.readout(show.scanned), 0)
-	equal(show.readout(show.scanned + show.dwell_of(show.scan_id) - 0.05), SolverShow.READOUT)
+	check(not show.decided(show.scanned) and show.decided(show.scanned + SolverShow.VERDICT + 0.01))
+	check(show.wired(show.scanned) and not show.wired(show.scanned + show.dwell_of(show.scan_id)))
 	check(show.dwell_of("w1") > show.dwell_of("w2"), "longer on a node that holds work")
 	show.observe(Fleet.parse(feed("b", true)).solver, time)  # w2 is now released
 	equal(show.urgent, ["w2"])
@@ -298,23 +293,35 @@ func test_the_reticle_goes_round_the_planned_nodes_and_jumps_to_one_that_changed
 	equal(show.scan_id, "w2", "the node whose word changed is next")
 
 
-func test_a_packet_waits_tries_runs_a_wire_with_a_right_angle_and_lands() -> void:
-	equal(SolverShow.trial(0.1, 3), -1)
-	check(SolverShow.trial(SolverShow.WAIT + 0.001, 3) >= 0)
-	check(SolverShow.trial(SolverShow.WAIT + 0.001, 3) != SolverShow.trial(SolverShow.WAIT + 0.001 + SolverShow.TRIAL_STEP / SolverShow.ROUND, 3), "one node after the other")
-	equal(SolverShow.trial(0.3, 0), -1)
-	near(SolverShow.run(0.2), -1.0)
-	near(SolverShow.run(SolverShow.TRIAL), 0.0)
-	near(SolverShow.run((SolverShow.TRIAL + SolverShow.ARRIVE) / 2.0), 0.5, 1e-4, "one speed")
+func test_a_packet_stands_at_its_token_then_its_line_is_there_then_it_stands_at_the_node() -> void:
+	check(SolverShow.waiting(0.1) and not SolverShow.linked(0.1) and not SolverShow.landed_at(0.1))
+	check(SolverShow.linked(0.45) and SolverShow.landed_at(0.45) and SolverShow.waiting(0.45))
+	check(not SolverShow.linked(0.6) and SolverShow.landed_at(0.6) and not SolverShow.waiting(0.6))
+	check(not SolverShow.landed_at(0.9) and not SolverShow.waiting(0.9), "then gone until its next turn")
+	var first := SolverShow.Packet.new()
+	var second := SolverShow.Packet.new()
+	second.index = 1
+	check(absf(SolverShow.round_of(first, 3.0) - SolverShow.round_of(second, 3.0)) > 0.1, "the packets take turns")
 	var wire := SolverShow.route(Vector3(0, 0, 0), Vector3(10, 0, 4))
 	equal(wire.size(), 3)
 	near(wire[1].x, 10.0)
 	near(wire[1].z, 0.0)
-	near(SolverShow.along(wire, 0.5).x, 7.0)
-	near(SolverShow.along(wire, 1.0).z, 4.0)
 	near(SolverShow.step(0.3), 0.5)
 	near(SolverShow.step(0.0), 0.0)
 	near(SolverShow.step(1.0), 1.0)
+
+
+func test_few_lines_are_there_at_once_however_much_work() -> void:
+	var many := working_feed()
+	many["solver"]["work"][0]["jobs"] = 500
+	var linked := 0
+	var show := SolverShow.new()
+	show.observe(Fleet.parse(many).solver, 0.0)
+	for packet in show.packets.values():
+		if SolverShow.linked(SolverShow.round_of(packet, 2.0)):
+			linked += 1
+	check(linked >= 1 and linked <= 6, "the rounds are staggered")
+	equal(SolverShow.LINKS, 3)
 
 
 func test_the_machine_draws_with_work_and_types() -> void:
@@ -334,5 +341,58 @@ func test_the_machine_draws_with_work_and_types() -> void:
 	view.ribbons.begin()
 	view.glows.begin()
 	view._solver(world)
-	check(view.ribbons._count > 12 + 12 + SolverShow.CLICKS + 2 * 4 + 4 * 4 + 8, "rings with lugs, the dial, two tokens, four packets, a reticle")
+	var drawn: int = view.ribbons._count
+	check(drawn > 12 + 12 + 6 + 2 * 4 + 8, "rings with lugs, the dial, two tokens, a reticle")
+	view.ribbons.begin()
+	view._solver_machine(world, [], 1.0, 1.0)
+	check(view.ribbons._count <= 2 * 4 + 5 + 4 * 4, "the machine without a worker in sight: two tokens with their pips and four packets, nothing else")
 	view.free()
+
+
+## A plan that releases the two nodes of one type and adds two of another at `ratio` times its price.
+static func replacing_feed(ratio: float, planned_at: String = "r") -> Dictionary:
+	return {"polled_at": "x", "solver": {"known": true, "planned_at": planned_at,
+		"types": [{"instance_type": "old.a", "existing": 2, "keep": 0, "add": 0, "release": 2, "held": 0, "jobs": 0.0, "price_per_hour": 2.0},
+			{"instance_type": "new.b", "existing": 0, "keep": 0, "add": 2, "release": 0, "held": 0, "jobs": 1.0, "price_per_hour": 2.0 * ratio},
+			{"instance_type": "stay.c", "existing": 1, "keep": 1, "add": 0, "release": 0, "held": 1, "jobs": 0.0, "price_per_hour": 9.0}],
+		"nodes": [{"worker_id": "w1", "instance_type": "old.a", "release": true}, {"worker_id": "w2", "instance_type": "old.a", "release": true},
+			{"worker_id": "w3", "instance_type": "stay.c", "release": false, "holds_work": true}]}}
+
+
+func test_a_release_of_one_type_with_an_add_of_another_is_an_upgrade_or_a_downgrade_by_price() -> void:
+	var up := Fleet.parse(replacing_feed(1.3)).solver.replacements()
+	equal(up.size(), 1)
+	equal([up[0]["from"], up[0]["to"], up[0]["steps"]], ["old.a", "new.b", 1])
+	equal(Fleet.parse(replacing_feed(2.0)).solver.replacements()[0]["steps"], 2)
+	equal(Fleet.parse(replacing_feed(4.0)).solver.replacements()[0]["steps"], 3)
+	equal(Fleet.parse(replacing_feed(0.5)).solver.replacements()[0]["steps"], -2)
+	equal(Fleet.parse(replacing_feed(0.2)).solver.replacements()[0]["steps"], -3)
+	check(Fleet.parse(replacing_feed(1.0)).solver.replacements().is_empty(), "the same price is neither")
+	check(Fleet.parse(feed("a", false)).solver.replacements().is_empty())
+	var two := replacing_feed(2.0)
+	two["solver"]["types"][2] = {"instance_type": "also.c", "existing": 1, "keep": 0, "add": 0, "release": 1, "price_per_hour": 1.0}
+	two["solver"]["types"].append({"instance_type": "also.d", "existing": 0, "keep": 0, "add": 1, "release": 0, "price_per_hour": 5.0})
+	check(Fleet.parse(two).solver.replacements().is_empty(), "two released types and two added: which replaces which is not the plan's to say")
+	var unpriced := replacing_feed(2.0)
+	unpriced["solver"]["types"][0]["price_per_hour"] = 0.0
+	check(Fleet.parse(unpriced).solver.replacements().is_empty())
+
+
+func test_the_show_marks_the_added_types_token_and_the_released_nodes_and_nothing_else() -> void:
+	var show := SolverShow.new()
+	show.observe(Fleet.parse(replacing_feed(2.0, "p1")).solver, 0.0)
+	equal(show.tokens["new.b"].shift, 2)
+	equal(show.tokens["old.a"].shift, 0)
+	equal(show.tokens["stay.c"].shift, 0)
+	equal(show.marks["w1"].shift, 2)
+	equal(show.marks["w3"].shift, 0)
+	show.observe(Fleet.parse(replacing_feed(0.5, "p2")).solver, 30.0)
+	equal(show.tokens["new.b"].shift, -2)
+	equal(show.marks["w2"].shift, -2)
+	var grown := feed("p3", false)  # more nodes of a type than before, nothing released for it: no resize
+	grown["solver"]["types"][0]["add"] = 2
+	show.observe(Fleet.parse(grown).solver, 60.0)
+	for token in show.tokens.values():
+		equal(token.shift, 0)
+	for mark in show.marks.values():
+		equal(mark.shift, 0)

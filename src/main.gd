@@ -1153,6 +1153,8 @@ func _on_fleet(snapshot: Fleet, star: StarSystem) -> void:
 	star.fleet_moons.observe(snapshot, Time.get_unix_time_from_system())
 	star.build_links.observe(snapshot, star.world.evaluations, star.world.time)
 	star.solver_show.observe(snapshot.solver, star.world.time)
+	for line in star.solver_notes.observe(snapshot.solver, Time.get_unix_time_from_system()):
+		star.world.note(line["text"], line["tone"])
 	star.healer_show.observe(snapshot.healer, star.world.time)
 	star.world.observe_substitutions(snapshot.substitutions, snapshot.substitution_sources)
 	star.world.observe_cached(snapshot.cached)
