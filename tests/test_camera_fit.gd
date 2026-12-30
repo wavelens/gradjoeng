@@ -103,3 +103,12 @@ func test_a_crown_above_the_system_slides_the_view_up_instead_of_shrinking_the_r
 	rig.fit_to(55.0)
 	near(rig.rise_goal, 0.0, 1e-6, "and takes it back without a crown")
 	rig.free()
+
+
+func test_a_floor_under_the_system_makes_room_below() -> void:
+	var edge := 55.0 * (sin(CameraRig.PITCH) + CameraRig.FIT_THICKNESS)
+	var crowned := CameraRig.crowned(55.0, 64.0, 38.0, 1.6)
+	var floored := CameraRig.crowned(55.0, 64.0, 38.0, 1.6, 0.0, CameraRig.PITCH, 60.0)
+	check(floored.x > crowned.x, "the frame is taller with something under the system: %.0f against %.0f" % [floored.x, crowned.x])
+	near(floored.y, (64.0 - 60.0) / 2.0, 1e-4, "and the view sits between the crown and the floor")
+	equal(CameraRig.crowned(55.0, 64.0, 38.0, 1.6, 0.0, CameraRig.PITCH, edge * 0.5), crowned, "a floor inside the disc changes nothing")

@@ -284,9 +284,18 @@ func pop(held: float = 0.0) -> float:
 	return maxf(held, lerpf(0.45, 1.0, (quiet() - CALM_FLOOR) / (1.0 - CALM_FLOOR)))
 
 
-## Where the wormhole is: beneath the sun, MergeQueues.depth_for the workers' ring.
+## How far beneath the plane the wormhole sits now (eased) and where that eases to: below the
+## system's edge as the camera's tilt shows it (the same tilt the cache band rises for).
+var wormhole_depth := MergeQueues.DEPTH_LEAST
+
+
+func wormhole_goal() -> float:
+	return MergeQueues.depth_for(band_goal(), clampf(view_pitch, VIEW_PITCH, TILT_MOST))
+
+
+## Where the wormhole is: beneath the sun.
 func wormhole_position() -> Vector3:
-	return server_position() + Vector3.DOWN * MergeQueues.depth_for(worker_ring)
+	return server_position() + Vector3.DOWN * wormhole_depth
 
 
 ## A merged pull request's evaluation flies into the wormhole and is gone there (its builds go
@@ -388,6 +397,7 @@ func update(dt: float) -> void:
 	_update_workers(dt)
 	band_radius = Spacing.step(band_radius, band_goal(), dt)
 	band_height = Spacing.step(band_height, height_goal(), dt)
+	wormhole_depth = Spacing.step(wormhole_depth, wormhole_goal(), dt)
 	substituters.band = band_height
 	_settle_caches(dt)
 	for entry in substituters.entries.values():

@@ -135,13 +135,26 @@ func show_text(text: String, at: Vector3, color: Color, scale_factor: float = 1.
 ## distance, so a fixed lift would lay the text on the body from afar). A label wider than
 ## `room` (world units, the free room its body has) is not shown at all: the body is its own
 ## glyph there and its card has the name.
-func beside(text: String, body: Vector3, side: float, radius: float, color: Color, scale_factor: float = 1.0, rank: int = RANK_BODY, owner: String = "", key: String = "", room: float = INF) -> void:
+func beside(text: String, body: Vector3, side: float, radius: float, color: Color, scale_factor: float = 1.0, rank: int = RANK_BODY, owner: String = "", key: String = "", room: float = INF) -> Vector3:
 	if text.is_empty():
-		return
+		return body
 	var size := extent(text, PIXEL_SIZE * scale_factor * scale_for(body.distance_to(eye), reference))
 	if size.x > room:
-		return
-	show_text(text, body + Vector3.UP * side * (radius + size.y * (0.5 + CLEAR)), color, scale_factor, rank, owner, key)
+		return body
+	var at := body + Vector3.UP * side * (radius + size.y * (0.5 + CLEAR))
+	show_text(text, at, color, scale_factor, rank, owner, key)
+	return at
+
+
+## Whether the label of `key` holds a place (or is on its way in or out): what is drawn behind a
+## label, a tag's chip, shows only then.
+func strength(key: String) -> float:
+	return float(_shown.get(key, 1.0 if not (projector.is_valid() or (is_inside_tree() and get_viewport().get_camera_3d() != null)) else 0.0))
+
+
+## A label's height in the world at `at` for a text of `scale_factor` (its chip's size).
+func height_at(at: Vector3, scale_factor: float) -> float:
+	return FONT_SIZE * PIXEL_SIZE * scale_factor * scale_for(at.distance_to(eye), reference)
 
 
 ## Whether a body (a shield) lies under `box` on screen this frame (after commit).

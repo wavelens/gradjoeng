@@ -96,9 +96,11 @@ static func fit_distance(radius: float, fov_deg: float, aspect: float, bottom_cu
 ## part reaches: a band of caches over it, its name above that), the frame is not widened round
 ## the centre for it: the view slides up by `rise` so the disc sits lower and the crown near the
 ## top edge, and the camera only backs off as far as that taller frame needs.
-func fit_to(radius: float, bottom_cut_: float = 0.0, crown: float = 0.0) -> float:
+## A `floor` is the same below: how far under the look point the system's lowest part reaches (a
+## wormhole beneath it); the frame makes room for it on that side.
+func fit_to(radius: float, bottom_cut_: float = 0.0, crown: float = 0.0, floor_: float = 0.0) -> float:
 	var aspect := get_viewport().get_visible_rect().size.aspect() if is_inside_tree() else 16.0 / 9.0
-	var frame := crowned(radius, crown, fov, aspect, bottom_cut_, goal_pitch)
+	var frame := crowned(radius, crown, fov, aspect, bottom_cut_, goal_pitch, floor_)
 	rise_goal = frame.y
 	var goal := maxf(DISTANCE, frame.x / fit())
 	zoom_to(goal)
@@ -108,14 +110,15 @@ func fit_to(radius: float, bottom_cut_: float = 0.0, crown: float = 0.0) -> floa
 ## The frame for a disc of `radius` with a `crown`: Vector2(the distance that fits it, how far the
 ## view slides up). The disc's own top and bottom are `radius * (sin(pitch) + FIT_THICKNESS)` from
 ## the look point; a crown above that top makes the frame taller on that side only.
-static func crowned(radius: float, crown: float, fov_deg: float, aspect: float, bottom_cut_: float = 0.0, pitch_: float = PITCH) -> Vector2:
+static func crowned(radius: float, crown: float, fov_deg: float, aspect: float, bottom_cut_: float = 0.0, pitch_: float = PITCH, floor_: float = 0.0) -> Vector2:
 	var plain := fit_distance(radius, fov_deg, aspect, bottom_cut_, pitch_)
 	var edge := radius * (sin(absf(pitch_)) + FIT_THICKNESS)
-	if crown <= edge:
+	if crown <= edge and floor_ <= edge:
 		return Vector2(plain, 0.0)
+	crown = maxf(crown, edge)
 	var half := tan(deg_to_rad(fov_deg) / 2.0)
 	var usable := 1.0 - clampf(bottom_cut_, 0.0, 0.9)
-	var near := edge * NEAR_SWELL
+	var near := maxf(edge * NEAR_SWELL, floor_)
 	var by_height := (near + crown) / 2.0 * FIT_MARGIN / (half * usable)
 	return Vector2(clampf(maxf(plain, by_height), DISTANCE_RANGE.x, DISTANCE_RANGE.y), (crown - near) / 2.0)
 

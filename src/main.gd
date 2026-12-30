@@ -553,7 +553,7 @@ func _auto_fit() -> void:
 	if flat or TreeLayout.blend > 0.0 or focus.active() or not rig.is_inside_tree():
 		return
 	var moon_key: Array = fleet_moons.fit_key() if fleet_moons else [0, 0, 0, 0]
-	var key := moon_key + [mini(world.ring_workers(), 2), roundi(hud.band_inset() / 24.0), roundi(world.ring_goal() / FleetMoons.EXTENT_STEP), roundi(world.band_goal() / FleetMoons.EXTENT_STEP), roundi(world.height_goal() / FleetMoons.EXTENT_STEP)]
+	var key := moon_key + [mini(world.ring_workers(), 2), roundi(hud.band_inset() / 24.0), roundi(world.ring_goal() / FleetMoons.EXTENT_STEP), roundi(world.band_goal() / FleetMoons.EXTENT_STEP), roundi(world.height_goal() / FleetMoons.EXTENT_STEP), roundi(system_floor() / FleetMoons.EXTENT_STEP)]
 	if key == _fit_key:
 		return
 	_fit_key = key
@@ -564,7 +564,7 @@ func _auto_fit() -> void:
 		_fit_homed = true
 		rig.home()
 	var radius := system_radius()
-	var goal := rig.fit_to(radius, rig.bottom_cut, system_crown())
+	var goal := rig.fit_to(radius, rig.bottom_cut, system_crown(), system_floor())
 	print_verbose("auto-fit: reach %.1f, camera to %.1f" % [radius, goal])
 
 
@@ -586,6 +586,14 @@ func system_crown() -> float:
 	var banded := not world.caches.is_empty() or not world.substituters.is_empty()
 	var edge := world.band_goal()
 	return StarSystem.title_lift(edge, Vector3(0.0, cos(rig.goal_pitch), -tilt), world.height_goal(), world.band_reach() if banded else -1.0) + StarSystem.LABEL_SIZE * StarSystem.LABEL_PIXEL
+
+
+## How far under its sun, along the camera's up, the system's lowest part reaches: the wormhole's
+## mouth beneath it, when the feed has merge queues (0 without: the frame keeps to the disc).
+func system_floor() -> float:
+	if system.merge_queues.colors.is_empty():
+		return 0.0
+	return world.wormhole_goal() * cos(rig.goal_pitch) + MergeQueues.MOUTH * (sin(rig.goal_pitch) + 0.25)
 
 
 func _system_box() -> Rect2:
@@ -768,7 +776,7 @@ func _home_camera() -> void:
 		focus.release()
 	rig.home()
 	if not flat and TreeLayout.blend <= 0.0:
-		rig.fit_to(system_radius(), rig.bottom_cut, system_crown())
+		rig.fit_to(system_radius(), rig.bottom_cut, system_crown(), system_floor())
 
 
 ## Esc closes what is open, topmost first: a pending arm's confirm box, then the panel opened last

@@ -111,8 +111,12 @@ func test_a_merge_opens_the_wormhole_takes_the_evaluation_and_closes() -> void:
 	equal(seen, ["open", "closing", MergeQueues.DORMANT], "then it folds shut")
 	check(not world.evaluations.has("repo-a-e11"), "and the evaluation is gone into it")
 	check(world.evaluations.has("repo-a-e12"), "the next in line is untouched")
-	near(world.wormhole_position().y, -MergeQueues.depth_for(world.worker_ring), 1e-4, "beneath the system")
-	check(world.wormhole_position().y < -World.SUN_RADIUS, "under the sun")
+	near(world.wormhole_position().y, -world.wormhole_goal(), 0.05, "beneath the system, as deep as the world asks")
+	check(world.wormhole_position().x == 0.0 and world.wormhole_position().z == 0.0, "centred under the sun")
+	var tilt := World.VIEW_PITCH
+	var mouth_top := world.wormhole_goal() * cos(tilt) - MergeQueues.MOUTH * sin(tilt)
+	check(mouth_top > world.band_goal() * sin(tilt) * MergeQueues.NEAR_SWELL, "seen below the system's near edge from the resting tilt, its whole mouth: %.1f against %.1f" % [mouth_top, world.band_goal() * sin(tilt)])
+	check(MergeQueues.MOUTH >= 3.0 * World.SUN_RADIUS, "and several suns wide when open")
 
 
 func test_a_drop_turns_the_evaluation_back_and_opens_nothing() -> void:
@@ -167,7 +171,9 @@ func test_the_tag_is_drawn_in_the_queues_colour_and_outranks_names() -> void:
 	equal(tags.map(func(ask: Dictionary) -> String: return ask["text"]), ["1", "2"], "a tag per queued evaluation, none for the others")
 	check(tags.all(func(ask: Dictionary) -> bool: return ask["rank"] == LabelPool.RANK_TAG and ask["rank"] > LabelPool.RANK_BODY), "a tag outranks every name when room is short")
 	var color: Color = queues.colors["org-a/repo-a"]
-	check(Color(tags[0]["color"].r, tags[0]["color"].g, tags[0]["color"].b).is_equal_approx(Color(color.r, color.g, color.b)), "in the queue's colour")
+	check(Color(tags[0]["color"].r, tags[0]["color"].g, tags[0]["color"].b).is_equal_approx(WorldView.TAG_INK), "dark digits")
+	check(WorldView.TAG_TEXT >= 2.0, "at a readable size on screen")
+	check(view.tag_of("repo-a-e11")["color"].is_equal_approx(color), "on a chip of the queue's colour")
 	equal(view.tag_of("loose"), {})
 	check(not view.wormhole.visible, "the wormhole is not drawn while dormant")
 	queues.merge("org-a/repo-a", 11, "repo-a-e11")

@@ -161,17 +161,15 @@ func bloom() -> float:
 	return Electron.ease_in_out(clampf(open, 0.0, 1.0))
 
 
-## How far beneath the workers' plane the wormhole sits for a ring of `ring`.
-static func depth_for(ring: float) -> float:
-	return maxf(DEPTH_LEAST, ring * DEPTH_SHARE)
+## How far beneath the workers' plane the wormhole sits so that it is seen below the whole system
+## (its outer edge of radius `edge`, the near side swollen by the perspective) from a camera
+## `tilt` above the plane: the mirror of the cache band's height, the mouth's own far rim included.
+static func depth_for(edge: float, tilt: float) -> float:
+	return maxf(DEPTH_LEAST, (edge * NEAR_SWELL + MOUTH) * tan(tilt) + DEPTH_CLEAR)
 
 
 const DEPTH_LEAST := 18.0
-const DEPTH_SHARE := 0.6
-## The mouth's radius when fully open: MOUTH for a resting ring, wider with the workers' ring so
-## it reads the same on screen when the camera has backed off for a large system.
-const MOUTH := 6.0
-
-
-static func mouth_for(ring: float) -> float:
-	return MOUTH * maxf(1.0, ring / World.WORKER_RING)
+const DEPTH_CLEAR := 9.0
+const NEAR_SWELL := 1.15
+## The mouth's radius when fully open: three times the sun's, an event one cannot miss.
+const MOUTH := 18.75

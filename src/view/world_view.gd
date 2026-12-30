@@ -95,7 +95,12 @@ const EVALUATION_NAME := 28
 const EVALUATION_REACH := 1.0
 ## A queue place's tag beside an evaluation, and the wormhole's one flare as it opens: how far it
 ## reaches and how light it is at most (soft: it must not wash the scene out).
-const TAG_TEXT := 1.25
+const TAG_TEXT := 2.0
+## The chip behind a tag: its radius in label heights, and the ink of the digits on it.
+const TAG_CHIP := 0.62
+## The disc shader's white core, switched off for a chip (it is its queue's colour all over).
+const CHIP_CORE := 0.001
+const TAG_INK := Color(0.02, 0.03, 0.05)
 const FLARE_REACH := 46.0
 const FLARE_LIGHT := 0.16
 const JOB_NAME := 20
@@ -799,7 +804,7 @@ func _wormhole(world: World) -> void:
 		return
 	var at := world.wormhole_position()
 	var bloom := merge_queues.bloom()
-	var mouth := MergeQueues.mouth_for(world.worker_ring)
+	var mouth := MergeQueues.MOUTH
 	wormhole.place(at, mouth, bloom, merge_queues.tint, world.time, SHOW_EXPOSURE)
 	if merge_queues.flare > 0.0:
 		glows.add(at, FLARE_REACH * (1.2 - merge_queues.flare * 0.4), Palette.shade(merge_queues.tint.lerp(Color.WHITE, 0.5), merge_queues.flare * FLARE_LIGHT))
@@ -819,7 +824,10 @@ func _evaluation_text(evaluation: Bodies.Evaluation, at: Vector3, color: Color, 
 	var tag := tag_of(evaluation.id)
 	if not tag.is_empty():
 		# its place in its merge queue, in the queue's colour: it stands where the status would and outranks every name
-		labels.beside(str(tag["position"]), at, -1.0, EVALUATION_REACH, Color(tint(tag["color"]), alpha), TAG_TEXT, LabelPool.RANK_TAG, evaluation.id, "tag:" + owner)
+		# on a chip of the queue's colour, a readable size on screen at any zoom (dark digits on the chip)
+		var tag_at := labels.beside(str(tag["position"]), at, -1.0, EVALUATION_REACH, Color(TAG_INK, alpha), TAG_TEXT, LabelPool.RANK_TAG, evaluation.id, "tag:" + owner)
+		var chip := labels.height_at(tag_at, TAG_TEXT) * TAG_CHIP
+		bodies.add(tag_at + (tag_at - eye).normalized() * 0.2, chip, Color(tint(tag["color"]), alpha * labels.strength("tag:" + owner)), Color(CHIP_CORE, 0, 0, 0))
 		glows.add(at, EVALUATION_REACH * 1.5, Color(tint(tag["color"]), alpha * 0.55), Color(RING, 0.12, 0, 0))
 	var status := "" if not tag.is_empty() else evaluation.status_text()
 	if status:
