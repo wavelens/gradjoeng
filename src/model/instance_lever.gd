@@ -52,6 +52,9 @@ var whatif := {}
 var _asked := ""
 ## The list: what is typed to filter it, how it is sorted, and the row the cursor is on.
 var plan := {}
+## The plan state keeper as the server reports it ({} when it reports none): state, since,
+## baseline_at, drift.
+var keeper := {}
 var _plan_asked := -INF
 var filter := ""
 var sort := SORTS[0]
@@ -87,6 +90,7 @@ func observe(document: Variant) -> void:
 	var pulled := pulled_type()
 	levers = parse(document)
 	error = str(document.get("error", "")) if document is Dictionary else "no answer"
+	keeper = keeper_of(document.get("keeper") if document is Dictionary else null)
 	index = 0
 	for at in levers.size():
 		if levers[at]["id"] == shown:
@@ -464,3 +468,47 @@ static func price_text(delta: float) -> String:
 ## FAILED and LOCKED light none of them and show their own lamp).
 func lamp() -> int:
 	return STAGES.find("applying" if stage == AWAITING else stage)
+
+
+## The keeper block of a levers document, reduced to what the chip shows; {} without one.
+static func keeper_of(block: Variant) -> Dictionary:
+	if not (block is Dictionary) or str(block.get("state", "")) in ["", "off"]:
+		return {}
+	return {"state": str(block.get("state", "")), "since": _number(block.get("since")), "baseline_at": _number(block.get("baseline_at")), "drift": int(_number(block.get("drift"), -1.0))}
+
+
+## A span of seconds as the chip says it: under a minute, minutes, hours, days.
+static func span(seconds: float) -> String:
+	if seconds < 60.0:
+		return "<1 m"
+	if seconds < 3600.0:
+		return "%d m" % int(seconds / 60.0)
+	if seconds < 172800.0:
+		return "%d h" % int(seconds / 3600.0)
+	return "%d d" % int(seconds / 86400.0)
+
+
+## The small status chip of the plan state: {text, tone} (tone good | warn | dim), {} when the
+## server keeps none. ok shows the baseline's age and how many changes are pending whatever
+## the type; every other state says in plain words why a plan may be old or missing.
+static func keeper_chip(kept: Dictionary, now: float) -> Dictionary:
+	if kept.is_empty():
+		return {}
+	var state := str(kept.get("state", ""))
+	var since := span(maxf(now - float(kept.get("since", now)), 0.0))
+	match state:
+		"ok":
+			var drift := int(kept.get("drift", -1))
+			var text := "plan state ok · %s" % span(maxf(now - float(kept.get("baseline_at", now)), 0.0))
+			return {"text": text + (" · %d pending" % drift if drift > 0 else ""), "tone": "good"}
+		"starting":
+			return {"text": "plan state starting", "tone": "dim"}
+		"stale":
+			return {"text": "plan state stale · %s" % since, "tone": "warn"}
+		"creds expired":
+			return {"text": "plan state: sign-in expired · %s" % since, "tone": "warn"}
+		"creds unavailable":
+			return {"text": "plan state: no cloud access · %s" % since, "tone": "warn"}
+		"no state":
+			return {"text": "plan state: none on this server", "tone": "warn"}
+	return {"text": "plan state: %s · %s" % [state, since], "tone": "warn"}

@@ -293,3 +293,26 @@ func test_the_row_and_the_readout_count_the_same_hosts_and_follow_a_count_that_c
 	readout = InstanceLever.readout(panel.model.shown_whatif())
 	equal([readout["hosts"], readout["affected"], readout["disturbs"]], [9, 9, "yes"], "and it follows the count while the panel is open")
 	panel.free()
+
+
+func test_the_plan_state_chip_says_ok_with_the_baselines_age_and_what_is_pending() -> void:
+	var lever := InstanceLever.new()
+	lever.observe({"levers": [], "error": "", "keeper": {"state": "ok", "since": 1000.0, "baseline_at": 1700.0, "drift": 34, "pending": [{"address": "a.b", "action": "replaced"}]}})
+	var chip := InstanceLever.keeper_chip(lever.keeper, 2000.0)
+	equal(chip["text"], "plan state ok · 5 m · 34 pending")
+	equal(chip["tone"], "good")
+	check(not lever.keeper.has("pending"), "the chip keeps no resource address")
+
+
+func test_the_plan_state_chip_warns_when_stale_or_signed_out_and_is_absent_without_a_keeper() -> void:
+	equal(InstanceLever.keeper_chip(InstanceLever.keeper_of({"state": "stale", "since": 1000.0}), 1000.0 + 7300.0), {"text": "plan state stale · 2 h", "tone": "warn"})
+	equal(InstanceLever.keeper_chip(InstanceLever.keeper_of({"state": "creds expired", "since": 1000.0}), 1030.0)["text"], "plan state: sign-in expired · <1 m")
+	equal(InstanceLever.keeper_chip(InstanceLever.keeper_of({"state": "init failed", "since": 0.0}), 3.0 * 86400.0)["text"], "plan state: init failed · 3 d")
+	equal(InstanceLever.keeper_chip(InstanceLever.keeper_of({"state": "no state"}), 5.0)["tone"], "warn")
+	equal(InstanceLever.keeper_chip(InstanceLever.keeper_of({"state": "starting"}), 5.0)["tone"], "dim")
+	check(InstanceLever.keeper_chip(InstanceLever.keeper_of({"state": "off"}), 5.0).is_empty())
+	check(InstanceLever.keeper_chip(InstanceLever.keeper_of(null), 5.0).is_empty())
+	var lever := InstanceLever.new()
+	lever.observe({"levers": [], "error": ""})
+	check(lever.keeper.is_empty())
+

@@ -174,6 +174,7 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), BACK)
 	draw_rect(Rect2(Vector2.ZERO, size), EDGE, false, 1.0)
 	draw_string(font, Vector2(PAD, PAD + 8.0), HINTS, HORIZONTAL_ALIGNMENT_LEFT, size.x - 2.0 * PAD, 9, Color(ACCENT, 0.85))
+	_draw_keeper(font)
 	if model.levers.is_empty():
 		draw_string(font, Vector2(PAD, PAD + 34.0), model.error if model.error else "no levers on this control server", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, DIM)
 		return
@@ -189,6 +190,21 @@ func _draw() -> void:
 	_draw_rows(font)
 	_draw_readout(lever, Vector2(PAD + LIST + 22.0, top + 6.0), font)
 	_draw_lamps(Vector2(PAD, size.y - PAD - 18.0), font)
+
+
+## The plan state's chip, top right: a lamp and a few words.
+func _draw_keeper(font: Font) -> void:
+	var chip := InstanceLever.keeper_chip(model.keeper, Time.get_unix_time_from_system())
+	if chip.is_empty():
+		return
+	var color: Color = {"good": LIT, "warn": WARN, "dim": DIM}.get(chip["tone"], DIM)
+	var text := str(chip["text"])
+	var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x + 24.0
+	var rect := Rect2(size.x - PAD - width, PAD - 3.0, width, 15.0)
+	draw_rect(rect, Color(color, 0.08))
+	draw_rect(rect, Color(color, 0.45), false, 1.0)
+	draw_circle(rect.position + Vector2(9.0, 7.5), 3.0, color)
+	draw_string(font, rect.position + Vector2(17.0, 11.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(color, 0.95))
 
 
 func _draw_classes(font: Font) -> void:
