@@ -268,3 +268,28 @@ func test_a_pull_asks_for_its_plan_and_the_readout_never_shows_a_bare_error() ->
 	for index in 9:
 		many.append({"address": "aws_instance.host[%d]" % index, "action": "replaced"})
 	check(InstanceLever.plan_lines({"status": "done", "summary": "9 resources change with this type", "changes": many}).any(func(line: Dictionary) -> bool: return line["text"] == "+4 more"), "a long plan lists its first rows and counts the rest")
+
+
+func test_the_row_and_the_readout_count_the_same_hosts_and_follow_a_count_that_changes() -> void:
+	var panel := LeverPanel.new()
+	panel.model.observe(catalogue(40, 8, 0))
+	panel.model.cursor = 3
+	panel.model.choose()
+	var picked: String = panel.model.pulled_type()
+	var stale := whatif(picked)
+	stale["hosts"] = 8
+	stale["affected"] = 8
+	stale["usd_h_delta"] = 99.0
+	stale["mechanism"] = "the nodes are replaced"
+	panel.model.observe_whatif(panel.model.whatif_due(), true, stale)
+	panel.model.observe(catalogue(40, 7, 0))
+	equal(panel.model.pulled_type(), picked, "the pick holds through a refresh")
+	var row: Dictionary = panel.model.rows().filter(func(entry: Dictionary) -> bool: return entry["type"] == picked)[0]
+	var readout := InstanceLever.readout(panel.model.shown_whatif())
+	equal([readout["hosts"], readout["affected"]], [7, 7], "the readout counts the hosts the list shows now, not the count at the pick")
+	equal(readout["delta"], InstanceLever.price_text(row["d_class"]), "and its price change is the row's own")
+	equal(readout["mechanism"], "the nodes are replaced", "how an apply would go about it is still the server's word")
+	panel.model.observe(catalogue(40, 9, 3))
+	readout = InstanceLever.readout(panel.model.shown_whatif())
+	equal([readout["hosts"], readout["affected"], readout["disturbs"]], [9, 9, "yes"], "and it follows the count while the panel is open")
+	panel.free()

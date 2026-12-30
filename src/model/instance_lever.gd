@@ -214,10 +214,18 @@ func row_whatif() -> Dictionary:
 	return {}
 
 
-## What the readout shows: the server's what-if once it has answered (and did not fail), the
-## row's own until then.
+## What the readout shows: the picked row's own numbers from the levers as they are read now (the
+## hosts, how many change, the price change for the class, whether running work is disturbed),
+## so the row and the readout always count the same hosts at the same moment and both follow a
+## count that changes while the panel is open; of the server's what-if only how an apply would go
+## about it (and its error, should the row be gone).
 func shown_whatif() -> Dictionary:
-	return whatif if not whatif.is_empty() and not whatif.has("error") else row_whatif()
+	var row := row_whatif()
+	if row.is_empty():
+		return whatif
+	if not whatif.is_empty() and not whatif.has("error") and str(whatif.get("mechanism", "")):
+		row["mechanism"] = str(whatif["mechanism"])
+	return row
 
 
 ## The plan the owner is to ask the server for at `now` ("" when none is due): once for the pull
