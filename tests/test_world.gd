@@ -1076,7 +1076,12 @@ func test_worker_messages_are_logged_newest_first_and_capped() -> void:
 	for i in 40:
 		world.apply(Effects.WorkerMessage.new("w1", false, "log_chunk", 1))
 	world.update(40 * World.MESSAGE_GAP)
-	check(world.messages.size() > World.MAX_MESSAGES and world.messages.size() <= 42, "every line is kept for the log: %d" % world.messages.size())
+	equal(world.messages.size(), 3, "a burst of one kind from one worker is one line")
+	equal([world.messages[0].count, world.messages[0].bytes], [40, 40], "that counts every message of it")
+	for i in 40:
+		world.apply(Effects.WorkerMessage.new("w1", i % 2 == 0, "log_chunk", 1))
+	world.update(40 * World.MESSAGE_GAP)
+	check(world.messages.size() > World.MAX_MESSAGES and world.messages.size() <= 43, "lines that differ are each kept for the log: %d" % world.messages.size())
 
 
 func test_log_lines_resolve_names_when_they_become_known() -> void:
@@ -1252,10 +1257,13 @@ func test_worker_messages_are_paced_per_worker() -> void:
 		world.apply(Effects.WorkerMessage.new("w1", false, "job_update", 10))
 	world.apply(Effects.WorkerMessage.new("w2", false, "job_update", 10))
 	equal(world.messages.size(), 2)
+	var counted := func() -> int: return world.messages.reduce(func(sum: int, line: Bodies.Headline) -> int: return sum + line.count, 0)
+	equal(counted.call(), 2)
 	world.update(World.MESSAGE_GAP)
-	equal(world.messages.size(), 3)
+	equal(counted.call(), 3)
 	world.update(World.MESSAGE_GAP)
-	equal(world.messages.size(), 4)
+	equal(counted.call(), 4)
+	equal(world.messages.size(), 3, "the paced repeats share one newer line of their worker's")
 
 
 func test_message_backlog_lag_is_bounded() -> void:
@@ -1263,7 +1271,8 @@ func test_message_backlog_lag_is_bounded() -> void:
 	for i in 1000:
 		world.apply(Effects.WorkerMessage.new("w1", false, "job_update", 10))
 	world.update(World.MESSAGE_LAG)
-	equal(world.messages.size(), World.LOG_KEPT)
+	equal(world.messages.reduce(func(sum: int, line: Bodies.Headline) -> int: return sum + line.count, 0), 1000, "every message is counted")
+	check(world.messages.size() <= World.LOG_KEPT, "in a bounded log")
 	check(world.backlog.is_empty(), "backlog drained")
 
 

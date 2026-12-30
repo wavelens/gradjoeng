@@ -108,6 +108,9 @@ const CALM_RATE := 3.0
 const CALM_FLOOR := 0.2
 const BUSTLE_SPAN := 3.0
 const SHAKE_REST := 12.0
+## Messages of one kind from one worker within this many seconds of the line's first are one
+## traffic line that counts them.
+const COALESCE := 1.0
 const UNSTABLE_SPARK_RATE := 4.0
 const ECHO_TIME := 0.45
 const SHOCK_TIME := 0.8
@@ -544,13 +547,30 @@ func _release() -> void:
 			backlog.append(entry)
 
 
+## A traffic line: the direction, the kind, how many of them the line stands for (past one) and
+## their bytes together.
+static func message_line(outbound: bool, kind: String, bytes: int, count: int) -> String:
+	var line := "{0}  %s  %s" % ["->" if outbound else "<-", kind]
+	if count > 1:
+		line += "  ×%d" % count
+	if bytes > 0:
+		line += "  " + byte_size(bytes)
+	return line
+
+
 func _message(message: Effects.WorkerMessage) -> void:
 	var worker := worker_body(message.worker_id)
-	var line := "{0}  %s  %s" % ["->" if message.outbound else "<-", message.kind]
-	if message.size > 0:
-		line += "  " + byte_size(message.size)
-	messages.push_front(Bodies.Headline.new(line, message.kind, time, worker.id, "worker %s" % worker.id.substr(0, 8)))
-	messages.resize(mini(messages.size(), LOG_KEPT))
+	var newest: Bodies.Headline = messages[0] if not messages.is_empty() else null
+	if newest and newest.subject == worker.id and newest.tone == message.kind and newest.outbound == message.outbound and time - newest.born < COALESCE:
+		newest.count += 1  # a burst of one kind from one worker is one line that counts, not a line each
+		newest.bytes += message.size
+		newest.text = message_line(message.outbound, message.kind, newest.bytes, newest.count)
+	else:
+		var entry := Bodies.Headline.new(message_line(message.outbound, message.kind, message.size, 1), message.kind, time, worker.id, "worker %s" % worker.id.substr(0, 8))
+		entry.outbound = message.outbound
+		entry.bytes = message.size
+		messages.push_front(entry)
+		messages.resize(mini(messages.size(), LOG_KEPT))
 	if message.kind in ACTIVITY:
 		calm = 0.0
 	if message.kind in OFFER_MESSAGE_KINDS:

@@ -331,6 +331,10 @@ class Headline:
 	var fallback: String
 	## The column the text starts at (the kind/state or timestamp/tag columns before it): the
 	## feed hangs wrapped lines under it.
+	## A traffic line stands for `count` messages of `bytes` together, sent or received.
+	var count := 1
+	var bytes := 0
+	var outbound := false
 	var indent := 0
 	## The bodies the line names, {kind, id} each, for a line from the operator's event stream.
 	var refs: Array[Dictionary] = []

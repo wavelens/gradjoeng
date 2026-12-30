@@ -39,6 +39,17 @@ class Job:
 	var state := ""
 	var elapsed_s := 0.0
 	var user := ""
+	## What the queue view shows of a job, when the feed carries it: the cpus and the memory (MB) it
+	## asks for, why it is pending (the scheduler's reason, "" when running or unknown), how long it
+	## has waited (seconds from its submission until now, or until it started), when it was
+	## submitted and its priority; `queued` says whether the feed carried these fields at all.
+	var cpus := 0
+	var mem_mb := 0
+	var reason := ""
+	var wait_s := 0.0
+	var submitted := ""
+	var priority := 0
+	var queued := false
 	## Derivation names the job builds, when the feed knows: "live" ones build right now, "recent"
 	## ones started last; "" when the feed carries no such field, "none" when the job builds nothing.
 	var building: PackedStringArray = []
@@ -230,6 +241,13 @@ static func parse(snapshot: Variant) -> Fleet:
 		job.state = str(row.get("state", "")).to_lower()
 		job.elapsed_s = float(row.get("elapsed_s")) if row.get("elapsed_s") is float or row.get("elapsed_s") is int else 0.0
 		job.user = str(row.get("user", ""))
+		job.cpus = _count(row.get("cpus"))
+		job.mem_mb = _count(row.get("mem_mb"))
+		job.reason = str(row.get("reason", ""))
+		job.wait_s = float(row.get("wait_s")) if row.get("wait_s") is float or row.get("wait_s") is int else 0.0
+		job.submitted = str(row.get("submitted", ""))
+		job.priority = _count(row.get("priority"))
+		job.queued = row.has("reason") or row.has("wait_s")
 		if row.has("building"):
 			job.building = _names(row.get("building"))
 			job.building_more = _count(row.get("building_more"))

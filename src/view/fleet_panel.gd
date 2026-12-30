@@ -23,6 +23,8 @@ extends Control
 signal host_selected(name: String)
 ## The strip's toggle was clicked: the band moves on as `b` would (details, then the strip again).
 signal cycle_requested
+## A click on the header's queue strip: the owner opens the queue inspector.
+signal queue_requested
 
 const MARGIN := Vector2(14, 8)
 const HEADER := 20.0
@@ -44,6 +46,8 @@ const BADGE := 8.0
 const STALE_AFTER := 3.0
 const BLINK := 0.6
 const SPARK := Vector2(60, 10)
+## A partition's depth chart on the header's queue strip.
+const QUEUE_CHART := Vector2(44, 11)
 ## The strip's bar: the fleet's ring unrolled, left to right as the ring runs clockwise.
 const BAR_SIZE := Vector2(96, 7)
 const TITLE := "SLURM FLEET"
@@ -96,6 +100,9 @@ var _tooltip_at := Vector2.ZERO
 ## Whether the host tiles show under the strip; by default the band is the one-line strip alone.
 var details := false
 var _toggle_rect := Rect2()
+## The queue's history (the owner's, SlurmQueue) and where the header's queue strip is.
+var queue: SlurmQueue = null
+var _queue_rect := Rect2()
 var _strip_rect := Rect2()
 ## The moons the tiles twin (the owner sets them each frame): a tile reads its host's moon for the
 ## ring's shares, its light, its burst, its phase and its landed count, and the moons' selection;
@@ -612,6 +619,7 @@ func _draw_header(top: float, width: float, now: float) -> void:
 		for index in points.size():
 			points[index] += origin
 		draw_polyline(points, Color(Palette.PROGRESS, 0.8), 1.0, true)
+	x = _draw_queue(x + SPARK.x + 14.0, top, baseline) - SPARK.x
 	var right := width - MARGIN.x
 	var toggle := toggle_text(details)
 	var toggle_width := Hud.monospace().get_string_size(toggle, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
@@ -625,6 +633,38 @@ func _draw_header(top: float, width: float, now: float) -> void:
 		draw_string(Hud.monospace(), Vector2(right - 14.0 - 500.0, baseline), line["text"], HORIZONTAL_ALIGNMENT_RIGHT, 500.0, 10, line["color"])
 	elif details:
 		_draw_legend(x + SPARK.x + 24.0, right - 14.0, baseline)
+
+
+## The queue at a glance, from `x` on the header's line: per partition a small chart of its
+## depth over the last minutes (running in the pool's colour under pending in the wait's), how
+## many wait now and, when any does, how long the oldest has (`▲12m`, turning red with the wait).
+## The strip is a button: a click opens the queue inspector. Returns where it ends.
+func _draw_queue(x: float, top: float, baseline: float) -> float:
+	_queue_rect = Rect2()
+	if queue == null or queue.partitions.is_empty():
+		return x
+	var start := x
+	var peak := float(queue.peak())
+	var depth := SlurmQueue.depth_of(_fleet.jobs)
+	for partition in queue.partitions:
+		var color := pool_color_of(partition, queue.partitions.find(partition), moons)
+		var oldest := SlurmQueue.oldest_wait(_fleet.jobs, partition)
+		var box := Rect2(x, baseline - QUEUE_CHART.y, QUEUE_CHART.x, QUEUE_CHART.y)
+		draw_rect(box, Color(1, 1, 1, 0.06))
+		for area in QueuePanel.depth_areas(queue.series(partition), peak, box):
+			draw_colored_polygon(area["points"], Color(_tint(color) if area["state"] == "running" else SlurmQueue.wait_color(oldest), 0.85))
+		x += QUEUE_CHART.x + 4.0
+		var waiting: int = depth.get(partition, [0, 0])[0]
+		var text := queue_text(waiting, oldest)
+		draw_string(Hud.monospace(), Vector2(x, baseline), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, SlurmQueue.wait_color(oldest) if waiting > 0 else DIM)
+		x += Hud.monospace().get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 10.0
+	_queue_rect = Rect2(start - 2.0, top + MARGIN.y - 2.0, x - start, HEADER)
+	return x
+
+
+## A partition's waiting jobs on the strip: the count, and the oldest's wait when any waits.
+static func queue_text(waiting: int, oldest: float) -> String:
+	return "%d ▲%s" % [waiting, SlurmQueue.age_text(oldest)] if waiting > 0 else "0"
 
 
 ## The ring legend between `left` and `right` on the baseline, right-aligned, only when it fits.
@@ -765,6 +805,10 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		cycle_requested.emit()
 		queue_redraw()
+		return
+	if _queue_rect.has_point(event.position):
+		get_viewport().set_input_as_handled()
+		queue_requested.emit()
 		return
 	var name := host_at(event.position)
 	if name:

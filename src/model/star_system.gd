@@ -46,6 +46,8 @@ var fleet := Fleet.new()
 ## Whether the connection has a fleet feed, and so whether its fleet layers show (FeedGate).
 var feed := FeedGate.new()
 var fleet_health := FleetHealth.new()
+## The fleet's job queue over time (its depth per partition, sampled from each feed).
+var slurm_queue := SlurmQueue.new()
 ## Who the fleet's machines spent their price on while the console ran (the cost view).
 var cost_ledger := CostLedger.new()
 var _cost_seconds := 0.0

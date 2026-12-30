@@ -118,6 +118,7 @@ var control_state: Dictionary:
 		system.control_state = value
 var controls_panel: ControlsPanel
 var celestial_list: CelestialList
+var queue_panel: QueuePanel
 var events_poll: EventsPoll:
 	get:
 		return system.events_poll
@@ -237,6 +238,10 @@ func _ready() -> void:
 	moon_overlay.shields.append(controls_panel.tab)
 	moon_overlay.shields.append(controls_panel.handle)
 	hud.add_child(ship_box)
+	queue_panel = QueuePanel.new()
+	queue_panel.closed.connect(func() -> void: hud.flash("w: queue closed"))
+	hud.attach_queue(queue_panel)
+	moon_overlay.shields.append(queue_panel)
 	celestial_list = CelestialList.new()
 	celestial_list.visible = false
 	celestial_list.selected.connect(_on_celestial_selected)
@@ -395,8 +400,12 @@ func _process(delta: float) -> void:
 	moon_overlay.links = build_links
 	moon_overlay.world = world
 	moon_overlay.track(fleet_moons, fleet, rig, world.substituters)
+	queue_panel.fleet = fleet
+	queue_panel.queue = system.slurm_queue
+	queue_panel.moons = fleet_moons
 	if fleet_panel:
 		fleet_panel.moons = fleet_moons
+		fleet_panel.queue = system.slurm_queue
 		fleet_panel.links = build_links
 		fleet_panel.world = world
 		fleet_panel.flat = flat
@@ -628,7 +637,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_toggle_costs()
 		get_viewport().set_input_as_handled()
 		return
-	if hud.log_key(event.keycode, get_viewport().get_mouse_position()) or _list_key(event.keycode) or _control_key(event.keycode):
+	if _queue_key(event.keycode) or hud.log_key(event.keycode, get_viewport().get_mouse_position()) or _list_key(event.keycode) or _control_key(event.keycode):
 		get_viewport().set_input_as_handled()
 		return
 	match event.keycode:
@@ -767,6 +776,9 @@ func _escape() -> void:
 			controls_panel.toggle()
 		"fleet":
 			_set_fleet_details(false)
+		"queue":
+			if not queue_panel.escape():
+				queue_panel.toggle()
 
 
 func _panel_showing(name: String) -> bool:
@@ -777,6 +789,8 @@ func _panel_showing(name: String) -> bool:
 			return controls_panel.visible
 		"fleet":
 			return fleet_panel != null and fleet_panel.visible and fleet_panel.details
+		"queue":
+			return queue_panel.visible
 	return false
 
 
@@ -1080,6 +1094,7 @@ func _wire_fleet_panel(panel: FleetPanel) -> void:
 		hud.attach_fleet(panel)
 	panel.host_selected.connect(_on_host_selected)
 	panel.cycle_requested.connect(_cycle_fleet_panel)
+	panel.queue_requested.connect(_toggle_queue)
 	if moon_overlay:
 		moon_overlay.band = panel
 	if ring_labels:
@@ -1093,6 +1108,7 @@ func _on_fleet(snapshot: Fleet, star: StarSystem) -> void:
 	if star.fleet_moons == null:
 		_show_fleet_layers(star)
 	star.fleet = snapshot
+	star.slurm_queue.observe(snapshot.jobs, Time.get_ticks_msec() / 1000.0)
 	if snapshot.project != star.project:
 		star.set_project(snapshot.project)
 		hud.set_systems(_system_titles(), current, _system_tones())
@@ -1374,6 +1390,28 @@ func _selection_spot() -> Dictionary:
 ## view, where a click's pick is always marked.
 static func marker_shown(controls_open: bool, list_open: bool, tree: bool) -> bool:
 	return controls_open or list_open or tree
+
+
+## The queue inspector's keys: `w` opens or closes it (with a fleet feed); while it shows and
+## the list's filter box does not hold the keys, its own keys go to it. True when the key was taken.
+func _queue_key(keycode: int) -> bool:
+	if celestial_list.visible:
+		return false
+	if keycode == KEY_W:
+		_toggle_queue()
+		return true
+	return queue_panel.visible and queue_panel.key(keycode)
+
+
+## `w`, or a click on the band's queue strip: the queue inspector opens over the band or closes.
+func _toggle_queue() -> void:
+	if fleet_moons == null:
+		hud.flash("w: no fleet feed, no queue")
+		return
+	queue_panel.toggle()
+	if queue_panel.visible:
+		panels.opened("queue")
+		hud.flash("w: queue (↑↓ move, enter card, p s r filter, o sort, esc closes)")
 
 
 ## The list's keys: `l` opens or closes it; while it shows, its navigation keys (and Esc)
