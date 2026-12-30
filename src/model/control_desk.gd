@@ -67,6 +67,8 @@ var _result_taken := ""
 
 func update(snapshot: Controls) -> void:
 	controls = snapshot
+	if controls.known():
+		answered_before = true
 	_take_outcome()
 	if pending and controls.action_of(pending.id) == null:
 		pending = null
@@ -503,7 +505,8 @@ func notice_text(now: float) -> String:
 func badges(now: float) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	if not controls.known():
-		return [{"text": "control: unreachable", "tone": "error"}]
+		result.append({"text": "control: unreachable", "tone": "error"} if answered_before else {"text": "view only", "tone": "dim"})
+		return result
 	var left := controls.armed_left(now)
 	result.append({"text": "ARMED %ds" % ceili(left), "tone": "armed"} if left > 0.0 else {"text": "SAFE", "tone": "dim"})
 	if controls.hold:
@@ -513,10 +516,22 @@ func badges(now: float) -> Array[Dictionary]:
 	return result
 
 
-## The status line: no server configured, the poll's trouble, else nothing.
+## Whether there is no control server to speak of: none configured, or one that has never
+## answered since the start. The panel then says so once, dimly (VIEW_ONLY), and nothing of an
+## address, an error or a count of seconds: those are for a server that did answer and then
+## went away.
+const VIEW_ONLY := "view only: no control server"
+var answered_before := false
+
+
+func quiet(configured: bool = true) -> bool:
+	return not configured or not answered_before
+
+
+## The status line: no server to speak of, the poll's trouble, else nothing.
 func status_text(failing_for: float, configured: bool = true) -> String:
-	if not configured:
-		return "no --control-url given: nothing to arm from here"
+	if quiet(configured):
+		return VIEW_ONLY
 	if failing_for > 0.0:
 		return "control server unreachable for %d s" % int(failing_for)
 	if controls.poll_error:

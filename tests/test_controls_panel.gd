@@ -196,24 +196,42 @@ func test_tab_names_the_keys_and_opens_the_panel() -> void:
 	panel_.free()
 
 
-func test_panel_opens_without_a_server_and_says_so() -> void:
+func test_panel_opens_without_a_server_and_says_so_once_and_quietly() -> void:
 	var panel_ := ControlsPanel.new()
 	panel_.configured = false
 	panel_.refresh(0.0)
-	equal(panel_.badge_texts(), PackedStringArray(["control: unreachable"]), "no --control-url: the header says so")
-	equal([panel_.status_label.visible, panel_.status_label.text], [true, "no --control-url given: nothing to arm from here"])
+	equal(panel_.badge_texts(), PackedStringArray(["view only"]), "no control server: the header says so, dimly")
+	equal([panel_.status_label.visible, panel_.status_label.text], [true, ControlDesk.VIEW_ONLY])
 	equal(panel_.button_captions(), PackedStringArray(), "nothing to press")
 	check(not panel_.key_press("D", 0.0), "the controls' keys mean nothing yet")
 	check(panel_.key_press("A", 0.0), "the ARMED key is still taken")
-	panel_.desk.answer("/control/armed", false, {"error": "no control server: start with --control-url"}, 0.0)
-	panel_.refresh(0.0)
-	equal(panel_.notice_label.text, "no control server: start with --control-url")
 	panel_.configured = true
+	for failing in [0.0, 7.0, 122.0]:  # a server that is configured (or probed) but has never answered
+		panel_.refresh(0.0, failing)
+		equal(panel_.badge_texts(), PackedStringArray(["view only"]))
+		equal(panel_.status_label.text, ControlDesk.VIEW_ONLY, "no error, no address, no seconds")
+		equal(panel_.status_label.get_theme_color("font_color"), ControlsPanel.TONES["dim"])
+	panel_.desk.update(Controls.parse({"cluster": "demo", "groups": []}))
+	panel_.desk.update(Controls.new())  # it answered once and went away: that is an error
 	panel_.refresh(0.0, 7.0)
-	equal(panel_.badge_texts(), PackedStringArray(["control: unreachable"]), "a refused connection: the header says so")
+	equal(panel_.badge_texts(), PackedStringArray(["control: unreachable"]))
 	equal(panel_.status_label.text, "control server unreachable for 7 s")
-	panel_.refresh(0.0, 0.0)
-	equal(panel_.status_label.text, "waiting for the control server's first answer")
+	equal(panel_.status_label.get_theme_color("font_color"), ControlsPanel.TONES["error"])
+	panel_.tab.free()
+	panel_.free()
+
+
+func test_a_panel_that_is_not_offered_does_not_open() -> void:
+	var panel_ := ControlsPanel.new()
+	panel_.visible = false
+	panel_.offered = false
+	panel_.toggle()
+	check(not panel_.visible, "its key and its tab do nothing")
+	equal(panel_.tab.text, ControlsPanel.TAB_VIEW_ONLY, "the tab offers the list only")
+	check(not ControlsPanel.TAB_VIEW_ONLY.contains("controls"))
+	panel_.offered = true
+	panel_.toggle()
+	check(panel_.visible)
 	panel_.tab.free()
 	panel_.free()
 

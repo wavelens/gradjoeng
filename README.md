@@ -45,6 +45,7 @@ nix run .#gradjoeng -- --file events/1.log
 | `--poll SECONDS` | `5` | Interval for worker load and network polling |
 | `--speed SPEED` | `1` | Replay speed of `--file` |
 | `--screen-fx N` | `0.4` | How much the screen moves by itself, from `0` (a still screen) to `1`: the lens's tears, its rows' wobble and its grain, and the camera's shake. The tears come in bursts of a fifth of a second, when the link's state changes or the stream is heavy, at most one in ten seconds; they are not held for as long as the link is slow or busy. The lens's still parts (the curve, the fringe, the vignette, the scan lines) stay. |
+| `--view-only` | off | Nothing of a control server: none is asked, the controls panel and its key `c` are not offered, and nothing about a control server is shown. Without the flag, a control server that has never answered since the start shows as one dim line on the panel (`view only: no control server`); errors, addresses and counts of seconds are for a server that did answer and then went away. |
 | `--calm` | off | The same as `--screen-fx 0`: nothing on the screen moves but the scene, for a recording or a long watch. |
 | `--size WxH` | `1280x800` | Window size |
 | `--fullscreen` | off | Start in fullscreen |

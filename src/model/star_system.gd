@@ -70,6 +70,8 @@ var pr_links := PrLinks.new()
 ## What each evaluation builds, from the API (names the evaluations; none with private names hidden).
 var details: EvaluationDetails
 var controls := Controls.new()
+## Whether this system's control server has ever answered.
+var control_seen := false
 var control_state := {}
 var operator_events := OperatorEvents.new()
 var effects := BodyEffects.new()

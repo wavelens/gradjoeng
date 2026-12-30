@@ -148,3 +148,9 @@ func test_the_screen_effects_have_a_scale_and_a_switch() -> void:
 	check(Cli.parse(["--file", "x", "--screen-fx", "3"]).error != "")
 	check(Cli.parse(["--file", "x", "--screen-fx", "lots"]).error != "")
 	equal(Cli.parse(["--file", "x", "--screen-fx", "0"]).error, "")
+
+
+func test_view_only_is_a_switch() -> void:
+	check(not Cli.parse(["--file", "x"]).view_only)
+	check(Cli.parse(["--file", "x", "--view-only"]).view_only)
+	equal(Cli.parse(["--url", "https://gradient.example", "--view-only"]).error, "")

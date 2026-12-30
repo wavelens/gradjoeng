@@ -201,3 +201,23 @@ func test_control_poll_addresses() -> void:
 	equal(ControlPoll.answer_of(HTTPRequest.RESULT_SUCCESS, 409, '{"error": "ARMED is off"}'), {"error": "ARMED is off"}, "the server's refusal as given")
 	equal(ControlPoll.answer_of(HTTPRequest.RESULT_CANT_CONNECT, 0, ""), {"error": "no answer (result %d, HTTP 0)" % HTTPRequest.RESULT_CANT_CONNECT})
 	equal(ControlPoll.answer_of(HTTPRequest.RESULT_SUCCESS, 500, "not json")["error"], "no answer (result 0, HTTP 500)")
+
+
+func test_a_control_server_that_never_answered_is_one_quiet_line_and_one_that_went_away_is_an_error() -> void:
+	var desk := ControlDesk.new()
+	desk.update(Controls.new())
+	check(desk.quiet())
+	equal(desk.badges(0.0), [{"text": "view only", "tone": "dim"}])
+	for failing in [0.0, 5.0, 122.0, 4000.0]:
+		equal(desk.status_text(failing), ControlDesk.VIEW_ONLY, "no count of seconds, however long")
+	equal(desk.status_text(0.0, false), ControlDesk.VIEW_ONLY, "the same line without any server configured")
+	for word in ["127.", "refused", "Error", "unreachable", ":9", "http"]:
+		check(not ControlDesk.VIEW_ONLY.contains(word))
+	var answered := Controls.parse({"cluster": "demo", "groups": []})
+	check(answered.known())
+	desk.update(answered)
+	check(not desk.quiet())
+	equal(desk.status_text(0.0), "")
+	desk.update(Controls.new())  # it answered once and is gone now
+	equal(desk.badges(0.0), [{"text": "control: unreachable", "tone": "error"}])
+	equal(desk.status_text(12.0), "control server unreachable for 12 s")

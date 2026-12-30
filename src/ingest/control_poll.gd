@@ -147,4 +147,7 @@ func _record_failure(failure: String) -> void:
 		_failure = ""
 	elif _failure != failure:
 		_failure = failure
-		push_warning("Control server request to %s failed: %s" % [_base, failure])
+		if probe:
+			print_verbose("Control server request to %s failed: %s" % [_base, failure])  # a server nobody asked for by name: no word of it unless asked
+		else:
+			push_warning("Control server request to %s failed: %s" % [_base, failure])

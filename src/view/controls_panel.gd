@@ -40,6 +40,14 @@ const MARGIN := 10.0
 const TAB_SIZE := Vector2(150.0, 20.0)
 const TAB_CLOSED := "◂ c controls · l list"
 const TAB_OPEN := "▸ c close"
+const TAB_VIEW_ONLY := "◂ l list"
+## Whether the panel is offered at all (not with `--view-only`): its key and its tab open it.
+var offered := true:
+	set(value):
+		offered = value
+		if not offered:
+			visible = false
+		_layout_tab()
 const TITLE := "CONTROLS"
 const JOB_ROWS := 6
 ## Lines an outcome shows under its control before an ellipsis (the whole text is in the feed).
@@ -336,6 +344,8 @@ func _on_reason_input(event: InputEvent) -> void:
 
 ## Opens or closes the panel (the key `c`, the tab); the tab follows.
 func toggle() -> void:
+	if not offered:
+		return
 	visible = not visible
 	toggled.emit(visible)
 
@@ -375,7 +385,7 @@ func _build_tab() -> void:
 func _layout_tab() -> void:
 	if tab == null:
 		return
-	tab.text = TAB_OPEN if visible else TAB_CLOSED
+	tab.text = TAB_OPEN if visible else TAB_CLOSED if offered else TAB_VIEW_ONLY
 	tab.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	tab.offset_top = MARGIN
 	tab.offset_bottom = MARGIN + TAB_SIZE.y
@@ -458,7 +468,8 @@ func refresh(now: float, failing_for: float = 0.0) -> void:
 	desk.tick(now)
 	var controls := desk.controls
 	_show_badges(desk.badges(now))
-	_cluster.text = controls.cluster if controls.cluster else "waiting for the control server"
+	_cluster.text = controls.cluster if controls.cluster else "" if desk.quiet(configured) else "waiting for the control server"
+	_cluster.visible = _cluster.text != ""
 	var card_ := card_shown()
 	highlight_label.text = desk.header_text()
 	highlight_label.visible = not card_
@@ -485,6 +496,7 @@ func refresh(now: float, failing_for: float = 0.0) -> void:
 	var status := desk.status_text(failing_for, configured)
 	status_label.text = status
 	status_label.tooltip_text = status
+	status_label.add_theme_color_override("font_color", TONES["dim"] if desk.quiet(configured) else TONES["error"])
 	status_label.visible = status != ""
 	_fit()
 	_reveal_new(now)

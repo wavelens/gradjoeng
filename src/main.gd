@@ -57,6 +57,8 @@ var file_source: FileSource:
 var rig: CameraRig
 ## How much the screen moves by itself (`--screen-fx`, `--calm`): the lens and the camera's shake.
 var screen_fx := Transmission.SCREEN_FX
+## `--view-only`: no control server is asked and the controls panel is not offered.
+var view_only := false
 var view: WorldView:
 	get:
 		return system.view
@@ -221,6 +223,7 @@ func _ready() -> void:
 	for index in options.pairs.size():
 		_add_system(StarSystem.new(index, options.pairs[index]))
 	screen_fx = options.screen_fx
+	view_only = options.view_only
 	for star in systems:
 		star.transmission.screen_fx = screen_fx
 	moon_overlay = MoonOverlay.new()
@@ -233,6 +236,7 @@ func _ready() -> void:
 	cost_overlay.shields = moon_overlay.shields
 	hud.attach_overlay(cost_overlay)
 	controls_panel = ControlsPanel.new()
+	controls_panel.offered = not view_only
 	controls_panel.visible = false
 	controls_panel.configured = options.control_url != ""
 	controls_panel.requested.connect(_on_control_request)
@@ -282,7 +286,8 @@ func _ready() -> void:
 		if pair.fleet_url:
 			_open_fleet(pair, star)
 		if pair.control_url:
-			_open_control(pair, star)
+			if not view_only:
+				_open_control(pair, star)
 		if pair.url:
 			_open_url(pair, star)
 		elif options.file:
@@ -351,6 +356,7 @@ func _go_to_system(index: int, direction: int) -> void:
 ## and the tree lays its rows again.
 func _apply_system_ui() -> void:
 	controls_panel.configured = control_poll != null
+	controls_panel.desk.answered_before = system.control_seen
 	controls_panel.desk.update(controls)
 	controls_panel.set_fleet_jobs(fleet.jobs)
 	controls_panel.clear_output()
@@ -447,7 +453,7 @@ func _process(delta: float) -> void:
 	if celestial_list.visible and celestial_list.due(ApiSource.now()):
 		celestial_list.refresh(world, fleet_moons, ApiSource.now())
 	hud.set_system_box(_system_box())
-	hud.draw(world, transmission, rig, fleet if system.feed.shown() else null, control_state, system.feed.state(), control_poll != null)
+	hud.draw(world, transmission, rig, fleet if system.feed.shown() else null, control_state, system.feed.state(), control_poll != null and not view_only)
 
 
 ## A frame of a paused console. Nothing on screen moves or ages: the worlds do not step, no
@@ -484,7 +490,7 @@ func _paused_frame() -> void:
 	if controls_panel.visible:
 		controls_panel.refresh(ApiSource.now(), control_poll.failing_for() if control_poll else 0.0)
 	hud.set_system_box(_system_box())
-	hud.draw(world, transmission, rig, fleet if system.feed.shown() else null, control_state, system.feed.state(), control_poll != null)
+	hud.draw(world, transmission, rig, fleet if system.feed.shown() else null, control_state, system.feed.state(), control_poll != null and not view_only)
 
 
 ## The activity links light up for the evaluation or the node under the pointer, the selected
@@ -1214,6 +1220,7 @@ func _on_controls(snapshot: Controls, star: StarSystem) -> void:
 	if paused:
 		return  # a paused console takes nothing in; resuming asks again
 	star.controls = snapshot
+	star.control_seen = star.control_seen or snapshot.known()
 	_queue_modes(star)
 	if star != system:
 		return
@@ -1231,10 +1238,9 @@ func _queue_modes(star: StarSystem) -> void:
 
 
 func _on_control_request(path: String, body: Dictionary) -> void:
-	if control_poll:
-		control_poll.post(path, body)
-	else:
-		controls_panel.desk.answer(path, false, {"error": "no control server: start with --control-url"}, ApiSource.now())
+	if controls_panel.desk.quiet(control_poll != null):
+		return  # no control server to speak of: nothing is asked of it and nothing is said
+	control_poll.post(path, body)
 
 
 ## An answer lands on the desk (which may hand back the arm that waited for a select: it goes
@@ -1242,6 +1248,8 @@ func _on_control_request(path: String, body: Dictionary) -> void:
 func _on_control_answer(path: String, ok: bool, answer: Dictionary, star: StarSystem) -> void:
 	if star != system:
 		return
+	if not ok and controls_panel.desk.quiet(control_poll != null):
+		return  # a server that never answered has no errors worth showing
 	controls_panel.send(controls_panel.desk.answer(path, ok, answer, ApiSource.now()))
 	_control_news()
 	if controls_panel.visible:
@@ -1555,6 +1563,8 @@ func _on_celestial_selected(kind: String, id: String, name: String) -> void:
 func _control_key(keycode: int) -> bool:
 	var key := Controls.key_name(keycode)
 	if key == Controls.KEY_PANEL:
+		if view_only:
+			return false
 		controls_panel.toggle()
 		return true
 	if not controls_panel.visible:
