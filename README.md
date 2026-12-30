@@ -159,6 +159,30 @@ Under each number a bar compares the body's price per hour with the dearest body
 
 `launched_at` and `ended_at` are Unix seconds (`ended_at` 0 while the machine runs), `hosts` the feed's `nodes` that run on the machine, `prices.instances` the price per hour of each instance type in use, `storage_gb_month` the price of a stored GB-month, a cache's `name` the name the server lists it under.
 
+## Node planner
+
+With a fleet feed that carries a `solver` object (the newest plan of the instance's node planner), the planner shows in the solar view, in light only. Its home is the sun: two hexagons turn round it, standing apart while the next plan is awaited and closing as one lands. A faint lattice joins the workers the plan names: a spoke from the sun to each, each to its neighbours. A plan with a new `planned_at` is one solve: a wave runs over the plane from the sun, the spokes light along their length, every planned worker sparks, and the lattice settles within a few seconds. A plan that keeps everything is a faint heartbeat; one that changes the fleet is bright and stays in sight until a plan undoes it:
+
+- A worker the plan releases (`nodes[].release`) wears amber: a turning dashed ring, rings that leave it and motes that rise from it.
+- A node the plan adds (`types[].add`) is a ghost hovering over the widest gap in the workers' ring: an empty outline, a turning dashed ring, a tether to its place on the plane (at most 12 are drawn).
+- A worker started ahead of the queue (`nodes[].ahead`) wears a thin ring in the ghosts' colour.
+- Energy runs along arcs over the plane from each released worker to a ghost, to the sun when the plan adds nothing, and from the sun to every ghost no released worker feeds.
+
+Everything eases in and out; nothing is drawn in the tree view, for a feed without `solver`, or with `"known": false`.
+
+```json
+{
+  "solver": {
+    "known": true, "planned_at": "2026-01-01T00:00:30Z", "method": "exact", "objective": "cost", "mode": "observe",
+    "types": [{"instance_type": "m8i.4xlarge", "existing": 3, "keep": 2, "add": 0, "release": 1, "held": 2},
+              {"instance_type": "m8g.4xlarge", "existing": 0, "keep": 0, "add": 2, "release": 0, "held": 0}],
+    "nodes": [{"worker_id": "0d1f...", "instance_type": "m8i.4xlarge", "release": true, "ahead": false, "holds_work": false, "ready": true}]
+  }
+}
+```
+
+`nodes[].worker_id` is the Gradient worker's id (the body the marks are drawn on; a node without a worker body is not drawn), `method` `exact` or the planner's fallback (the lattice turns warmer for a fallback).
+
 ## List
 
 `l` opens the list of every selectable body at the left edge: the server, the Gradient workers, the fleet's slurm nodes, the evaluations, the merge queues the fleet feed serves (one per GitHub-connected project: its depth as the state, the head entry as the detail) and the pull requests waiting at them (a ship each: its number and title, its state's word, its queue, place and author), the caches and the substituter beacons, one row each in an aligned grid with the kind's glyph in the body's colour (a sun, a ring with a body on it, a crescent, a body with its orbit, a stack, a beacon, a dot), its kind, name, state and a one-line detail (jobs, cpu, build counts, the last substitution). Builds join the list only while a filter narrows them, at most 200 at a time, so thousands of dots never flood it. Typing filters (every word must appear in the row; `kind:moon` keeps one kind), `↑`/`↓` move the cursor (`j`/`k` once `Tab` has left the box, `/` returns to it), `Enter` or a click on a row locks the camera on that body and makes it the highlighted one (a moon also becomes the control server's node), `Esc` closes. While the controls panel or the list is open, and always in the tree view, the picked body (the list's row, or the one the camera follows after a click on it or Enter on its row; never the one under the pointer) wears an animated marker: a ring of four turning ticks with a breathing inner ring and glow; the server the camera rests on when nothing is picked wears none, and the bare view (no panel open) shows no marker.

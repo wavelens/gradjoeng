@@ -161,6 +161,8 @@ var lean := false
 var topology := Topology.new()
 ## What the fleet's machines cost (the feed's `cost` object; unknown without one).
 var cost := Cost.new()
+## The node planner's newest plan (the feed's `solver` object; unknown without one).
+var solver := Solver.new()
 var polled_at := ""
 var label := ""
 ## The project this instance builds, as the feed names it (`project`, else its `label`): the
@@ -212,6 +214,7 @@ static func parse(snapshot: Variant) -> Fleet:
 	fleet.last_error = str(snapshot.get("last_error", ""))
 	fleet.topology = Topology.parse(snapshot)
 	fleet.cost = Cost.parse(snapshot.get("cost"))
+	fleet.solver = Solver.parse(snapshot.get("solver"))
 	for row in _rows(snapshot.get("nodes")):
 		var host := Host.new()
 		host.name = str(row.get("name", ""))

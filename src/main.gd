@@ -1152,6 +1152,7 @@ func _on_fleet(snapshot: Fleet, star: StarSystem) -> void:
 	star.fleet_moons.set_parents(snapshot.topology.parents(star.world))
 	star.fleet_moons.observe(snapshot, Time.get_unix_time_from_system())
 	star.build_links.observe(snapshot, star.world.evaluations, star.world.time)
+	star.solver_show.observe(snapshot.solver, star.world.time)
 	star.world.observe_substitutions(snapshot.substitutions, snapshot.substitution_sources)
 	star.world.observe_cached(snapshot.cached)
 	star.world.observe_evaluations(snapshot.evaluations)

@@ -59,6 +59,8 @@ var fleet_moons: FleetMoons:
 		world.moons = value
 ## The activity links from the evaluations to the fleet hosts building for them (from the fleet feed).
 var build_links := BuildLinks.new()
+## The node planner's show (from the fleet feed's `solver`).
+var solver_show := SolverShow.new()
 ## The queued pull requests' links to their evaluations, workers and hosts (PrLinks).
 var pr_links := PrLinks.new()
 ## What each evaluation builds, from the API (names the evaluations; none with private names hidden).
@@ -101,6 +103,7 @@ func _init(p_index: int = 0, p_options: Cli.Connection = null) -> void:
 	view.build_links = build_links
 	view.merge_queues = merge_queues
 	view.pr_links = pr_links
+	view.solver = solver_show
 	world.links = build_links
 	world.title = title_of("", index, options.url)
 	add_child(view)
@@ -200,6 +203,14 @@ func tick(delta: float, step: float, paused: bool, parents_every: int) -> void:
 			cost_ledger.step(fleet.cost, fleet, _cost_seconds)
 		_cost_seconds = 0.0
 	build_links.update(step)
+	solver_show.update(step)
+	if not solver_show.ghosts.is_empty():
+		var centre := World.server_position()
+		var angles := []
+		for worker in world.workers.values():
+			if not worker.is_proxy_worker:
+				angles.append(atan2(worker.position.z - centre.z, worker.position.x - centre.x))
+		solver_show.place(angles, world.worker_ring, centre, step)
 	pr_links.observe(queue_bodies, fleet, world, build_links, world.time)
 	pr_links.update(step)
 	if details:
