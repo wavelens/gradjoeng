@@ -283,7 +283,23 @@ func tint(color: Color) -> Color:
 
 
 func transmit(transmission: Transmission) -> void:
-	lens.material.set_shader_parameter("glitch", transmission.glitch)
+	lens.material.set_shader_parameter("glitch", transmission.lens)
+	if not is_equal_approx(transmission.screen_fx, _screen_fx):
+		set_screen_fx(transmission.screen_fx)
+
+
+## How much the lens moves the picture (0 a still screen, 1 the strongest): the rows' sideways
+## wobble and the grain that changes with every frame; the tears come through transmit().
+## What does not move stays whatever the scale: the barrel, the fringe, the vignette, the scan lines.
+const LENS_JITTER := 0.5
+const LENS_GRAIN := 0.045
+var _screen_fx := -1.0
+
+
+func set_screen_fx(scale: float) -> void:
+	_screen_fx = clampf(scale, 0.0, 1.0)
+	lens.material.set_shader_parameter("jitter", LENS_JITTER * _screen_fx)
+	lens.material.set_shader_parameter("grain", LENS_GRAIN * sqrt(_screen_fx))
 
 
 ## Where the view sits in the world (its system's place): the batches draw there (SpriteBatch).

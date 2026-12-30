@@ -25,6 +25,21 @@ var reconnecting := 0.0
 ## How long the API's answers take now (seconds); from SLOW_FROM the link says LINK SLOW with it.
 var round_trip := 0.0
 const SLOW_FROM := 2.0
+## What the screen shows of the interference (`lens`, the lens shader's glitch): not the level
+## itself, which a busy stream holds at its cap for as long as it is busy, but a burst of it: BURST
+## seconds long, when the link's state changes (lost, back, slow, no longer slow) or the
+## interference is at BURST_FROM or more, and never within BURST_REST seconds of the burst
+## before. Its strength is the level's times `screen_fx` (SCREEN_FX by default; 0 is a still
+## screen, 1 the strongest).
+const BURST := 0.2
+const BURST_REST := 10.0
+const BURST_FROM := 0.2
+const SCREEN_FX := 0.4
+var lens := 0.0
+var screen_fx := SCREEN_FX
+var _clock := 0.0
+var _burst := -INF
+var _state := [true, false, false]
 
 
 ## Whether the link answers, but late.
@@ -57,6 +72,12 @@ func update(dt: float) -> void:
 	_frame_clock = fmod(_frame_clock, 1.0)
 	_interference *= pow(INTERFERENCE_DECAY, dt)
 	glitch = _interference
+	_clock += dt
+	var state := [connected, slow(), reconnecting > 0.0]
+	if (state != _state or _interference >= BURST_FROM) and _clock - _burst >= BURST_REST:
+		_burst = _clock
+	_state = state
+	lens = maxf(_interference, BURST_FROM) * screen_fx if _clock - _burst < BURST else 0.0
 	if dt > 0.0:
 		bits_per_second += (_received * 8.0 / dt - bits_per_second) * (1.0 - exp(-dt / RATE_SMOOTHING))
 		_received = 0

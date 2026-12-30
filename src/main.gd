@@ -55,6 +55,8 @@ var file_source: FileSource:
 	get:
 		return system.file_source
 var rig: CameraRig
+## How much the screen moves by itself (`--screen-fx`, `--calm`): the lens and the camera's shake.
+var screen_fx := Transmission.SCREEN_FX
 var view: WorldView:
 	get:
 		return system.view
@@ -218,6 +220,9 @@ func _ready() -> void:
 		add_child(child)
 	for index in options.pairs.size():
 		_add_system(StarSystem.new(index, options.pairs[index]))
+	screen_fx = options.screen_fx
+	for star in systems:
+		star.transmission.screen_fx = screen_fx
 	moon_overlay = MoonOverlay.new()
 	moon_overlay.host_selected.connect(_on_host_selected)
 	hud.attach_overlay(moon_overlay)
@@ -397,7 +402,7 @@ func _process(delta: float) -> void:
 	rig.lift = flight.lift()
 	rig.bottom_cut = 0.0 if flat or TreeLayout.blend > 0.0 else hud.band_inset() / maxf(get_viewport().get_visible_rect().size.y, 1.0)
 	_auto_fit()
-	rig.follow(world.shake, delta)
+	rig.follow(world.shake * screen_fx, delta)
 	_poll_lever(Time.get_ticks_msec() / 1000.0)
 	for star in systems:
 		star.world.view_heading = Spacing.turn(star.world.view_heading, rig.heading(), delta, HEADING_TURN)

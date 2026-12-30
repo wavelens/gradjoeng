@@ -139,3 +139,12 @@ func test_a_retired_option_is_ignored_with_its_value_instead_of_failing() -> voi
 	equal(Cli.parse(["--file", "x", "--dot-ratio=auto"]).ignored, ["--dot-ratio"], "the = form too")
 	equal(Cli.parse(["--dot-ratio", "100", "--file", "x"]).error, "", "wherever it sits")
 	check(Cli.parse(["--file", "x", "--no-such-option", "1"]).error.begins_with("unknown option"), "an unknown option still fails")
+
+
+func test_the_screen_effects_have_a_scale_and_a_switch() -> void:
+	near(Cli.parse(["--file", "x"]).screen_fx, Transmission.SCREEN_FX)
+	near(Cli.parse(["--file", "x", "--screen-fx", "0.8"]).screen_fx, 0.8)
+	near(Cli.parse(["--file", "x", "--calm"]).screen_fx, 0.0)
+	check(Cli.parse(["--file", "x", "--screen-fx", "3"]).error != "")
+	check(Cli.parse(["--file", "x", "--screen-fx", "lots"]).error != "")
+	equal(Cli.parse(["--file", "x", "--screen-fx", "0"]).error, "")

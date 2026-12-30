@@ -5,7 +5,7 @@
 class_name Cli
 extends RefCounted
 
-const USAGE := "usage: gradjoeng (--file FILE | --url URL) [--token-file FILE | --token TOKEN] [--hide-private-names] [--poll SECONDS] [--fleet-url URL] [--fleet-poll SECONDS] [--control-url URL] [--control-poll SECONDS] [--events-url URL] [--url URL [--token-file FILE | --token TOKEN] [...]]... [--speed SPEED] [--size WIDTHxHEIGHT] [--banner DECT] [--fullscreen] [--flat|--tree]"
+const USAGE := "usage: gradjoeng (--file FILE | --url URL) [--token-file FILE | --token TOKEN] [--hide-private-names] [--screen-fx 0..1 | --calm] [--poll SECONDS] [--fleet-url URL] [--fleet-poll SECONDS] [--control-url URL] [--control-poll SECONDS] [--events-url URL] [--url URL [--token-file FILE | --token TOKEN] [...]]... [--speed SPEED] [--size WIDTHxHEIGHT] [--banner DECT] [--fullscreen] [--flat|--tree]"
 ## The feeds a bridge serves beside the Gradient API, under the one `--url`, unless given on their own.
 const FLEET_PATH := "/fleet"
 const CONTROL_PATH := "/control"
@@ -29,6 +29,8 @@ var control_url := ""
 var control_poll := 5.0
 var events_url := ""
 var flat := false
+## How much the screen moves by itself (the lens's tears, wobble and grain, the camera's shake): 0 a still screen, 1 the strongest.
+var screen_fx := Transmission.SCREEN_FX
 var error := ""
 ## Options of earlier versions that are accepted and do nothing (each named once at start).
 var ignored: Array[String] = []
@@ -114,6 +116,8 @@ static func parse(arguments: PackedStringArray) -> Cli:
 			options.fullscreen = true
 		elif flag == "--flat" or flag == "--tree":
 			options.flat = true
+		elif flag == "--calm":
+			options.screen_fx = 0.0
 		elif flag == "--hide-private-names":
 			pair.hide_private_names = true
 		elif RETIRED.has(flag.get_slice("=", 0)):
@@ -179,6 +183,11 @@ func _assign(flag: String, value: String, pair: Connection) -> void:
 			pair.token_file = value
 		"--speed":
 			speed = _read_positive_number(flag, value)
+		"--screen-fx":
+			var scale := value.to_float()
+			if not value.is_valid_float() or not is_finite(scale) or scale < 0.0 or scale > 1.0:
+				error = "--screen-fx needs a number from 0 to 1"
+			screen_fx = scale
 		"--poll":
 			pair.poll = _read_positive_number(flag, value)
 		"--banner":

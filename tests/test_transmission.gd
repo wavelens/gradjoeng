@@ -136,3 +136,53 @@ class FakeRequest:
 
 	func cancel_request() -> void:
 		pass
+
+
+func test_a_busy_stream_tears_the_screen_in_rare_short_bursts_not_all_the_time() -> void:
+	var transmission := Transmission.new()
+	var torn := 0.0
+	var longest := 0.0
+	var run := 0.0
+	var strongest := 0.0
+	var dt := 1.0 / 60.0
+	for frame in 60 * 120:  # two minutes of a stream that holds the interference at its cap
+		transmission.receive(1000)
+		transmission.update(dt)
+		if frame > 120:
+			check(transmission.glitch >= 0.2, "the link's own level stays what it was")
+		if transmission.lens > 0.0:
+			torn += dt
+			run += dt
+			longest = maxf(longest, run)
+			strongest = maxf(strongest, transmission.lens)
+		else:
+			run = 0.0
+	check(torn > 0.0, "it still tears now and then")
+	check(torn <= 120.0 * 0.03, "at most three seconds in a hundred: %.2f s of 120" % torn)
+	check(longest <= Transmission.BURST + 2.0 * dt, "a burst is short: %.2f s" % longest)
+	check(strongest <= Transmission.INTERFERENCE_CAP * Transmission.SCREEN_FX + 1e-6, "and scaled down")
+
+
+func test_a_change_of_the_links_state_is_one_burst_and_a_calm_screen_never_tears() -> void:
+	var transmission := Transmission.new()
+	for frame in 600:
+		transmission.update(0.05)
+	near(transmission.lens, 0.0)
+	transmission.round_trip = 3.0  # the link turns slow
+	transmission.update(0.05)
+	check(transmission.lens > 0.0, "the change shows")
+	var bursts := 0
+	var was := true
+	for frame in 20 * 60:  # a minute of staying slow
+		transmission.update(0.05)
+		if transmission.lens > 0.0 and not was:
+			bursts += 1
+		was = transmission.lens > 0.0
+	equal(bursts, 0, "staying slow is no reason to tear")
+	var calm := Transmission.new()
+	calm.screen_fx = 0.0
+	for frame in 600:
+		calm.receive(1000)
+		calm.connected = frame % 100 < 50
+		calm.update(0.05)
+		near(calm.lens, 0.0)
