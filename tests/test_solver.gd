@@ -503,3 +503,24 @@ func test_a_resize_is_marked_only_beside_a_released_worker_that_has_a_body() -> 
 	view._solver_machine(world, [{"id": "w3", "at": here, "mark": show.marks["w3"], "weight": 1.0, "angle": 0.0}], 1.0, 1.0)
 	equal(view.ribbons._count, 0, "a worker the plan keeps wears nothing")
 	view.free()
+
+
+func test_the_home_rings_are_centred_on_the_sun_on_the_screen_wherever_the_sun_stands_in_the_frame() -> void:
+	var centre := World.server_position()
+	# [the eye, what the camera looks at]: the sun in the middle of the frame, low in it (a close camera on a body above it), to a side, from above, from the plane
+	for look in [[Vector3(0.0, 9.0, 41.0), centre], [Vector3(0.0, 9.0, 41.0), Vector3(0.0, 14.0, 0.0)], [Vector3(60.0, 55.0, 80.0), Vector3(-30.0, 0.0, 10.0)],
+			[Vector3(0.0, 200.0, 0.5), centre], [Vector3(10.0, 0.5, -70.0), Vector3(0.0, 6.0, 0.0)]]:
+		var eye: Vector3 = look[0]
+		var forward: Vector3 = (look[1] - eye).normalized()
+		var right := forward.cross(Vector3.UP).normalized()
+		var up := right.cross(forward).normalized()
+		var depth := (centre - eye).dot(forward)
+		var sun := Vector2((centre - eye).dot(right), (centre - eye).dot(up)) / depth  # on a screen one unit from the eye
+		var middle := Vector2.ZERO
+		for side in 6:
+			var point := WorldView.home_point(centre, right, up, side * TAU / 6.0 + 0.3, 8.0)
+			near((point - eye).dot(forward), depth, 1e-3, "as deep in the view as the sun's centre")
+			var spot := Vector2((point - eye).dot(right), (point - eye).dot(up)) / (point - eye).dot(forward)
+			middle += spot / 6.0
+			near(spot.distance_to(sun) * depth, 8.0, 1e-2, "every corner as far from the sun's centre on the screen: a regular figure, as wide as its radius at the sun")
+		check(middle.distance_to(sun) * depth < 1e-2, "the ring's middle is the sun's centre on the screen")

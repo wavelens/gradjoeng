@@ -558,7 +558,7 @@ func _build_links(world: World, moons: FleetMoons) -> void:
 
 
 ## The node planner (SolverShow), drawn with light only (the ribbons and the glows; no words).
-## Its home is over the sun: two hexagons above it, one for each objective's plan, turning against
+## Its home is the sun: two hexagons centred on it and facing the eye, one for each objective's plan, turning against
 ## each other in clicks past a dial of index marks, the second leaning by how far the two plans stand apart (see _solver_machine
 ## for what shows between solves). Its lattice joins the planned workers: a spoke from the sun to
 ## each, each to its neighbour and to the one after. At rest the lattice is barely there; a solve
@@ -572,15 +572,14 @@ func _build_links(world: World, moons: FleetMoons) -> void:
 ## adds nothing), and the sun to every ghost no released worker feeds. Nothing in
 ## the flat view or the tree.
 const SOLVER_HEX := [1.7, 2.05]
-## The planner's home: its two rings stand over the sun, SOLVER_RISE sun radii above its centre
-## (the plane round the sun is where the evaluations' lanes, the links and every streak are, and
-## a ring among them is not seen in a busy system), SOLVER_RINGS sun radii wide.
-const SOLVER_RISE := 1.5
-const SOLVER_RINGS := [1.0, 1.25]
+## The planner's home: its two rings are centred on the sun and lie along the screen from every side,
+## the sun in the middle of them like a hub in a gear, SOLVER_RINGS sun radii wide (just outside
+## the sun's disc).
+const SOLVER_RINGS := [1.25, 1.6]
 const SOLVER_TURN := 0.1
 const SOLVER_REST := 0.2
 ## How strong the sun's two rings show at rest.
-const SOLVER_HOME := 0.8
+const SOLVER_HOME := 1.0
 ## The least width of the planner's lines on the screen (pixels of a 720-line frame), and what a
 ## pixel of that frame spans a unit away from the eye (the camera's 38 degrees).
 const SOLVER_PIXELS := 1.5
@@ -634,32 +633,32 @@ func _solver(world: World) -> void:
 	var turn := solver.turn(now)
 	var lean := solver.lean_at(now)
 	var k := _solver_line / SOLVER_LINE
-	var home := centre + Vector3.UP * World.SUN_RADIUS * SOLVER_RISE  # over the sun, clear of what crowds the plane
-	_solver_line = solver_line(eye.distance_to(home))
+	_solver_line = solver_line(maxf(eye.distance_to(centre) - World.SUN_RADIUS * 1.1, 1.0))
+	var axes := screen_axes(centre)
 	for index in SOLVER_RINGS.size():
 		var radius: float = World.SUN_RADIUS * SOLVER_RINGS[index]
 		var phase := turn if index == 0 else -turn + PI / 6.0
-		var tilt := Basis(Vector3.RIGHT, lean) if index == 1 else Basis.IDENTITY
-		var color := _ink(tone if index == 0 else tone.lerp(Palette.SOLVER_WIRE, 0.6), level * core * (1.0 if index == 0 else 0.6))
+		var leaning := lean if index == 1 else 0.0
+		var color := _ink(tone if index == 0 else tone.lerp(Palette.SOLVER_WIRE, 0.6), level * core * (1.0 if index == 0 else 0.75))
 		for side in 6:
 			var a := phase + side * TAU / 6.0
 			var b := phase + (side + 1) * TAU / 6.0
-			var from := home + tilt * (Vector3(cos(a), 0.0, sin(a)) * radius)
-			_solver_segment(from, home + tilt * (Vector3(cos(b), 0.0, sin(b)) * radius), color, color, _solver_line * (2.2 if index == 0 else 1.4))
-			_solver_segment(from, home + tilt * (Vector3(cos(a), 0.0, sin(a)) * radius * 1.09), color, color, _solver_line * 1.4)  # a lug at each corner
+			var from := home_point(centre, axes[0], axes[1], a, radius, leaning)
+			_solver_segment(from, home_point(centre, axes[0], axes[1], b, radius, leaning), color, color, _solver_line * 1.6)
+			_solver_segment(from, home_point(centre, axes[0], axes[1], a, radius * 1.07, leaning), color, color, _solver_line * 1.4)  # a lug at each corner
 	# the index marks the rings click past: one per click of the turn, every fourth longer, the ones under the first ring's lugs lit
-	var dial: float = World.SUN_RADIUS * SOLVER_RINGS[1] * 1.16
+	var dial: float = World.SUN_RADIUS * SOLVER_RINGS[1] * 1.14
 	var wire := Palette.SOLVER_WIRE
 	for index in SolverShow.CLICKS:
 		var a := index * TAU / SolverShow.CLICKS
 		var at_lug := posmod(solver.clicks - index, SolverShow.CLICKS / 6) == 0
-		var mark := _ink(wire, level * (0.9 if at_lug else 0.28))
-		var out := Vector3(cos(a), 0.0, sin(a))
-		_solver_segment(home + out * dial, home + out * dial * (1.07 if index % 4 == 0 else 1.035), mark, mark, _solver_line * 1.2)
-	# the spend ceiling: a segmented ring that closes in and blinks while it binds the plan
+		var mark := _ink(wire, level * (0.9 if at_lug else 0.3))
+		_solver_segment(home_point(centre, axes[0], axes[1], a, dial), home_point(centre, axes[0], axes[1], a, dial * (1.07 if index % 4 == 0 else 1.035)), mark, mark, _solver_line * 1.2)
+	# the spend ceiling: a segmented ring outside the dial that blinks while it binds the plan
 	if solver.ceiling:
-		var on := fposmod(now, 0.5) < 0.3
-		_solver_circle(home, dial * 1.12, _ink(Palette.SOLVER_RELEASE, level * (1.0 if on else 0.3)), _solver_line * 1.6, 48, 0.0, true)
+		var bound := _ink(Palette.SOLVER_RELEASE, level * (1.0 if fposmod(now, 0.5) < 0.3 else 0.3))
+		for index in range(0, 48, 2):
+			_solver_segment(home_point(centre, axes[0], axes[1], index * TAU / 48.0, dial * 1.12), home_point(centre, axes[0], axes[1], (index + 1) * TAU / 48.0, dial * 1.12), bound, bound, _solver_line * 1.6)
 	# (a solve has no wave over the plane: the plane is crowded enough)
 	# the lattice
 	var vertices := []
@@ -924,6 +923,28 @@ static func packet_slot(frame: Dictionary, at: Vector3, index: int) -> Vector3:
 	var right: Vector3 = frame["right"]
 	var half: float = frame["half"]
 	return at - up * half * 1.35 + right * across * step
+
+
+## A point of the planner's home: at `angle` round the sun's centre and `radius` from it on the
+## disc through the centre that lies along the screen (`right` and `up`: the camera's own axes).
+## Every point of it is as deep in the view as the centre is, so a ring of such points is a
+## regular figure centred on the sun's centre on the screen wherever on the screen the sun
+## stands and however the frame is slid (a disc turned to face the eye instead stands off the
+## centre when the sun is off the middle of the frame). A ring leaning `lean` radians is tipped
+## about the screen's horizontal.
+static func home_point(centre: Vector3, right: Vector3, up: Vector3, angle: float, radius: float, lean: float = 0.0) -> Vector3:
+	return centre + right * cos(angle) * radius + (up * cos(lean) + right.cross(up) * sin(lean)) * sin(angle) * radius
+
+
+## The screen's right and up in the view's own space: the camera's axes, or without a camera
+## (the view outside a scene) those of a frame facing the eye.
+func screen_axes(at: Vector3) -> Array[Vector3]:
+	var camera := get_viewport().get_camera_3d() if is_inside_tree() else null
+	if camera == null:
+		var frame := host_frame(at, eye)
+		return [frame["right"], frame["up"]]
+	var turned := global_transform.basis.inverse() * camera.global_transform.basis
+	return [turned.x.normalized(), turned.y.normalized()]
 
 
 ## A square on the plane round `at`, its sides along the axes.
