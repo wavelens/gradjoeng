@@ -559,12 +559,11 @@ func _build_links(world: World, moons: FleetMoons) -> void:
 
 ## The node planner (SolverShow), drawn with light only (the ribbons and the glows; no words).
 ## Its home is the sun: two hexagons round it, one for each objective's plan, turning against
-## each other by a click when a plan lands (two when it differs from the one before) past a dial
-## of six marks, the second leaning by how far the two plans stand apart (see _solver_machine
+## each other in clicks past a dial of index marks, the second leaning by how far the two plans stand apart (see _solver_machine
 ## for what shows between solves). Its lattice joins the planned workers: a spoke from the sun to
 ## each, each to its neighbour and to the one after. At rest the lattice is barely there; a solve
-## runs over it from the sun outward (a wave on the plane, the spokes lighting along their
-## length, a spark at each worker) and settles: faint for a plan that keeps everything, bright
+## runs over it from the sun outward (the spokes lighting along their length, then the lattice)
+## and settles: faint for a plan that keeps everything, bright
 ## for one that rebalances. A worker the plan releases wears amber: a turning dashed ring, rings
 ## that leave it and motes that rise from it. A node the plan adds is a ghost hovering over a
 ## gap in the ring: an outline with nothing in it, a turning dashed ring, a tether to its place
@@ -576,18 +575,27 @@ const SOLVER_HEX := [1.7, 2.05]
 const SOLVER_TURN := 0.1
 const SOLVER_REST := 0.2
 ## How strong the sun's two rings show at rest.
-const SOLVER_HOME := 0.5
+const SOLVER_HOME := 0.8
 ## The least width of the planner's lines on the screen (pixels of a 720-line frame), and what a
 ## pixel of that frame spans a unit away from the eye (the camera's 38 degrees).
 const SOLVER_PIXELS := 1.5
-## The most a line of the planner's is wide on the screen before its part's own factor (1.6 at most): seen from close
-## a line of SOLVER_LINE would be a band.
+## The most a line of the planner's is wide on the screen (pixels), and the most lines a part may ask for: seen
+## from close a line of SOLVER_LINE would be a band.
 const SOLVER_PIXELS_MOST := 2.0
 const SOLVER_LINES_MOST := 1.6
+## Parts of the planner's show that are switched off until each is seen to be safe and in place
+## from every camera: the solve's flash, the arcs from a released worker to a ghost, the
+## instance types' tokens, and the work's packets with their lines.
+const SOLVER_FLASH := false
+const SOLVER_ARCS := false
+const SOLVER_TOKENS := false
+const SOLVER_PACKETS := false
 const SOLVER_PIXEL := 2.0 * 0.3443 / 720.0
 ## How much of a colour the additive batches take at full strength: the show's exposure and the
-## glow would turn more of it white.
+## glow would turn more of it white. No part asks for more than SOLVER_FULL of it, whatever
+## adds up (a solve's flash on a line that is already lit).
 const SOLVER_INK := 0.2
+const SOLVER_FULL := 1.2
 const SOLVER_LINE := 0.07
 const SOLVER_ARC_SEGMENTS := 24
 
@@ -610,17 +618,16 @@ func _solver(world: World) -> void:
 	if dressing <= 0.0:
 		return
 	var centre := World.server_position()
-	_solver_line = solver_line(maxf(eye.distance_to(centre) - World.SUN_RADIUS * SOLVER_HEX[1], 1.0))  # by the home's near edge
+	_solver_line = solver_line(eye.distance_to(centre))
 	var now := world.time
 	var level := SolverShow.smooth(solver.presence) * dressing
-	var strength := 0.0  # the solve's flash is off: its wave over the plane is a white band from a low camera
-	var ring := maxf(world.worker_ring, 1.0)
+	var strength := solver.strength() if SOLVER_FLASH else 0.0
 	var tone := Palette.SOLVER if solver.exact else Palette.SOLVER.lerp(Palette.SOLVER_RELEASE, 0.45)
 	var breath := 0.85 + 0.15 * sin(now * 0.9)
 	# the two objectives' plans: two rings turning against each other in clicks, the second leaning by their distance
-	var core := SOLVER_HOME * breath + solver.flash(now, 0.0) * strength * 1.0
-	var turn := solver.turn()
-	var lean := solver.lean
+	var core := minf(SOLVER_HOME * breath + solver.flash(now, 0.0) * strength * 0.4, 1.0)
+	var turn := solver.turn(now)
+	var lean := solver.lean_at(now)
 	var k := _solver_line / SOLVER_LINE
 	for index in SOLVER_HEX.size():
 		var radius: float = World.SUN_RADIUS * SOLVER_HEX[index]
@@ -631,28 +638,22 @@ func _solver(world: World) -> void:
 			var a := phase + side * TAU / 6.0
 			var b := phase + (side + 1) * TAU / 6.0
 			var from := centre + tilt * (Vector3(cos(a), 0.0, sin(a)) * radius)
-			_solver_segment(from, centre + tilt * (Vector3(cos(b), 0.0, sin(b)) * radius), color, color, _solver_line * (1.6 if index == 0 else 1.2))
+			_solver_segment(from, centre + tilt * (Vector3(cos(b), 0.0, sin(b)) * radius), color, color, _solver_line * (2.2 if index == 0 else 1.4))
 			_solver_segment(from, centre + tilt * (Vector3(cos(a), 0.0, sin(a)) * radius * 1.09), color, color, _solver_line * 1.4)  # a lug at each corner
-	# the dial the rings click past: six marks
+	# the index marks the rings click past: one per click of the turn, every fourth longer, the ones under the first ring's lugs lit
 	var dial: float = World.SUN_RADIUS * SOLVER_HEX[1] * 1.16
 	var wire := Palette.SOLVER_WIRE
-	for index in 6:
-		var a := index * TAU / 6.0
-		var mark := _ink(wire, level * 0.4)
+	for index in SolverShow.CLICKS:
+		var a := index * TAU / SolverShow.CLICKS
+		var at_lug := posmod(solver.clicks - index, SolverShow.CLICKS / 6) == 0
+		var mark := _ink(wire, level * (0.9 if at_lug else 0.28))
 		var out := Vector3(cos(a), 0.0, sin(a))
-		_solver_segment(centre + out * dial, centre + out * dial * 1.06, mark, mark, _solver_line * 1.2)
+		_solver_segment(centre + out * dial, centre + out * dial * (1.07 if index % 4 == 0 else 1.035), mark, mark, _solver_line * 1.2)
 	# the spend ceiling: a segmented ring that closes in and blinks while it binds the plan
 	if solver.ceiling:
 		var on := fposmod(now, 0.5) < 0.3
 		_solver_circle(centre, dial * 1.12, _ink(Palette.SOLVER_RELEASE, level * (1.0 if on else 0.3)), _solver_line * 1.6, 48, 0.0, true)
-	# the solve's wave over the plane
-	var front := solver.front(now)
-	if front >= 0.0:
-		var reach := lerpf(World.SUN_RADIUS * SOLVER_HEX[1], ring, front)
-		var fade := (1.0 - front) * (1.0 - front)
-		_solver_circle(centre, reach, _ink(tone, level * strength * 0.9 * fade), _solver_line * 2.6, 72)
-		_solver_circle(centre, reach * 0.9, _ink(tone, level * strength * 0.45 * fade), _solver_line * 1.5, 72)
-		_solver_circle(centre, reach * 0.8, _ink(tone, level * strength * 0.25 * fade), _solver_line, 72)
+	# (a solve has no wave over the plane: from a low camera a ring on the plane is a blade across the frame)
 	# the lattice
 	var vertices := []
 	for id in solver.marks:
@@ -671,7 +672,6 @@ func _solver(world: World) -> void:
 		var vertex: Dictionary = vertices[index]
 		var at: Vector3 = vertex["at"]
 		var weight: float = vertex["weight"] * level
-		_solver_line = solver_line(maxf(eye.distance_to(at) - WORKER_RADIUS * 4.0, 1.0))  # by this worker, so nothing near the eye is a band
 		var out := (at - centre)
 		var length := out.length()
 		if length <= 0.001:
@@ -686,17 +686,13 @@ func _solver(world: World) -> void:
 			var f0 := solver.flash(now, u0) * strength
 			var f1 := solver.flash(now, u1) * strength
 			if f0 > 0.0 or f1 > 0.0:  # the worker's own link is the spoke: only the solve's light runs along it
-				_solver_segment(from.lerp(to, u0), from.lerp(to, u1), _ink(tone, weight * f0 * 0.7), _ink(tone, weight * f1 * 0.7), _solver_line * (1.2 + 0.9 * f0), _solver_line * (1.2 + 0.9 * f1))
+				_solver_segment(from.lerp(to, u0), from.lerp(to, u1), _ink(tone, weight * f0 * 0.7), _ink(tone, weight * f1 * 0.7), _solver_line * 1.3, _solver_line * 1.3)
 		var lit := solver.flash(now, 1.0) * strength
-		var rim := rest + lit * 0.7
+		var rim := rest + lit * 0.45
 		for step in ([1, 2] if count >= 5 else [1] if count >= 3 else []):
 			var other: Dictionary = vertices[(index + step) % count]
 			var edge := _ink(tone, weight * other["weight"] * level * rim * (1.0 if step == 1 else 0.55))
-			_solver_segment(at, other["at"], edge, edge, minf(_solver_line, solver_line(maxf(eye.distance_to(other["at"]), 1.0))))
-		var spark := solver.flash(now, 1.0) * strength
-		if spark > 0.0:
-			glows.add(at, WORKER_RADIUS * (2.2 + 2.4 * spark), _ink(tone, 1.2 * spark * weight))
-			glows.add(at, WORKER_RADIUS * (1.5 + 2.0 * (1.0 - spark)), _ink(tone, 1.0 * spark * weight), Color(RING, 0.06, 0.0, 0.0))
+			_solver_segment(at, other["at"], edge, edge, _solver_line)
 	_solver_machine(world, vertices, level, k)
 	# what the plan changes
 	var released := []
@@ -704,7 +700,6 @@ func _solver(world: World) -> void:
 		var mark: SolverShow.Mark = vertex["mark"]
 		var at: Vector3 = vertex["at"]
 		var weight: float = vertex["weight"] * level
-		_solver_line = solver_line(maxf(eye.distance_to(at) - WORKER_RADIUS * 4.0, 1.0))
 		if mark.release > 0.0:
 			released.append(vertex)
 			_solver_release(at, SolverShow.smooth(mark.release) * weight, now, vertex["angle"])
@@ -720,45 +715,49 @@ func _solver(world: World) -> void:
 		if not ghost.placed:
 			continue
 		var shown := SolverShow.smooth(ghost.alpha) * level
-		_solver_line = solver_line(maxf(eye.distance_to(ghost.position) - WORKER_RADIUS * 4.0, 1.0))
 		_solver_ghost(ghost, shown, now)
 		if released.is_empty():
 			var toward := (ghost.position - centre) * Vector3(1.0, 0.0, 1.0)
-			pass  # the arcs are off for now
+			_solver_arc(centre + toward.normalized() * hub, ghost.position, 7.0, tone, Palette.SOLVER_ADD, shown, now, ghost.seed)
 		else:
 			var source: Dictionary = released[index % released.size()]
 			fed[index % released.size()] = true
 			var give: float = SolverShow.smooth(source["mark"].release) * source["weight"]
-			pass  # the arcs are off for now
+			_solver_arc(source["at"], ghost.position, 11.0, Palette.SOLVER_RELEASE, Palette.SOLVER_ADD, shown * give, now, ghost.seed)
 	for index in released.size():
 		if fed.has(index):
 			continue
 		var source: Dictionary = released[index]
 		var at: Vector3 = source["at"]
 		var give: float = SolverShow.smooth(source["mark"].release) * source["weight"] * level
-		pass  # the arcs are off for now
+		_solver_arc(at, centre + (at - centre).normalized() * hub, 7.0, Palette.SOLVER_RELEASE, tone, give, now, source["angle"] / TAU)
 
 
 ## The planner at work, between solves (SolverShow): straight, thin and on or off, a machine
 ## inside the soft scene; nothing travels. The instance types are small square tokens on a ring
 ## round the home, the dearer the larger, each with a pip per node of the type (kept, released
 ## in amber, added in the ghosts' colour). One reticle (four corner brackets facing the eye)
-## stands on the planned node under assessment and jumps to the next; while it is new a wire
-## with a right angle joins the node to its type's token; the brackets start in the machine's
-## colour and take the plan's word for the node (kept, released, ahead), and a bar over them
-## says it holds work. The work the plan has to place is packets: a square at its type's token,
-## then a wire to a node of that type for a beat (SolverShow.LINKS of them at once at most),
-## then the square at the node, then gone until its next turn; a packet the plan found no node
+## snaps shut on the planned node under assessment: a scan line crosses it, a column of marks
+## fills beside it in steps, and when it is full the brackets take the plan's word for the node
+## (kept, released, ahead); a bar over them says it holds work. While the node is under the
+## reticle its connections are there, whole and bright: its spoke to the sun and its chords to
+## the neighbours on the ring (the next and the one after, either side); they are gone when the
+## reticle moves on, and the rest of the lattice stays faint. The work the plan has to place is packets: a square at its type's token,
+## then a straight line to a node of that type for a beat (SolverShow.LINKS of them at once at
+## most), then a small square facing the eye in a slot under the node's frame (host_frame), then
+## gone until its next turn; SolverShow.PACKETS of them
+## at most, the rest of the work counted by a bar of marks at the dial; a packet the plan found no node
 ## for blinks at the dial. Its size is its job's CPUs. A type the plan adds in place of one it
-## releases wears a stack of one to three chevrons beside its token, pointing up for a dearer
-## type and down for a cheaper, and so does the reticle on a node of the released type; nothing
-## else (a count that moves, a node that starts or stops by itself) wears them.
+## releases is a resize: every released worker of the replaced type that has a body in sight
+## wears a stack of one to three chevrons beside it, pointing up for a dearer type and down for
+## a cheaper; nothing else wears them (not a count that moves, not a node that starts or stops
+## by itself, not a place without a body). The tokens and the packets are behind SOLVER_TOKENS
+## and SOLVER_PACKETS.
 func _solver_machine(world: World, vertices: Array, level: float, k: float) -> void:
 	var now := world.time
 	var centre := World.server_position()
 	var wire := Palette.SOLVER_WIRE
-	_solver_line = solver_line(maxf(eye.distance_to(centre) - World.SUN_RADIUS * SOLVER_HEX[1] * 1.6, 1.0))
-	var scale := clampf(_solver_line / SOLVER_LINE, 1.0, 3.5)
+	var scale := clampf(k, 1.0, 3.5)
 	var orbit: float = World.SUN_RADIUS * SOLVER_HEX[1] * 1.55
 	var names := solver.tokens.keys()
 	names.sort()
@@ -772,9 +771,9 @@ func _solver_machine(world: World, vertices: Array, level: float, k: float) -> v
 		by_type[type].append(vertex)
 		if vertex["id"] == solver.scan_id:
 			scanned = vertex
-	for index in names.size():
+	for index in names.size() if SOLVER_TOKENS else 0:
 		var token: SolverShow.Token = solver.tokens[names[index]]
-		if token.gone or token.shift == 0:  # for now only a type that carries a resize shows its token
+		if token.gone:
 			continue
 		var a := (index + 0.5) * TAU / names.size()
 		var at := centre + Vector3(cos(a), 0.0, sin(a)) * orbit
@@ -784,43 +783,75 @@ func _solver_machine(world: World, vertices: Array, level: float, k: float) -> v
 		var light := SolverShow.step(1.0 if token.add > 0 or assessed else 0.7 if token.keep > 0 else 0.4)
 		var color := Palette.SOLVER_ADD if token.add > 0 else Palette.SOLVER_RELEASE if token.keep == 0 and token.release > 0 else wire
 		_solver_square(at, half, _ink(color, level * light), _solver_line * 1.3)
+		labels.shield("solver:" + token.instance_type, at, half * 1.6)  # no name stands on a token
 		var pips := mini(token.existing + token.add, 12)
 		for pip in pips:
 			var tint := Palette.SOLVER_RELEASE if pip < token.release else Palette.SOLVER_ADD if pip >= token.existing else wire
 			var spot := at + Vector3(-half + (pip + 0.5) * 2.0 * half / maxf(pips, 1.0), 0.0, half + 0.3 * scale)
 			_solver_segment(spot, spot + Vector3(0.0, 0.0, 0.25 * scale), _ink(tint, level * 0.8), _ink(tint, level * 0.8), _solver_line * 1.4)
-		if token.shift != 0:  # the plan adds it in place of a smaller or a larger type
-			var toward := at - eye
-			var right := toward.cross(Vector3.UP).normalized() if toward.length() > 0.001 else Vector3.RIGHT
-			var up := right.cross(toward).normalized() if toward.length() > 0.001 else Vector3.UP
-			_solver_chevrons(at + right * (half + 0.9 * scale), right, up, 0.42 * scale, token.shift, level)
+	# a resize the plan decides: chevrons beside every released worker of the replaced type that has a body in sight, and nowhere else
+	for vertex in vertices:
+		var mark: SolverShow.Mark = vertex["mark"]
+		if mark.shift == 0 or not mark.wants_release:
+			continue
+		var frame := host_frame(vertex["at"], eye)
+		var half: float = frame["half"]
+		_solver_line = solver_line(eye.distance_to(vertex["at"]))
+		_solver_chevrons(vertex["at"] - frame["right"] * half * 1.45, frame["right"], frame["up"], half * 0.34, mark.shift, level * vertex["weight"])
 	# the one reticle, on the node under assessment
 	if not scanned.is_empty():
 		var mark: SolverShow.Mark = scanned["mark"]
 		var at: Vector3 = scanned["at"]
-		_solver_line = solver_line(maxf(eye.distance_to(at) - WORKER_RADIUS * 4.0, 1.0))
+		var since := now - solver.scanned
+		var lit := solver.readout(now)
 		var verdict := Palette.SOLVER_RELEASE if mark.wants_release else Palette.SOLVER_ADD if mark.wants_ahead else wire
-		var color := verdict if solver.decided(now) else wire.lerp(Color.WHITE, 0.5)
-		var toward := at - eye
-		var right := toward.cross(Vector3.UP).normalized() if toward.length() > 0.001 else Vector3.RIGHT
-		var up := right.cross(toward).normalized() if toward.length() > 0.001 else Vector3.UP
-		var half := maxf(WORKER_RADIUS * 2.0, 13.0 * SOLVER_PIXEL * toward.length())
+		var color := verdict if solver.decided(now) else wire
+		var frame := host_frame(at, eye)
+		var right: Vector3 = frame["right"]
+		var up: Vector3 = frame["up"]
+		var locked: float = frame["half"]
+		var half := locked * solver.lock(now)
 		var ink := _ink(color, level * 1.5)
 		for corner in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
 			var tip: Vector3 = at + right * corner.x * half + up * corner.y * half
 			_solver_segment(tip, tip - right * corner.x * half * 0.45, ink, ink, _solver_line * 1.5)
 			_solver_segment(tip, tip - up * corner.y * half * 0.45, ink, ink, _solver_line * 1.5)
-		if mark.wants_holds:  # it holds work: a bar over the brackets
-			_solver_segment(at + up * half * 1.2 - right * half * 0.3, at + up * half * 1.2 + right * half * 0.3, ink, ink, _solver_line * 1.6)
-		if mark.shift != 0 and solver.decided(now):  # its type is replaced by a larger or a smaller one
-			_solver_chevrons(at - right * half * 1.45, right, up, half * 0.34, mark.shift, level)
-	if true:
-		return  # the packets and their wires are off for now
+		if since >= SolverShow.LOCK:
+			var sweep := fposmod((since - SolverShow.LOCK) / 0.55, 1.0) * 2.0 - 1.0
+			var line := _ink(wire, level * 0.9)
+			_solver_segment(at - right * half * 0.9 + up * sweep * half * 0.9, at + right * half * 0.9 + up * sweep * half * 0.9, line, line, _solver_line)
+			for index in SolverShow.READOUT:  # the readout: a column of marks beside the brackets
+				var spot := at + right * half * 1.25 + up * half * (-0.9 + 1.8 * (index + 0.5) / SolverShow.READOUT)
+				var tick := _ink(color, level * (1.4 if index < lit else 0.25))
+				_solver_segment(spot, spot + right * half * 0.3, tick, tick, _solver_line * 1.6)
+			if mark.wants_holds:  # it holds work: a bar over the brackets
+				_solver_segment(at + up * half * 1.2 - right * half * 0.3, at + up * half * 1.2 + right * half * 0.3, ink, ink, _solver_line * 2.6)
+		# its connections, there while it is under the reticle and gone when the reticle moves on: to the sun, to its neighbours on the ring
+		var lines := _ink(wire.lerp(Color.WHITE, 0.45), level * 1.3)
+		var out := at - centre
+		if out.length() > 0.001:
+			_solver_segment(centre + out.normalized() * World.SUN_RADIUS * SOLVER_HEX[1], at - out.normalized() * WORKER_RADIUS * 1.7, lines, lines, _solver_line * 1.8)
+		var place := vertices.find(scanned)
+		var count := vertices.size()
+		var seen := {place: true}
+		for step in ([1, -1, 2, -2] if count >= 5 else [1, -1] if count >= 3 else []):
+			var other := posmod(place + step, count)
+			if seen.has(other):
+				continue
+			seen[other] = true
+			_solver_segment(at, vertices[other]["at"], lines, lines, _solver_line * (1.8 if absi(step) == 1 else 1.3))
+	if not SOLVER_PACKETS:
+		return
+	# the work beyond the packets shown: one bar at the dial, a mark for each step of how much
+	for index in solver.hidden():
+		var spot := centre + Vector3(-1.0, 0.0, 0.0) * World.SUN_RADIUS * SOLVER_HEX[1] * 1.3 + Vector3(0.0, 0.0, (index - 1.5) * 0.5 * scale)
+		_solver_segment(spot, spot + Vector3(-0.9 * scale, 0.0, 0.0), _ink(wire, level * 1.2), _ink(wire, level * 1.2), _solver_line * 1.6)
 	# the packets
 	var keys := solver.packets.keys()
 	keys.sort()
 	var waiting := {}
 	var links := 0
+	var landed := {}
 	var unplaced := 0
 	for key in keys:
 		var packet: SolverShow.Packet = solver.packets[key]
@@ -851,9 +882,41 @@ func _solver_machine(world: World, vertices: Array, level: float, k: float) -> v
 			_solver_square(rest, half, ink, _solver_line * 1.6)
 		if SolverShow.linked(phase) and links < SolverShow.LINKS:
 			links += 1
-			_solver_wire(SolverShow.route(rest, host["at"]), _ink(wire, level * 0.7), _solver_line)
-		if SolverShow.landed_at(phase):
-			_solver_square(host["at"] + Vector3(0.0, 0.0, WORKER_RADIUS * 2.2), half, ink, _solver_line * 1.6)
+			_solver_segment(rest, host["at"], _ink(wire, level * 0.7), _ink(wire, level * 0.7), _solver_line)
+		if SolverShow.landed_at(phase):  # at the node: a small square facing the eye, in a slot under the node's frame
+			var slot: int = landed.get(host["id"], 0)
+			landed[host["id"]] = slot + 1
+			var frame := host_frame(host["at"], eye)
+			var small: float = frame["half"] * 0.2
+			var spot := packet_slot(frame, host["at"], slot)
+			var across: Vector3 = frame["right"] * small
+			var upward: Vector3 = frame["up"] * small
+			var corners: Array[Vector3] = [spot - across - upward, spot + across - upward, spot + across + upward, spot - across + upward]
+			for side in 4:
+				_solver_segment(corners[side], corners[(side + 1) % 4], ink, ink, _solver_line * 1.4)
+
+
+## The frame the planner's marks on a node hang on: centred on the node's body where it is drawn
+## and facing the eye, so it frames the body from any side and at any zoom ({right, up, half}:
+## the screen's right and up there, and half its side: twice the body's radius, or wider so that
+## it is never under 13 pixels on the screen).
+static func host_frame(at: Vector3, from_eye: Vector3) -> Dictionary:
+	var toward := at - from_eye
+	var right := toward.cross(Vector3.UP)
+	right = right.normalized() if right.length() > 0.001 else Vector3.RIGHT
+	var up := right.cross(toward)
+	up = up.normalized() if up.length() > 0.001 else Vector3.UP
+	return {"right": right, "up": up, "half": maxf(WORKER_RADIUS * 2.0, 13.0 * SOLVER_PIXEL * toward.length())}
+
+
+## Where the `index`-th packet at a node stands: in a row under the node's frame, centred on it.
+static func packet_slot(frame: Dictionary, at: Vector3, index: int) -> Vector3:
+	var step: float = frame["half"] * 0.55
+	var across: float = [0.0, -1.0, 1.0, -2.0, 2.0][clampi(index, 0, 4)]
+	var up: Vector3 = frame["up"]
+	var right: Vector3 = frame["right"]
+	var half: float = frame["half"]
+	return at - up * half * 1.35 + right * across * step
 
 
 ## A square on the plane round `at`, its sides along the axes.
@@ -877,17 +940,11 @@ func _solver_chevrons(at: Vector3, right: Vector3, up: Vector3, size: float, ste
 		_solver_segment(tip + right * size - up * way * size * 0.6, tip, ink, ink, _solver_line * 1.6)
 
 
-## A wire (SolverShow.route), whole.
-func _solver_wire(path: PackedVector3Array, color: Color, width: float) -> void:
-	for index in path.size() - 1:
-		_solver_segment(path[index], path[index + 1], color, color, width)
-
-
 ## A colour for the additive batches at `amount` (0 nothing, 1 full): the palette's colour made
 ## linear (the batches write it into a scene with the show's exposure) at SOLVER_INK.
 static func _ink(color: Color, amount: float) -> Color:
 	var linear := color.srgb_to_linear()
-	return Color(linear.r, linear.g, linear.b, maxf(amount, 0.0) * SOLVER_INK)
+	return Color(linear.r, linear.g, linear.b, clampf(amount, 0.0, SOLVER_FULL) * SOLVER_INK)
 
 
 ## A circle on the plane round `at`.
@@ -937,7 +994,7 @@ func _solver_ghost(ghost: SolverShow.Ghost, amount: float, now: float) -> void:
 ## An arc from `from` to `to`, lifted `lift` over the plane at its middle: a still line from the
 ## one colour to the other (nothing runs along it).
 func _solver_arc(from: Vector3, to: Vector3, lift: float, color_from: Color, color_to: Color, amount: float, _now: float, _seed: float) -> void:
-	if amount <= 0.003:
+	if amount <= 0.003 or not SOLVER_ARCS:
 		return
 	var control := (from + to) * 0.5 + Vector3.UP * lift * 2.0
 	var before := from
@@ -949,10 +1006,10 @@ func _solver_arc(from: Vector3, to: Vector3, lift: float, color_from: Color, col
 		before = point
 
 
-## A segment of the planner's, `width` given against the line's width of the moment (_solver_line):
-## each end is as wide as that many lines seen from where that end is, so a segment that comes
-## near the eye stays a line there (SOLVER_PIXELS to SOLVER_PIXELS_MOST pixels a line) instead
-## of the band its far end's width would make of it.
+## A segment of the planner's, `width` given against the line's width of the moment (_solver_line)
+## and SOLVER_LINES_MOST lines at most: each end is as wide as that many lines seen from where
+## that end is, so a segment that comes near the eye stays a line there (SOLVER_PIXELS to
+## SOLVER_PIXELS_MOST pixels a line) instead of the band its far end's width would make of it.
 func _solver_segment(from: Vector3, to: Vector3, color_from: Color, color_to: Color, width: float, _width_to: float = -1.0) -> void:
 	var lines := minf(width / _solver_line, SOLVER_LINES_MOST) if _solver_line > 0.0 else 1.0
 	ribbons.segment(from, to, color_from, color_to, lines * solver_line(eye.distance_to(from)), lines * solver_line(eye.distance_to(to)))

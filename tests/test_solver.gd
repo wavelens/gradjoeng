@@ -190,10 +190,26 @@ func test_a_live_shaped_feed_marks_its_workers_and_draws_on_them() -> void:
 	view.free()
 
 
-func test_the_lines_keep_a_width_on_the_screen_from_far_away() -> void:
-	var far := WorldView.solver_line(240.0)
-	check(far > WorldView.SOLVER_LINE * 3.0, "a far system's lines are widened")
-	near(far / 240.0 / WorldView.SOLVER_PIXEL, WorldView.SOLVER_PIXELS, 1e-3, "to the least pixels")
+func test_a_line_is_never_a_band_from_close_nor_a_hair_from_far() -> void:
+	for distance in [1.0, 5.0, 20.0, 82.0, 240.0, 900.0]:
+		var pixels: float = WorldView.solver_line(distance) / (WorldView.SOLVER_PIXEL * distance)
+		check(pixels >= WorldView.SOLVER_PIXELS - 1e-4 and pixels <= WorldView.SOLVER_PIXELS_MOST + 1e-4, "%.1f px at %d" % [pixels, distance])
+
+
+func test_every_segment_is_as_wide_as_each_end_is_far_from_the_eye() -> void:
+	var view := WorldView.new()
+	view.with_environment = false
+	view.eye = Vector3(0.0, 0.0, 10.0)
+	view._solver_line = WorldView.solver_line(200.0)
+	view.ribbons.begin()
+	view._solver_segment(Vector3(0.0, 0.0, 8.0), Vector3(0.0, 0.0, -400.0), Color.WHITE, Color.WHITE, view._solver_line * 50.0)
+	var near_width: float = view.ribbons._buffer[2]
+	var far_width: float = view.ribbons._buffer[6]
+	var most := WorldView.SOLVER_LINES_MOST * WorldView.SOLVER_PIXELS_MOST
+	check(near_width / (WorldView.SOLVER_PIXEL * 2.0) <= most + 1e-3, "two units from the eye it is still a few pixels, whatever was asked")
+	check(far_width / (WorldView.SOLVER_PIXEL * 410.0) <= most + 1e-3)
+	check(far_width > near_width * 20.0, "the far end is wider in the world so that it is as wide on the screen")
+	view.free()
 
 
 ## A feed with work to place and both objectives' plans.
@@ -251,24 +267,27 @@ func test_every_packet_is_a_job_of_the_plan_and_every_token_a_type() -> void:
 	equal(show.jobs, 501)
 
 
-func test_the_rings_click_when_a_plan_lands_and_again_when_it_differs() -> void:
-	var show := SolverShow.new()
-	show.observe(Fleet.parse(feed("a", false)).solver, 0.0)
-	equal(show.clicks, 1)
+func test_the_rings_turn_in_clicks_all_the_time_faster_with_a_plan_that_changes_more() -> void:
+	var calm := SolverShow.new()
+	calm.observe(Fleet.parse(feed("a", false)).solver, 0.0)
+	var busy := SolverShow.new()
+	var changing := working_feed()
+	changing["solver"]["planned_per_hour"] = 2.0
+	busy.observe(Fleet.parse(changing).solver, 0.0)
 	for step in 100:
-		show.update(0.05, step * 0.05)
-	equal(show.clicks, 1, "nothing turns between plans")
-	show.observe(Fleet.parse(feed("b", false)).solver, 5.0)
-	equal(show.clicks, 2, "the same plan again: one click")
-	show.observe(Fleet.parse(feed("c", true)).solver, 6.0)
-	equal(show.clicks, 4, "a plan that differs: two")
-	near(show.turn(), 4.0 * TAU / SolverShow.CLICKS)
-	near(show.lean, 0.0)
-	show.observe(Fleet.parse(working_feed()).solver, 7.0)
-	near(show.lean, SolverShow.step(4.0 / 6.0, SolverShow.LEAN_STEPS) * SolverShow.LEAN)
+		calm.update(0.05, step * 0.05)
+		busy.update(0.05, step * 0.05)
+	check(calm.clicks >= 5 and busy.clicks > calm.clicks * 2)
+	near(SolverShow.snap(0.0), 0.0)
+	check(SolverShow.snap(0.7) > 1.0, "a click passes its mark")
+	near(SolverShow.snap(1.0), 1.0)
+	near(calm.turn(calm.clicked + SolverShow.CLICK), calm.clicks * TAU / SolverShow.CLICKS, 1e-4, "and stands on it")
+	near(calm.turn(calm.clicked + SolverShow.CLICK + 0.3), calm.clicks * TAU / SolverShow.CLICKS, 1e-4, "still between clicks")
+	near(busy.lean_at(100.0), SolverShow.LEAN, 1e-4, "plans far apart lean the second ring all the way")
+	near(calm.lean_at(100.0), 0.0)
 
 
-func test_the_reticle_jumps_round_the_planned_nodes_and_to_one_that_changed() -> void:
+func test_the_reticle_goes_round_the_planned_nodes_and_jumps_to_one_that_changed() -> void:
 	var show := SolverShow.new()
 	show.observe(Fleet.parse(feed("a", false)).solver, 0.0)
 	var seen := {}
@@ -278,8 +297,12 @@ func test_the_reticle_jumps_round_the_planned_nodes_and_to_one_that_changed() ->
 		show.update(0.05, time)
 		seen[show.scan_id] = true
 	equal(seen.size(), 3, "every planned node gets its turn")
-	check(not show.decided(show.scanned) and show.decided(show.scanned + SolverShow.VERDICT + 0.01))
-	check(show.wired(show.scanned) and not show.wired(show.scanned + show.dwell_of(show.scan_id)))
+	near(show.lock(show.scanned), 2.6)
+	near(show.lock(show.scanned + SolverShow.LOCK), 1.0)
+	equal(show.readout(show.scanned), 0)
+	check(not show.decided(show.scanned + SolverShow.LOCK + 0.01))
+	equal(show.readout(show.scanned + show.dwell_of(show.scan_id) - 0.05), SolverShow.READOUT)
+	check(show.decided(show.scanned + show.dwell_of(show.scan_id) - 0.05))
 	check(show.dwell_of("w1") > show.dwell_of("w2"), "longer on a node that holds work")
 	show.observe(Fleet.parse(feed("b", true)).solver, time)  # w2 is now released
 	equal(show.urgent, ["w2"])
@@ -292,6 +315,40 @@ func test_the_reticle_jumps_round_the_planned_nodes_and_to_one_that_changed() ->
 	equal(show.scan_id, "w2", "the node whose word changed is next")
 
 
+func test_the_node_under_the_reticle_has_its_connections_and_no_other_node_has() -> void:
+	var world := World.new()
+	var loads := {}
+	for index in 6:
+		loads["n%d" % index] = 20.0
+	world.apply(Effects.WorkersConnected.new(loads))
+	for step in 40:
+		world.update(0.1)
+	var nodes := []
+	for index in 6:
+		nodes.append({"worker_id": "n%d" % index, "instance_type": "big.a", "release": false, "holds_work": false})
+	var solver := Fleet.parse({"polled_at": "x", "solver": {"known": true, "planned_at": "p", "nodes": nodes,
+		"types": [{"instance_type": "big.a", "existing": 6, "keep": 6, "add": 0, "release": 0, "price_per_hour": 1.0}]}}).solver
+	var show := SolverShow.new()
+	show.observe(solver, world.time)
+	show.update(0.1, world.time)
+	var view := WorldView.new()
+	view.with_environment = false
+	view.solver = show
+	view.eye = Vector3(0.0, 120.0, 180.0)
+	var vertices := []
+	for id in show.marks:
+		vertices.append({"id": id, "at": world.workers[id].position, "mark": show.marks[id], "weight": 1.0, "angle": 0.0})
+	world.time = show.scanned + 0.01  # before it locks: no scan line, no readout yet
+	view.ribbons.begin()
+	view._solver_machine(world, vertices, 1.0, 1.0)
+	var with_node: int = view.ribbons._count
+	show.scan_id = "none"
+	view.ribbons.begin()
+	view._solver_machine(world, vertices, 1.0, 1.0)
+	equal(with_node - view.ribbons._count, 8 + 1 + 4, "the brackets, the spoke to the sun and four chords to its neighbours")
+	view.free()
+
+
 func test_a_packet_stands_at_its_token_then_its_line_is_there_then_it_stands_at_the_node() -> void:
 	check(SolverShow.waiting(0.1) and not SolverShow.linked(0.1) and not SolverShow.landed_at(0.1))
 	check(SolverShow.linked(0.45) and SolverShow.landed_at(0.45) and SolverShow.waiting(0.45))
@@ -301,10 +358,6 @@ func test_a_packet_stands_at_its_token_then_its_line_is_there_then_it_stands_at_
 	var second := SolverShow.Packet.new()
 	second.index = 1
 	check(absf(SolverShow.round_of(first, 3.0) - SolverShow.round_of(second, 3.0)) > 0.1, "the packets take turns")
-	var wire := SolverShow.route(Vector3(0, 0, 0), Vector3(10, 0, 4))
-	equal(wire.size(), 3)
-	near(wire[1].x, 10.0)
-	near(wire[1].z, 0.0)
 	near(SolverShow.step(0.3), 0.5)
 	near(SolverShow.step(0.0), 0.0)
 	near(SolverShow.step(1.0), 1.0)
@@ -319,7 +372,11 @@ func test_few_lines_are_there_at_once_however_much_work() -> void:
 	for packet in show.packets.values():
 		if SolverShow.linked(SolverShow.round_of(packet, 2.0)):
 			linked += 1
-	check(linked >= 1 and linked <= 6, "the rounds are staggered")
+	check(linked <= SolverShow.LINKS, "the rounds are staggered")
+	equal(show.packets.size(), SolverShow.PACKETS)
+	equal(show.hidden(), 4, "the rest of the work is counted in steps")
+	show.observe(Fleet.parse(working_feed()).solver, 1.0)
+	equal(show.hidden(), 0)
 	equal(SolverShow.LINKS, 3)
 
 
@@ -341,10 +398,10 @@ func test_the_machine_draws_with_work_and_types() -> void:
 	view.glows.begin()
 	view._solver(world)
 	var drawn: int = view.ribbons._count
-	check(drawn > 12 + 12 + 6 + 8, "rings with lugs, the dial, a reticle")
+	check(drawn > 12 + 12 + SolverShow.CLICKS + 8, "rings with lugs, the dial, a reticle")
 	view.ribbons.begin()
 	view._solver_machine(world, [], 1.0, 1.0)
-	check(view.ribbons._count <= 2 * 4 + 5 + 4 * 4, "the machine without a worker in sight: two tokens with their pips and four packets, nothing else")
+	equal(view.ribbons._count, 0, "the machine without a worker in sight draws nothing")
 	view.free()
 
 
@@ -397,7 +454,52 @@ func test_the_show_marks_the_added_types_token_and_the_released_nodes_and_nothin
 		equal(mark.shift, 0)
 
 
-func test_a_line_is_never_a_band_from_close_nor_a_hair_from_far() -> void:
-	for distance in [1.0, 5.0, 20.0, 82.0, 240.0, 900.0]:
-		var pixels: float = WorldView.solver_line(distance) / (WorldView.SOLVER_PIXEL * distance)
-		check(pixels >= WorldView.SOLVER_PIXELS - 1e-4 and pixels <= WorldView.SOLVER_PIXELS_MOST + 1e-4, "%.1f px at %d" % [pixels, distance])
+func test_no_part_of_the_planner_is_brighter_than_its_cap() -> void:
+	near(WorldView._ink(Color.WHITE, 50.0).a, WorldView.SOLVER_FULL * WorldView.SOLVER_INK)
+	near(WorldView._ink(Color.WHITE, -1.0).a, 0.0)
+	check(WorldView.SOLVER_FULL * WorldView.SOLVER_INK <= 0.25)
+
+
+func test_a_nodes_marks_are_centred_on_its_body_and_face_the_eye() -> void:
+	var eye := Vector3(30.0, 120.0, 180.0)
+	for at in [Vector3(40.0, 0.0, 0.0), Vector3(-25.0, 0.0, 31.0), Vector3(0.0, 0.0, -50.0), Vector3(12.0, 3.0, 44.0)]:
+		var frame := WorldView.host_frame(at, eye)
+		var toward: Vector3 = (at - eye).normalized()
+		near(frame["right"].dot(toward), 0.0, 1e-4, "the frame faces the eye")
+		near(frame["up"].dot(toward), 0.0, 1e-4)
+		near(frame["right"].dot(frame["up"]), 0.0, 1e-4)
+		var centre := Vector3.ZERO
+		for corner in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+			centre += at + frame["right"] * corner.x * frame["half"] + frame["up"] * corner.y * frame["half"]
+		check((centre / 4.0).distance_to(at) < 1e-3, "its corners are centred on the body")
+		check(frame["half"] >= WorldView.WORKER_RADIUS * 2.0, "and it is wider than the body")
+		var slot := WorldView.packet_slot(frame, at, 0)
+		near((slot - at).dot(frame["right"]), 0.0, 1e-3, "a packet stands straight under the frame")
+		check((slot - at).dot(frame["up"]) < -frame["half"], "outside it")
+		check(WorldView.packet_slot(frame, at, 1).distance_to(slot) > frame["half"] * 0.3, "the next beside it")
+
+
+func test_a_resize_is_marked_only_beside_a_released_worker_that_has_a_body() -> void:
+	var show := SolverShow.new()
+	show.observe(Fleet.parse(replacing_feed(2.0)).solver, 0.0)  # w1 and w2 are released for a type twice the price
+	var view := WorldView.new()
+	view.with_environment = false
+	view.solver = show
+	view.eye = Vector3(0.0, 120.0, 180.0)
+	var world := World.new()
+	view.ribbons.begin()
+	view._solver_machine(world, [], 1.0, 1.0)
+	equal(view.ribbons._count, 0, "no body in sight: no chevron, no token, anywhere")
+	var here := Vector3(40.0, 0.0, 0.0)
+	view.ribbons.begin()
+	view._solver_machine(world, [{"id": "w1", "at": here, "mark": show.marks["w1"], "weight": 1.0, "angle": 0.0}], 1.0, 1.0)
+	var count: int = view.ribbons._count
+	check(count >= 4, "two chevrons of two strokes beside the one body")
+	var reach: float = WorldView.host_frame(here, view.eye)["half"] * 3.0
+	for index in count:
+		var from := Vector3(view.ribbons._buffer[index * SpriteBatch.STRIDE], view.ribbons._buffer[index * SpriteBatch.STRIDE + 4], view.ribbons._buffer[index * SpriteBatch.STRIDE + 8])
+		check(from.distance_to(here) <= reach, "every stroke is at the body")
+	view.ribbons.begin()
+	view._solver_machine(world, [{"id": "w3", "at": here, "mark": show.marks["w3"], "weight": 1.0, "angle": 0.0}], 1.0, 1.0)
+	equal(view.ribbons._count, 0, "a worker the plan keeps wears nothing")
+	view.free()
