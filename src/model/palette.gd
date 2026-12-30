@@ -60,6 +60,10 @@ const LINK_PACKET := Color("78c8ff")
 const SOLVER := Color("b98cff")
 const SOLVER_ADD := Color("5dffb4")
 const SOLVER_RELEASE := Color("ffa63d")
+## The healer's mend, a failure it declined, and its station while it may not act.
+const HEALER := Color("9dffd0")
+const HEALER_DECLINE := Color("ffb347")
+const HEALER_ALARM := Color("ff3d4d")
 ## The flat view's background and ambient light, and how much saturation and brightness its
 ## colours keep.
 const FLAT_BACKGROUND := Color("14161c")

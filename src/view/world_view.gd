@@ -150,6 +150,8 @@ var build_links: BuildLinks
 var pr_links: PrLinks
 ## The node planner's show (SolverShow), from the fleet feed; null without one.
 var solver: SolverShow
+## The healer's show (HealerShow), from the fleet feed; null without one.
+var healer: HealerShow
 var comets := SpriteBatch.new(COMET_SHADER, SpriteBatch.strip(Comet.TRAIL_SEGMENTS))
 var comet_heads := SpriteBatch.new(COMET_HEAD_SHADER)
 var orbits := SpriteBatch.new(ORBIT_SHADER, SpriteBatch.strip(ORBIT_SEGMENTS))
@@ -306,6 +308,7 @@ func draw(world: World, p_eye: Vector3, moons: FleetMoons = null) -> void:
 	if not flat:
 		_links(world)
 		_solver(world)
+		_healer(world)
 		_build_links(world, moons)  # a pull request's own lanes went with its ship: it is its evaluation now
 	_orbits(world)
 	_ripples(world)
@@ -796,6 +799,132 @@ func _solver_arc(from: Vector3, to: Vector3, lift: float, color_from: Color, col
 		var point := from.lerp(control, head).lerp(control.lerp(to, head), head)
 		var glint := sin(PI * head)
 		glows.add(point, 1.15, _ink(color_from.lerp(color_to, head), 1.6 * amount * glint))
+
+
+## The healer (HealerShow), in light only. Its station hangs over the sun's pole and faces the
+## eye: a cross in a ring, the size of a small body at any zoom. Nearly dark while it watches;
+## bright in the mend's colour while it acts; with the breaker open the cross gives way to a bar
+## in red, with the hour's budget spent to a bar in amber, and the ring stays lit. Round it a dot
+## per retry the hour allows, the used ones lit, shown once one is used. A retry: a pulse with a
+## tail flies an arc from the station to the evaluation, a ring of stitches closes round it one
+## stitch at a time behind a bright needle while it tightens, and the body glows as a ring leaves
+## it. A decline: an amber ring at the evaluation that shakes sideways and dims (red for a
+## deny-list). An evaluation the view has no body for takes its cue at the sun. Nothing in the
+## flat view or the tree.
+const HEALER_PIXELS := 9.0
+const HEALER_HEIGHT := 2.3
+
+
+## The healer's station, seen from `distance`: its radius.
+static func healer_unit(distance: float) -> float:
+	return maxf(0.9, HEALER_PIXELS * SOLVER_PIXEL * maxf(distance, 0.0))
+
+
+func _healer(world: World) -> void:
+	if healer == null or not healer.any():
+		return
+	var dressing := TreeLayout.dressing()
+	if dressing <= 0.0:
+		return
+	var now := world.time
+	var level := SolverShow.smooth(healer.presence) * dressing
+	var centre := World.server_position()
+	var at := centre + Vector3.UP * World.SUN_RADIUS * HEALER_HEIGHT
+	var toward := at - eye
+	var distance := toward.length()
+	var unit := healer_unit(distance)
+	var line := solver_line(distance)
+	var right := toward.cross(Vector3.UP).normalized() if distance > 0.001 else Vector3.RIGHT
+	var up := right.cross(toward).normalized() if distance > 0.001 else Vector3.UP
+	var light := healer.station(now)
+	var alarm := SolverShow.smooth(healer.alarm)
+	var spent := SolverShow.smooth(healer.spent) * (1.0 - alarm)
+	var tone := Palette.HEALER.lerp(Palette.HEALER_DECLINE, spent).lerp(Palette.HEALER_ALARM, alarm)
+	var held := maxf(alarm, spent)
+	var beat := 1.0 - 0.25 * held * (0.5 + 0.5 * sin(now * 2.4))
+	var ink := _ink(tone, level * light * beat * 1.3)
+	glows.add(at, unit * 1.7, ink, Color(RING, 0.09, 0.0, 0.0))
+	glows.add(at, unit * 3.2, _ink(tone, level * light * 0.5 * beat))
+	ribbons.segment(at - right * unit * 0.95, at + right * unit * 0.95, ink, ink, line * 3.0)
+	if held < 1.0:  # the cross's upright: gone while the station may not act
+		var upright := _ink(tone, level * light * (1.0 - held) * 1.3)
+		ribbons.segment(at - up * unit * 0.95, at + up * unit * 0.95, upright, upright, line * 3.0)
+	if healer.per_hour > 0 and (healer.used > 0 or held > 0.0):
+		for index in healer.per_hour:
+			var a := -PI / 2.0 + (index + 0.5) * TAU / healer.per_hour
+			var used := index < healer.used
+			var dot := _ink(Palette.HEALER_DECLINE if used else Palette.HEALER, level * (1.2 if used else 0.35))
+			glows.add(at + (right * cos(a) - up * sin(a)) * unit * 2.6, unit * (0.34 if used else 0.24), dot)
+	for event in healer.events:
+		var age: float = now - event.born
+		var body: Bodies.Evaluation = world.evaluations.get(event.evaluation)
+		var target: Vector3 = body.position if body != null else centre
+		var size: float = EVALUATION_RADIUS if body != null else World.SUN_RADIUS
+		var reach := maxf(size * 2.4, healer_unit(eye.distance_to(target)) * 2.2)
+		match event.kind:
+			Healer.RETRY:
+				_healer_mend(at, target, reach, age, level, line, event.seed)
+			Healer.DECLINED:
+				_healer_decline(target, reach, age, level, line, Palette.HEALER_DECLINE)
+			Healer.DENIED:
+				_healer_decline(target, reach, age, level, line, Palette.HEALER_ALARM)
+
+
+## A mend from the station at `from` to the body at `to` (`reach` the closed ring's radius).
+func _healer_mend(from: Vector3, to: Vector3, reach: float, age: float, level: float, line: float, seed: float) -> void:
+	var mint := Palette.HEALER
+	var head := HealerShow.travel(age)
+	var arrived := SolverShow.smooth((age - HealerShow.TRAVEL) / 0.5)
+	var side := (to - from).cross(Vector3.UP)
+	var control := (from + to) * 0.5 + Vector3.UP * 5.0 + (side.normalized() * 6.0 * (seed - 0.5) if side.length() > 0.001 else Vector3.ZERO)
+	if arrived < 1.0:
+		var pieces := 28
+		var before := from
+		for index in range(1, pieces + 1):
+			var t := float(index) / pieces
+			var point := from.lerp(control, t).lerp(control.lerp(to, t), t)
+			if t <= head + 1.0 / pieces:
+				var tail := clampf(1.0 - (head - t) / 0.45, 0.0, 1.0)
+				var trace := 0.18 + 1.3 * tail * tail
+				ribbons.segment(before, point, _ink(mint, level * trace * (1.0 - arrived)), _ink(mint, level * trace * (1.0 - arrived)), line * (1.5 + 3.0 * tail))
+			before = point
+		var spot := from.lerp(control, head).lerp(control.lerp(to, head), head)
+		glows.add(spot, reach * 0.9, _ink(mint.lerp(Color.WHITE, 0.5), level * 2.2 * (1.0 - arrived)))
+	var closed := HealerShow.stitch(age)
+	var shine := HealerShow.glow(age)
+	if closed > 0.0 and age < HealerShow.MEND:
+		var radius := reach * (2.1 - 1.1 * closed)
+		var leaving := 1.0 - SolverShow.smooth((age - HealerShow.TRAVEL - HealerShow.STITCH) / 1.2)
+		var turn := seed * TAU + closed * 1.2
+		var done := closed * HealerShow.STITCHES
+		for index in HealerShow.STITCHES:
+			var part := clampf(done - index, 0.0, 1.0)
+			if part <= 0.0:
+				break
+			var a := turn + index * TAU / HealerShow.STITCHES
+			var b := a + part * 0.72 * TAU / HealerShow.STITCHES
+			var middle := (a + b) * 0.5
+			var stitch := _ink(mint, level * 1.4 * leaving)
+			ribbons.segment(to + Vector3(cos(a), 0.0, sin(a)) * radius, to + Vector3(cos(middle), 0.0, sin(middle)) * radius * 1.06, stitch, stitch, line * 3.2)
+			ribbons.segment(to + Vector3(cos(middle), 0.0, sin(middle)) * radius * 1.06, to + Vector3(cos(b), 0.0, sin(b)) * radius, stitch, stitch, line * 3.2)
+		if closed < 1.0:
+			var needle := turn + done * TAU / HealerShow.STITCHES
+			glows.add(to + Vector3(cos(needle), 0.0, sin(needle)) * radius, reach * 0.5, _ink(mint.lerp(Color.WHITE, 0.6), level * 2.4))
+	if shine > 0.0:
+		glows.add(to, reach * (1.6 + 2.6 * shine), _ink(mint.lerp(Color.WHITE, 0.35), level * 2.0 * shine))
+		glows.add(to, reach * (1.2 + 3.4 * (1.0 - shine)), _ink(mint, level * 1.6 * shine), Color(RING, 0.05, 0.0, 0.0))
+
+
+## A failure the healer left alone: a ring at the body that shakes sideways and dims.
+func _healer_decline(to: Vector3, reach: float, age: float, level: float, line: float, color: Color) -> void:
+	var amount := HealerShow.fade(age) * level
+	if amount <= 0.0:
+		return
+	var right := (to - eye).cross(Vector3.UP)
+	right = right.normalized() if right.length() > 0.001 else Vector3.RIGHT
+	var at := to + right * HealerShow.shake(age) * reach * 0.45
+	_solver_circle(at, reach * 1.15, _ink(color, 1.3 * amount), line * 2.2, 20, age * 0.4, true)
+	glows.add(at, reach * 1.6, _ink(color, 0.5 * amount))
 
 
 ## The pull requests' links (PrLinks): from each ship waiting at a gate a dashed lane in the

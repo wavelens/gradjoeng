@@ -183,6 +183,27 @@ Everything eases in and out; nothing is drawn in the tree view, for a feed witho
 
 `nodes[].worker_id` is the Gradient worker's id (the body the marks are drawn on; a node without a worker body is not drawn), `method` `exact` or the planner's fallback (the lattice turns warmer for a fallback).
 
+## Healer
+
+With a fleet feed that carries a `healer` object (a service beside the instance that reads each failure and retries the ones that were the infrastructure's), the healer shows in the solar view, in light only. Its station hangs over the sun's pole, a cross in a ring that keeps its size at any zoom: nearly dark while it watches, bright while it acts. With its breaker open the cross becomes a bar and the station turns red; with the hour's retry budget spent, amber. A dot per retry the hour allows stands round it once one is used, the used ones lit.
+
+- A retry (`kind: retry`) is a mend: a pulse with a tail flies from the station to the evaluation, a ring of stitches closes round it behind a bright needle, and the body glows as it starts again.
+- A failure it looked at and left alone (`declined`: the code's own failure) is an amber ring at the evaluation that shakes and dims, without a pulse; one a deny-list refused (`denied`) the same in red.
+- One it would have retried but could not (`budget`, `breaker`) only lights the station. Other kinds play nothing.
+
+An action plays once, when the feed first lists it, and only if it is under 45 s old by the feed's own clock (`now`): what a console finds when it connects is history. An evaluation the view has no body for takes its cue at the sun. Nothing in the tree view or for a feed without `healer`.
+
+```json
+{
+  "healer": {
+    "known": true, "mode": "live", "now": 1767225600, "last_pass": 1767225570,
+    "breaker": {"open": false, "open_until": 0, "consecutive": 0},
+    "budget": {"per_hour": 12, "used": 1, "left": 11},
+    "actions": [{"at": 1767225590, "kind": "retry", "target": "build", "evaluation": "0d1f...", "id": "7c2a...", "class": "copy-back reset"}]
+  }
+}
+```
+
 ## List
 
 `l` opens the list of every selectable body at the left edge: the server, the Gradient workers, the fleet's slurm nodes, the evaluations, the merge queues the fleet feed serves (one per GitHub-connected project: its depth as the state, the head entry as the detail) and the pull requests waiting at them (a ship each: its number and title, its state's word, its queue, place and author), the caches and the substituter beacons, one row each in an aligned grid with the kind's glyph in the body's colour (a sun, a ring with a body on it, a crescent, a body with its orbit, a stack, a beacon, a dot), its kind, name, state and a one-line detail (jobs, cpu, build counts, the last substitution). Builds join the list only while a filter narrows them, at most 200 at a time, so thousands of dots never flood it. Typing filters (every word must appear in the row; `kind:moon` keeps one kind), `↑`/`↓` move the cursor (`j`/`k` once `Tab` has left the box, `/` returns to it), `Enter` or a click on a row locks the camera on that body and makes it the highlighted one (a moon also becomes the control server's node), `Esc` closes. While the controls panel or the list is open, and always in the tree view, the picked body (the list's row, or the one the camera follows after a click on it or Enter on its row; never the one under the pointer) wears an animated marker: a ring of four turning ticks with a breathing inner ring and glow; the server the camera rests on when nothing is picked wears none, and the bare view (no panel open) shows no marker.

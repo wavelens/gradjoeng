@@ -163,6 +163,8 @@ var topology := Topology.new()
 var cost := Cost.new()
 ## The node planner's newest plan (the feed's `solver` object; unknown without one).
 var solver := Solver.new()
+## The healer's state and its recent actions (the feed's `healer` object; unknown without one).
+var healer := Healer.new()
 var polled_at := ""
 var label := ""
 ## The project this instance builds, as the feed names it (`project`, else its `label`): the
@@ -215,6 +217,7 @@ static func parse(snapshot: Variant) -> Fleet:
 	fleet.topology = Topology.parse(snapshot)
 	fleet.cost = Cost.parse(snapshot.get("cost"))
 	fleet.solver = Solver.parse(snapshot.get("solver"))
+	fleet.healer = Healer.parse(snapshot.get("healer"))
 	for row in _rows(snapshot.get("nodes")):
 		var host := Host.new()
 		host.name = str(row.get("name", ""))
