@@ -60,6 +60,8 @@ const LINK_PACKET := Color("78c8ff")
 const SOLVER := Color("b98cff")
 const SOLVER_ADD := Color("5dffb4")
 const SOLVER_RELEASE := Color("ffa63d")
+## The planner's machinery: its reticle, its wires and the packets on them.
+const SOLVER_WIRE := Color("35e0ff")
 ## The healer's mend, a failure it declined, and its station while it may not act.
 const HEALER := Color("9dffd0")
 const HEALER_DECLINE := Color("ffb347")

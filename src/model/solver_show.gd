@@ -7,12 +7,22 @@ extends RefCounted
 ## What the scene shows of the node planner (Solver), as amounts that ease: no step in any of
 ## them, so nothing jumps when a plan lands. A plan with a new time is one solve: `landed` is
 ## when, and for SETTLE seconds after it the lattice between the planned nodes lights from the
-## sun outward and settles (flash()). Between solves the two rings round the sun drift apart
-## (the search), and close again as the next plan lands (drift()). A plan that changes the fleet
+## sun outward and settles (flash()). A plan that changes the fleet
 ## raises `rebalance`: a node the plan releases wears `release`, one started ahead of the queue
 ## `ahead`, and every node the plan adds is a ghost on the workers' ring, hovering in the widest
 ## gaps between the workers. A plan that keeps everything leaves all of them at rest and the
-## solve is a faint heartbeat (strength()). Pure: the view draws.
+## solve is a faint heartbeat (strength()).
+##
+## Between solves the planner is a machine at work, and everything that moves is something the
+## plan holds. Its two rings are the two objectives' plans: they turn against each other in
+## clicks (turn()), the faster the more the plan would change the spend, and the second leans
+## by how far the two plans stand apart (lean()). A reticle goes round the planned nodes one at a
+## time (scan_id, lock(), readout()), longer on one the plan releases or that holds work, and
+## jumps to a node whose word changed since the plan before. The instance types are tokens.
+## The work the plan has to place is packets (Packet): each waits on the table, tries the nodes
+## of the type the plan gives it (trial()), then runs a wire to one (route()); one the plan
+## found no node for stays and blinks. Motion here is stepped on purpose: clicks, linear runs
+## with hard stops, light in steps (step()). Pure: the view draws.
 
 ## Seconds a solve's light takes to settle, and to cross the lattice from the sun to its rim.
 const SETTLE := 3.6
@@ -23,19 +33,44 @@ const EASE := 1.4
 const GHOST_MOVE := 1.2
 ## The most ghosts drawn (a plan that adds more shows these).
 const GHOSTS := 12
-## Seconds between solves the rings' drift is measured against, and their widest drift (radians).
-const SOLVE_EVERY := 30.0
-const DRIFT := 0.52
 ## How strong a solve shows when the plan keeps everything, against one that rebalances.
 const CALM := 0.6
 ## How high a ghost hovers above the ring's plane.
 const GHOST_LIFT := 5.0
 ## Where in a gap its ghosts stand, by turn.
 const GAP_PLACES := [0.5, 0.26, 0.74]
+## Clicks in a turn of the rings, seconds between clicks at rest and with a plan that changes
+## everything, and the seconds a click takes.
+const CLICKS := 24
+const TICK := 0.8
+const TICK_FAST := 0.22
+const CLICK := 0.12
+## The widest the second ring leans (radians), in LEAN_STEPS steps.
+const LEAN := 0.7
+const LEAN_STEPS := 4
+## Seconds the reticle stays on a node, on one the plan releases or that holds work, and the
+## seconds it takes to lock.
+const DWELL := 1.3
+const DWELL_LONG := 2.3
+const LOCK := 0.16
+## Marks of a node's readout.
+const READOUT := 8
+## The most packets (a plan with more work shows these), a packet's round in seconds and the
+## parts of it: on the table, trying nodes, on the wire.
+const PACKETS := 40
+const ROUND := 7.0
+const WAIT := 0.22
+const TRIAL := 0.5
+const ARRIVE := 0.92
+## Seconds a trial stays on one node.
+const TRIAL_STEP := 0.14
+## Steps of light.
+const LIGHT_STEPS := 4
 
 
 class Mark:
 	var worker_id := ""
+	var instance_type := ""
 	var release := 0.0
 	var ahead := 0.0
 	var holds := 0.0
@@ -43,6 +78,33 @@ class Mark:
 	var wants_ahead := false
 	var wants_holds := false
 	var planned := true
+
+
+class Token:
+	var instance_type := ""
+	var existing := 0
+	var keep := 0
+	var add := 0
+	var release := 0
+	var jobs := 0.0
+	## Its price against the dearest type's (0..1).
+	var weight := 0.0
+	var alpha := 0.0
+	var gone := false
+
+
+class Packet:
+	var key := ""
+	## The size of its job against the largest (0..1), and its seconds against the longest.
+	var size := 0.0
+	var length := 0.0
+	var placed := true
+	## The instance type the plan places it on ("" when the plan names none).
+	var instance_type := ""
+	var alpha := 0.0
+	var gone := false
+	var seed := 0.0
+	var index := 0
 
 
 class Ghost:
@@ -68,6 +130,25 @@ var exact := true
 var marks := {}
 ## key -> Ghost.
 var ghosts := {}
+## instance type -> Token; key -> Packet.
+var tokens := {}
+var packets := {}
+## How many jobs the plan has to place, and how many of them are packets (PACKETS at most).
+var jobs := 0
+## The rings' clicks so far and when the last one fell; how fast they fall (0 rest, 1 fastest).
+var clicks := 0
+var clicked := -INF
+var change := 0.0
+## The second ring's lean: from, to, since.
+var lean_from := 0.0
+var lean_to := 0.0
+var leaned := -INF
+var ceiling := false
+## The node under the reticle, since when, and the nodes it goes to next out of turn.
+var scan_id := ""
+var scanned := -INF
+var urgent: Array[String] = []
+var _tick := 0.0
 var _known := false
 var _rebalances := false
 
@@ -84,6 +165,10 @@ func observe(solver: Solver, now: float) -> void:
 			mark.wants_holds = false
 		for ghost in ghosts.values():
 			ghost.gone = true
+		for token in tokens.values():
+			token.gone = true
+		for packet in packets.values():
+			packet.gone = true
 		return
 	if solver.planned_at != planned_at:
 		planned_at = solver.planned_at
@@ -101,7 +186,10 @@ func observe(solver: Solver, now: float) -> void:
 			mark = Mark.new()
 			mark.worker_id = node.worker_id
 			marks[node.worker_id] = mark
+		elif (mark.wants_release != node.release or mark.wants_holds != node.holds_work or mark.wants_ahead != node.ahead) and not urgent.has(node.worker_id):
+			urgent.append(node.worker_id)  # its word changed: the reticle goes there next
 		mark.planned = true
+		mark.instance_type = node.instance_type
 		mark.wants_release = node.release
 		mark.wants_ahead = node.ahead
 		mark.wants_holds = node.holds_work
@@ -130,10 +218,100 @@ func observe(solver: Solver, now: float) -> void:
 	for key in ghosts:
 		if not wanted.has(key):
 			ghosts[key].gone = true
+	change = solver.change()
+	ceiling = solver.ceiling_binds
+	var lean := step(solver.disagreement(), LEAN_STEPS) * LEAN
+	if not is_equal_approx(lean, lean_to):
+		lean_from = lean_at(now)
+		lean_to = lean
+		leaned = now
+	_observe_tokens(solver)
+	_observe_packets(solver)
 
 
-func update(dt: float) -> void:
+func _observe_tokens(solver: Solver) -> void:
+	var dearest := 0.0
+	for type in solver.types:
+		dearest = maxf(dearest, type.price)
+	var named := {}
+	for type in solver.types:
+		named[type.instance_type] = true
+		var token: Token = tokens.get(type.instance_type)
+		if token == null:
+			token = Token.new()
+			token.instance_type = type.instance_type
+			tokens[type.instance_type] = token
+		token.gone = false
+		token.existing = type.existing
+		token.keep = type.keep
+		token.add = type.add
+		token.release = type.release
+		token.jobs = type.jobs
+		token.weight = type.price / dearest if dearest > 0.0 else 0.0
+	for key in tokens:
+		if not named.has(key):
+			tokens[key].gone = true
+
+
+## One packet per job the plan has to place, PACKETS at most, each given the instance type the
+## plan places jobs on (the types take turns by their share of the placed jobs).
+func _observe_packets(solver: Solver) -> void:
+	var seats: Array[String] = []
+	for type in solver.types:
+		for index in int(round(type.jobs)):
+			if seats.size() < PACKETS:
+				seats.append(type.instance_type)
+	var most_cpus := 1
+	var longest := 1.0
+	jobs = 0
+	for work in solver.work:
+		most_cpus = maxi(most_cpus, work.cpus_milli)
+		longest = maxf(longest, work.secs)
+		jobs += work.jobs
+	var wanted := {}
+	var seat := 0
+	for work in solver.work:
+		for index in work.jobs:
+			if wanted.size() >= PACKETS:
+				break
+			var key := "%s|%d|%d|%s|%d" % [work.architecture, work.cpus_milli, work.memory_mb, "p" if work.placed else "u", index]
+			wanted[key] = true
+			var packet: Packet = packets.get(key)
+			if packet == null:
+				packet = Packet.new()
+				packet.key = key
+				packet.seed = float(hash(key) % 1000) / 1000.0
+				packets[key] = packet
+			packet.gone = false
+			packet.index = wanted.size() - 1
+			packet.size = float(work.cpus_milli) / most_cpus
+			packet.length = work.secs / longest
+			packet.placed = work.placed
+			packet.instance_type = ""
+			if work.placed and not seats.is_empty():
+				packet.instance_type = seats[seat % seats.size()]
+				seat += 1
+	for key in packets:
+		if not wanted.has(key):
+			packets[key].gone = true
+
+
+func update(dt: float, now: float = 0.0) -> void:
 	var rate := dt / EASE
+	for table in [tokens, packets]:
+		for key in table.keys():
+			var item: Variant = table[key]
+			item.alpha = move_toward(item.alpha, 0.0 if item.gone else 1.0, dt / 0.4)
+			if item.gone and item.alpha <= 0.0:
+				table.erase(key)
+	if _known:
+		_tick += dt
+		var every := lerpf(TICK, TICK_FAST, change)
+		if _tick >= every:
+			_tick = fmod(_tick, every)
+			clicks += 1
+			clicked = now
+		_scan(now)
 	presence = move_toward(presence, 1.0 if _known else 0.0, rate)
 	rebalance = move_toward(rebalance, 1.0 if _rebalances else 0.0, rate)
 	for id in marks.keys():
@@ -148,6 +326,121 @@ func update(dt: float) -> void:
 		ghost.alpha = move_toward(ghost.alpha, 0.0 if ghost.gone else 1.0, rate)
 		if ghost.gone and ghost.alpha <= 0.0:
 			ghosts.erase(key)
+
+
+## Moves the reticle on when its time on a node is over: to a node whose word changed, else to
+## the next planned node in the order of their ids.
+func _scan(now: float) -> void:
+	var order := marks.keys()
+	if order.is_empty():
+		scan_id = ""
+		return
+	if marks.has(scan_id) and now - scanned < dwell_of(scan_id):
+		return
+	order.sort()
+	var next := ""
+	while not urgent.is_empty() and next.is_empty():
+		var id: String = urgent.pop_front()
+		if marks.has(id) and id != scan_id:
+			next = id
+	if next.is_empty():
+		next = order[(order.find(scan_id) + 1) % order.size()]
+	scan_id = next
+	scanned = now
+
+
+## Seconds the reticle stays on a node.
+func dwell_of(id: String) -> float:
+	var mark: Mark = marks.get(id)
+	return DWELL_LONG if mark != null and (mark.wants_release or mark.wants_holds) else DWELL
+
+
+## The reticle's size at `now` against its locked size: wide as it arrives, closing in a line to
+## a little under, then locked at 1.
+func lock(now: float) -> float:
+	var t := (now - scanned) / LOCK
+	if t >= 1.0:
+		return 1.0
+	if t < 0.7:
+		return lerpf(2.6, 0.9, maxf(t, 0.0) / 0.7)
+	return lerpf(0.9, 1.0, (t - 0.7) / 0.3)
+
+
+## How many of a node's READOUT marks are lit at `now`: none until the reticle locks, then one
+## more at even steps until all are, a moment before it moves on.
+func readout(now: float) -> int:
+	var span := dwell_of(scan_id) - LOCK - 0.3
+	if span <= 0.0:
+		return READOUT
+	return clampi(int(floor((now - scanned - LOCK) / span * READOUT)) + 1, 0, READOUT) if now - scanned >= LOCK else 0
+
+
+## The rings' turn at `now` (radians): CLICKS to the turn, each click a quick line past its mark
+## and back onto it.
+func turn(now: float) -> float:
+	return (clicks - 1.0 + snap((now - clicked) / CLICK)) * TAU / CLICKS
+
+
+## The second ring's lean at `now`: stepped to its new angle in a click when the plans' distance
+## changes.
+func lean_at(now: float) -> float:
+	return lerpf(lean_from, lean_to, snap((now - leaned) / CLICK))
+
+
+## Where a packet is in its round at `now` (0..1).
+static func round_of(packet: Packet, now: float) -> float:
+	return fposmod(now / ROUND + packet.seed, 1.0)
+
+
+## Which of `count` nodes a packet tries at `phase` of its round (-1 outside its trials): one
+## after the other, TRIAL_STEP each, on or off and nothing between.
+static func trial(phase: float, count: int) -> int:
+	if count <= 0 or phase < WAIT or phase >= TRIAL:
+		return -1
+	return int(floor((phase - WAIT) * ROUND / TRIAL_STEP)) % count
+
+
+## How far along its wire a packet is at `phase` (0..1; -1 off the wire): a straight run at one
+## speed from TRIAL to ARRIVE.
+static func run(phase: float) -> float:
+	if phase < TRIAL or phase >= ARRIVE:
+		return -1.0
+	return (phase - TRIAL) / (ARRIVE - TRIAL)
+
+
+## The wire from `from` to `to` on the plane: along the one axis, a right angle, along the other
+## (the longer run first).
+static func route(from: Vector3, to: Vector3) -> PackedVector3Array:
+	var corner := Vector3(to.x, from.y, from.z) if absf(to.x - from.x) >= absf(to.z - from.z) else Vector3(from.x, from.y, to.z)
+	return PackedVector3Array([from, corner, to])
+
+
+## The point `part` (0..1) of the way along a wire, at one speed through its corner.
+static func along(wire: PackedVector3Array, part: float) -> Vector3:
+	var total := 0.0
+	for index in wire.size() - 1:
+		total += wire[index].distance_to(wire[index + 1])
+	var left := clampf(part, 0.0, 1.0) * total
+	for index in wire.size() - 1:
+		var piece := wire[index].distance_to(wire[index + 1])
+		if left <= piece or index == wire.size() - 2:
+			return wire[index].lerp(wire[index + 1], left / piece if piece > 0.0 else 1.0)
+		left -= piece
+	return wire[wire.size() - 1]
+
+
+## A click's motion: a line to a little past the mark, a line back onto it, then still.
+static func snap(t: float) -> float:
+	if t >= 1.0:
+		return 1.0
+	if t <= 0.0:
+		return 0.0
+	return t / 0.7 * 1.12 if t < 0.7 else lerpf(1.12, 1.0, (t - 0.7) / 0.3)
+
+
+## `value` (0..1) in `steps` steps of light.
+static func step(value: float, steps: int = LIGHT_STEPS) -> float:
+	return ceilf(clampf(value, 0.0, 1.0) * steps - 1e-6) / steps
 
 
 ## Whether there is anything to draw.
@@ -180,19 +473,6 @@ func front(now: float) -> float:
 	if age < 0.0 or age > SWEEP:
 		return -1.0
 	return smooth(age / SWEEP)
-
-
-## The angle the sun's two rings stand apart at `now`: none as a plan lands, growing while the
-## next is awaited, closing over the sweep when it lands (the closing starts from where the drift
-## stood, which the caller need not know: the drift is a function of the time since the solve
-## before, and a solve is at most SOLVE_EVERY late before the drift stops growing).
-func drift(now: float) -> float:
-	var age := now - landed
-	if age < 0.0:
-		return DRIFT
-	var open := DRIFT * smooth(clampf((age - SWEEP) / (SOLVE_EVERY - SWEEP), 0.0, 1.0))
-	var closing := DRIFT * (1.0 - smooth(clampf(age / SWEEP, 0.0, 1.0)))
-	return maxf(open, closing)
 
 
 ## Puts the ghosts in the widest gaps between the workers' `angles` (radians round the sun, any

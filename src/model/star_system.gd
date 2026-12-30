@@ -206,7 +206,7 @@ func tick(delta: float, step: float, paused: bool, parents_every: int) -> void:
 			cost_ledger.step(fleet.cost, fleet, _cost_seconds)
 		_cost_seconds = 0.0
 	build_links.update(step)
-	solver_show.update(step)
+	solver_show.update(step, world.time)
 	healer_show.update(step, world.time)
 	if not solver_show.ghosts.is_empty():
 		var centre := World.server_position()

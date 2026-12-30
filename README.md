@@ -161,27 +161,34 @@ Under each number a bar compares the body's price per hour with the dearest body
 
 ## Node planner
 
-With a fleet feed that carries a `solver` object (the newest plan of the instance's node planner), the planner shows in the solar view, in light only. Its home is the sun: two hexagons turn round it, standing apart while the next plan is awaited and closing as one lands. A faint lattice joins the workers the plan names: a spoke from the sun to each, each to its neighbours. A plan with a new `planned_at` is one solve: a wave runs over the plane from the sun, the spokes light along their length, every planned worker sparks, and the lattice settles within a few seconds. A plan that keeps everything is a faint heartbeat; one that changes the fleet is bright and stays in sight until a plan undoes it:
+With a fleet feed that carries a `solver` object (the newest plan of the instance's node planner), the planner shows in the solar view, in light only, as a machine at work inside the soft scene: its motion is stepped on purpose (clicks, straight runs with hard stops, right angles, light in steps), and everything that moves is something the plan holds.
 
-- A worker the plan releases (`nodes[].release`) wears amber: a turning dashed ring, rings that leave it and motes that rise from it.
-- A node the plan adds (`types[].add`) is a ghost hovering over the widest gap in the workers' ring: an empty outline, a turning dashed ring, a tether to its place on the plane (at most 12 are drawn).
-- A worker started ahead of the queue (`nodes[].ahead`) wears a thin ring in the ghosts' colour.
-- Energy runs along arcs over the plane from each released worker to a ghost, to the sun when the plan adds nothing, and from the sun to every ghost no released worker feeds.
+- **The two plans.** Two hexagons round the sun are the plans under the two objectives (the chosen one inside and brighter). They turn against each other in clicks past a dial of index marks, faster the more the plan would change the spend (`actual_per_hour` against `planned_per_hour`), and the second leans out of the plane in steps by how far the two plans stand apart (the nodes they would run that differ, or their prices).
+- **The instance types** are square tokens on a ring round the dial, the dearer the larger (`price_per_hour`), each with a pip per node (kept, released in amber, added in green), lit by what the plan does with the type.
+- **The node under assessment.** A reticle of four corner brackets goes round the planned workers one at a time, 1.3 s each and 2.3 s on one the plan releases or that holds work. It snaps shut on the worker, a wire with a right angle runs to it from its type's token with a runner on it, a scan line crosses it and a column of eight marks fills in steps; when full the brackets take the plan's word for the node (kept, released in amber, started ahead in green), and a bar over them says it holds work. A worker whose word changed since the plan before is visited next, out of turn.
+- **The work to place** (`work`: classes of jobs by architecture, CPUs, memory and seconds) is packets, one per job and 40 at most, sized by the job's CPUs: a packet waits by the token of the type the plan places it on (the types take the packets by their `jobs`), blinks brackets on the workers of that type one after the other, then runs a right-angled wire at one speed to one of them and lands with two blinks. A job the plan found no node for (`unplaced_work`) hops round the dial and blinks amber.
+- **The spend ceiling** is a segmented amber ring round the dial that blinks while it binds the plan (`ceiling_binds`).
+- **A solve** (a plan with a new `planned_at`): a wave runs over the plane from the sun, light runs out along the workers' links, every planned worker sparks and a faint lattice between them lights and settles. A plan that keeps everything is fainter.
+- **What the plan changes** stays in sight until a plan undoes it: a worker it releases (`nodes[].release`) wears amber (a turning dashed ring, rings that leave it, motes that rise), a node it adds (`types[].add`) is a ghost hovering over the widest gap in the workers' ring (12 at most), a worker started ahead of the queue (`nodes[].ahead`) wears a thin green ring, and energy runs along arcs from each released worker to a ghost (to the sun when the plan adds nothing, from the sun to a ghost no released worker feeds).
 
-Everything eases in and out; nothing is drawn in the tree view, for a feed without `solver`, or with `"known": false`.
+No line is ever under a pixel and a half wide, so a large system seen from far away shows it all. Nothing is drawn in the tree view, for a feed without `solver`, or with `"known": false`.
 
 ```json
 {
   "solver": {
     "known": true, "planned_at": "2026-01-01T00:00:30Z", "method": "exact", "objective": "cost", "mode": "observe",
-    "types": [{"instance_type": "m8i.4xlarge", "existing": 3, "keep": 2, "add": 0, "release": 1, "held": 2},
-              {"instance_type": "m8g.4xlarge", "existing": 0, "keep": 0, "add": 2, "release": 0, "held": 0}],
-    "nodes": [{"worker_id": "0d1f...", "instance_type": "m8i.4xlarge", "release": true, "ahead": false, "holds_work": false, "ready": true}]
+    "actual_per_hour": 12.4, "planned_per_hour": 9.1, "ceiling_binds": false,
+    "types": [{"instance_type": "m8i.4xlarge", "existing": 3, "keep": 2, "add": 0, "release": 1, "held": 2, "jobs": 2.0, "price_per_hour": 0.85},
+              {"instance_type": "m8g.4xlarge", "existing": 0, "keep": 0, "add": 2, "release": 0, "held": 0, "jobs": 1.0, "price_per_hour": 0.72}],
+    "nodes": [{"worker_id": "0d1f...", "instance_type": "m8i.4xlarge", "release": true, "ahead": false, "holds_work": false, "ready": true}],
+    "work": [{"architecture": "x86_64-linux", "cpus_milli": 1000, "memory_mb": 2048, "secs": 51.0, "jobs": 3}],
+    "unplaced_work": [],
+    "other": {"objective": "time", "planned_per_hour": 14.0, "types": [{"instance_type": "m8i.4xlarge", "keep": 3, "add": 1, "release": 0, "jobs": 3.0}]}
   }
 }
 ```
 
-`nodes[].worker_id` is the Gradient worker's id (the body the marks are drawn on; a node without a worker body is not drawn), `method` `exact` or the planner's fallback (the lattice turns warmer for a fallback).
+`nodes[].worker_id` is the Gradient worker's id (the body the marks are drawn on; a node without a worker body is not drawn), `method` `exact` or the planner's fallback (the rings and the lattice turn warmer for a fallback). Everything but `known` and `planned_at` is optional: a feed with only the nodes and the types shows the rings, the tokens and the reticle.
 
 ## Healer
 

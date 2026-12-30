@@ -65,16 +65,6 @@ func test_a_solve_lights_from_the_sun_outward_and_settles() -> void:
 	near(show.front(100.0 + SolverShow.SWEEP + 0.1), -1.0)
 
 
-func test_the_rings_close_as_a_plan_lands_and_drift_apart_while_the_next_is_awaited() -> void:
-	var show := SolverShow.new()
-	show.observe(Fleet.parse(feed("a")).solver, 100.0)
-	near(show.drift(100.0), SolverShow.DRIFT)
-	near(show.drift(100.0 + SolverShow.SWEEP), 0.0)
-	check(show.drift(115.0) > 0.05 and show.drift(115.0) < SolverShow.DRIFT)
-	near(show.drift(100.0 + SolverShow.SOLVE_EVERY), SolverShow.DRIFT)
-	near(show.drift(500.0), SolverShow.DRIFT, 1e-4, "a late plan does not open them further")
-
-
 func test_a_plan_that_keeps_everything_is_calm_and_one_that_rebalances_eases_in() -> void:
 	var show := SolverShow.new()
 	show.observe(Fleet.parse(feed("a", false)).solver, 0.0)
@@ -205,3 +195,144 @@ func test_the_lines_keep_a_width_on_the_screen_from_far_away() -> void:
 	var far := WorldView.solver_line(240.0)
 	check(far > WorldView.SOLVER_LINE * 3.0, "a far system's lines are widened")
 	near(far / 240.0 / WorldView.SOLVER_PIXEL, WorldView.SOLVER_PIXELS, 1e-3, "to the least pixels")
+
+
+## A feed with work to place and both objectives' plans.
+static func working_feed() -> Dictionary:
+	var document := feed("w")
+	var solver: Dictionary = document["solver"]
+	solver["actual_per_hour"] = 20.0
+	solver["planned_per_hour"] = 15.0
+	solver["types"][0]["jobs"] = 2.0
+	solver["types"][0]["price_per_hour"] = 6.0
+	solver["types"][1]["jobs"] = 1.0
+	solver["types"][1]["price_per_hour"] = 1.5
+	solver["work"] = [{"architecture": "x86_64-linux", "cpus_milli": 1000, "memory_mb": 2048, "secs": 51.0, "jobs": 3}]
+	solver["unplaced_work"] = [{"architecture": "aarch64-linux", "cpus_milli": 4000, "memory_mb": 1024, "secs": 100.0, "jobs": 1}]
+	solver["other"] = {"objective": "time", "planned_per_hour": 30.0, "types": [
+		{"instance_type": "big.a", "keep": 3, "add": 1, "release": 0, "jobs": 3.0}, {"instance_type": "small.b", "keep": 0, "add": 0, "release": 0, "jobs": 0.0}]}
+	return document
+
+
+func test_the_plan_carries_its_work_its_prices_and_the_other_objective() -> void:
+	var solver := Fleet.parse(working_feed()).solver
+	equal(solver.work.size(), 2)
+	check(solver.work[0].placed and not solver.work[1].placed)
+	near(solver.types[0].price, 6.0)
+	near(solver.change(), 0.25)
+	near(solver.disagreement(), 4.0 / 6.0, 1e-4, "four of the six nodes either plan would run differ")
+	near(Fleet.parse(feed()).solver.disagreement(), 0.0, 1e-4, "no second plan, no distance")
+
+
+func test_every_packet_is_a_job_of_the_plan_and_every_token_a_type() -> void:
+	var show := SolverShow.new()
+	show.observe(Fleet.parse(working_feed()).solver, 0.0)
+	equal(show.packets.size(), 4)
+	equal(show.jobs, 4)
+	equal(show.tokens.size(), 2)
+	near(show.tokens["big.a"].weight, 1.0)
+	near(show.tokens["small.b"].weight, 0.25)
+	var on_big := 0
+	var unplaced := 0
+	for packet in show.packets.values():
+		if not packet.placed:
+			unplaced += 1
+			equal(packet.instance_type, "")
+			near(packet.size, 1.0)
+		elif packet.instance_type == "big.a":
+			on_big += 1
+	equal(unplaced, 1)
+	equal(on_big, 2, "the types take the packets by their share of the placed jobs")
+	var many := working_feed()
+	many["solver"]["work"][0]["jobs"] = 500
+	show.observe(Fleet.parse(many).solver, 1.0)
+	for step in 10:
+		show.update(0.1, 1.0 + step * 0.1)
+	equal(show.packets.size(), SolverShow.PACKETS, "a flood shows the cap")
+	equal(show.jobs, 501)
+
+
+func test_the_rings_turn_in_clicks_faster_with_a_plan_that_changes_more() -> void:
+	var calm := SolverShow.new()
+	calm.observe(Fleet.parse(feed("a", false)).solver, 0.0)
+	var busy := SolverShow.new()
+	var changing := working_feed()
+	changing["solver"]["planned_per_hour"] = 2.0
+	busy.observe(Fleet.parse(changing).solver, 0.0)
+	for step in 100:
+		calm.update(0.05, step * 0.05)
+		busy.update(0.05, step * 0.05)
+	check(calm.clicks >= 5 and busy.clicks > calm.clicks * 2)
+	near(SolverShow.snap(0.0), 0.0)
+	check(SolverShow.snap(0.7) > 1.0, "a click passes its mark")
+	near(SolverShow.snap(1.0), 1.0)
+	near(calm.turn(calm.clicked + SolverShow.CLICK), calm.clicks * TAU / SolverShow.CLICKS, 1e-4, "and stands on it")
+	near(calm.turn(calm.clicked + SolverShow.CLICK + 0.3), calm.clicks * TAU / SolverShow.CLICKS, 1e-4, "still between clicks")
+	near(busy.lean_at(100.0), SolverShow.LEAN, 1e-4, "plans far apart lean the second ring all the way")
+	near(calm.lean_at(100.0), 0.0)
+
+
+func test_the_reticle_goes_round_the_planned_nodes_and_jumps_to_one_that_changed() -> void:
+	var show := SolverShow.new()
+	show.observe(Fleet.parse(feed("a", false)).solver, 0.0)
+	var seen := {}
+	var time := 0.0
+	for step in 120:
+		time = step * 0.05
+		show.update(0.05, time)
+		seen[show.scan_id] = true
+	equal(seen.size(), 3, "every planned node gets its turn")
+	near(show.lock(show.scanned), 2.6)
+	near(show.lock(show.scanned + SolverShow.LOCK), 1.0)
+	equal(show.readout(show.scanned), 0)
+	equal(show.readout(show.scanned + show.dwell_of(show.scan_id) - 0.05), SolverShow.READOUT)
+	check(show.dwell_of("w1") > show.dwell_of("w2"), "longer on a node that holds work")
+	show.observe(Fleet.parse(feed("b", true)).solver, time)  # w2 is now released
+	equal(show.urgent, ["w2"])
+	var now_on := show.scan_id
+	for step in 60:
+		time += 0.05
+		show.update(0.05, time)
+		if show.scan_id != now_on:
+			break
+	equal(show.scan_id, "w2", "the node whose word changed is next")
+
+
+func test_a_packet_waits_tries_runs_a_wire_with_a_right_angle_and_lands() -> void:
+	equal(SolverShow.trial(0.1, 3), -1)
+	check(SolverShow.trial(SolverShow.WAIT + 0.001, 3) >= 0)
+	check(SolverShow.trial(SolverShow.WAIT + 0.001, 3) != SolverShow.trial(SolverShow.WAIT + 0.001 + SolverShow.TRIAL_STEP / SolverShow.ROUND, 3), "one node after the other")
+	equal(SolverShow.trial(0.3, 0), -1)
+	near(SolverShow.run(0.2), -1.0)
+	near(SolverShow.run(SolverShow.TRIAL), 0.0)
+	near(SolverShow.run((SolverShow.TRIAL + SolverShow.ARRIVE) / 2.0), 0.5, 1e-4, "one speed")
+	var wire := SolverShow.route(Vector3(0, 0, 0), Vector3(10, 0, 4))
+	equal(wire.size(), 3)
+	near(wire[1].x, 10.0)
+	near(wire[1].z, 0.0)
+	near(SolverShow.along(wire, 0.5).x, 7.0)
+	near(SolverShow.along(wire, 1.0).z, 4.0)
+	near(SolverShow.step(0.3), 0.5)
+	near(SolverShow.step(0.0), 0.0)
+	near(SolverShow.step(1.0), 1.0)
+
+
+func test_the_machine_draws_with_work_and_types() -> void:
+	var solver := Fleet.parse(working_feed()).solver
+	var world := World.new()
+	world.apply(Effects.WorkersConnected.new({"w1": 20.0, "w2": 20.0, "w3": 20.0}))
+	for step in 40:
+		world.update(0.1)
+	var show := SolverShow.new()
+	show.observe(solver, world.time)
+	for step in 40:
+		show.update(0.1, world.time + step * 0.1)
+	var view := WorldView.new()
+	view.with_environment = false
+	view.solver = show
+	view.eye = Vector3(0.0, 120.0, 180.0)
+	view.ribbons.begin()
+	view.glows.begin()
+	view._solver(world)
+	check(view.ribbons._count > 12 + 12 + SolverShow.CLICKS + 2 * 4 + 4 * 4 + 8, "rings with lugs, the dial, two tokens, four packets, a reticle")
+	view.free()
