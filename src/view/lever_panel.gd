@@ -310,7 +310,7 @@ func stage_color() -> Color:
 ## price change, the disturbance lamp and how an apply would go about it.
 func _draw_readout(lever: Dictionary, at: Vector2, font: Font) -> void:
 	var width := size.x - at.x - PAD
-	draw_rect(Rect2(at.x - 8.0, at.y - 14.0, width + 8.0, 190.0), Color(1, 1, 1, 0.04))
+	draw_rect(Rect2(at.x - 8.0, at.y - 14.0, width + 8.0, size.y - at.y - PAD - 12.0), Color(1, 1, 1, 0.04))
 	draw_string(Hud.sans(true), at, "WHAT IF", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(ACCENT, 0.9))
 	if model.stage == InstanceLever.REST:
 		draw_string(font, at + Vector2(0, 20.0), "runs %s" % (lever["current"] if lever["current"] else "?"), HORIZONTAL_ALIGNMENT_LEFT, width, 10, LIT)
@@ -333,9 +333,26 @@ func _draw_readout(lever: Dictionary, at: Vector2, font: Font) -> void:
 	var lamp: Color = LAMPS[answer["disturbs"]]
 	draw_circle(at + Vector2(5.0, 119.0), 4.5, lamp)
 	draw_string(font, at + Vector2(16.0, 123.0), {"yes": "disturbs running work", "no": "nothing running", "unknown": "running work unknown"}[answer["disturbs"]], HORIZONTAL_ALIGNMENT_LEFT, width - 16.0, 9, lamp)
-	var lines := TextWrap.wrap(str(answer["mechanism"]), width, 0, func(text: String) -> float: return font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 8).x)
-	for row in mini(lines.size(), 3):
-		draw_string(font, at + Vector2(0, 142.0 + row * 11.0), lines[row], HORIZONTAL_ALIGNMENT_LEFT, width, 8, DIM)
+	_draw_plan(at + Vector2(0, 146.0), width, font)
+
+
+## The plan under the what-if: its state, this type's own changes, what is pending regardless or
+## what is missing, each line wrapped to the box (never a bare error from the server's host).
+func _draw_plan(at: Vector2, width: float, font: Font) -> void:
+	draw_string(Hud.sans(true), at, "PLAN", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(ACCENT, 0.9))
+	var y := at.y + 14.0
+	var bottom := size.y - PAD - 30.0
+	var measure := func(text: String) -> float: return font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 8).x
+	var lines := InstanceLever.plan_lines(model.plan)
+	if lines.is_empty():
+		lines = [{"text": "asking…", "tone": "dim"}]
+	for line in lines:
+		var color: Color = {"good": LIT, "warn": WARN, "dim": DIM, "text": TEXT}.get(line["tone"], TEXT)
+		for part in TextWrap.wrap(str(line["text"]), width, 2, measure):
+			if y > bottom:
+				return
+			draw_string(font, Vector2(at.x, y), part, HORIZONTAL_ALIGNMENT_LEFT, width, 8, color)
+			y += 11.0
 
 
 ## The sequence as lamps: ARMED, CONFIRM, APPLYING, DONE (the reached ones lit), and the stage's

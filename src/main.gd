@@ -1240,6 +1240,10 @@ func _fetch_result() -> void:
 ## the highlight moves); the pane pages back through the rest (`_on_chunk_wanted`). A read that
 ## failed changes nothing.
 func _on_control_result(_path: String, ok: bool, answer: Dictionary, star: StarSystem) -> void:
+	if _path.begins_with(InstanceLever.PLAN_PATH):
+		if star == system:
+			lever_panel.model.observe_plan(_path, ok, answer)
+		return
 	if _path.begins_with(InstanceLever.WHATIF_PATH):
 		if star == system:
 			lever_panel.model.observe_whatif(_path, ok, answer)
@@ -1460,6 +1464,9 @@ func _poll_lever(real: float) -> void:
 	var due := lever_panel.model.whatif_due()
 	if due:
 		control_poll.fetch(due)
+	var plan := lever_panel.model.plan_due(real)
+	if plan:
+		control_poll.fetch(plan)
 
 
 ## A confirmed pull on a lever the server lets apply. This console has no apply call: the lever

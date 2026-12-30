@@ -235,3 +235,36 @@ func test_typing_filters_the_list_and_a_picked_row_arms_the_same_sequence() -> v
 		check(columns[order[index]] > columns[order[index - 1]], "%s is right of %s" % [order[index], order[index - 1]])
 	check(columns["lamp"] + 12.0 <= LeverPanel.LIST, "every column inside the list")
 	panel.free()
+
+
+func test_a_pull_asks_for_its_plan_and_the_readout_never_shows_a_bare_error() -> void:
+	var model := lever()
+	equal(model.plan_due(0.0), "", "at rest no plan is asked")
+	model.pull(-1)
+	var path := model.plan_due(10.0)
+	equal(path, "/control/lever/plan?class=pool-a&type=m1.large")
+	equal(model.plan_due(11.0), "", "not again within the wait")
+	model.observe_plan(path, true, {"status": "running", "computed": ["the nodes are replaced one by one"]})
+	equal(InstanceLever.plan_lines(model.plan)[0], {"text": "planning…", "tone": "dim"})
+	equal(model.plan_due(10.0 + InstanceLever.PLAN_EVERY), path, "a running plan is asked again")
+	model.observe_plan("/control/lever/plan?class=pool-a&type=other", true, {"status": "done"})
+	equal(model.plan["status"], "running", "an answer for another pull is dropped")
+	model.observe_plan(path, true, {"status": "done", "summary": "1 resource changes with this type", "pending": 30, "computed": ["the nodes are replaced one by one"],
+		"changes": [{"address": "module.clusters[\"c1\"].aws_eks_node_group.workers[\"group-a\"]", "action": "replaced"}]})
+	var lines := InstanceLever.plan_lines(model.plan)
+	equal(lines.map(func(line: Dictionary) -> String: return line["text"]), ["1 resource changes with this type", "⟳ aws_eks_node_group.workers[\"group-a\"]", "30 other changes pending whatever the type"])
+	equal(model.plan_due(100.0), "", "a finished plan is not asked again")
+	model.pull(1)
+	model.pull(1)
+	equal(model.plan, {}, "another pull starts another plan")
+	var next := model.plan_due(200.0)
+	model.observe_plan(next, false, {"error": "no answer (result 13, HTTP 0)"})
+	var failed := InstanceLever.plan_lines(model.plan)
+	equal([failed[0]["tone"], failed[0]["text"]], ["warn", "no answer (result 13, HTTP 0)"], "a failed read is an unavailable plan in words")
+	var unavailable := InstanceLever.plan_lines({"status": "unavailable", "missing": "exec hosts are not managed by Terraform", "computed": ["each host: stop, change its type, start"]})
+	equal(unavailable.map(func(line: Dictionary) -> String: return line["text"]), ["exec hosts are not managed by Terraform", "· each host: stop, change its type, start"], "what is missing in plain words, and the computed plan still shows")
+	equal([InstanceLever.short_address("aws_iam_role.cache[\"c1\"]"), InstanceLever.short_address("module.a.module.b[\"x\"].aws_instance.host"), InstanceLever.action_glyph("created"), InstanceLever.action_glyph("odd")], ["aws_iam_role.cache[\"c1\"]", "aws_instance.host", "+", "•"])
+	var many := []
+	for index in 9:
+		many.append({"address": "aws_instance.host[%d]" % index, "action": "replaced"})
+	check(InstanceLever.plan_lines({"status": "done", "summary": "9 resources change with this type", "changes": many}).any(func(line: Dictionary) -> bool: return line["text"] == "+4 more"), "a long plan lists its first rows and counts the rest")

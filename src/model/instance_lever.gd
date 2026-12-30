@@ -20,6 +20,14 @@ extends RefCounted
 
 const LEVERS_PATH := "/control/levers"
 const WHATIF_PATH := "/control/lever/whatif"
+## The plan for a pull (`GET /control/lever/plan?class=..&type=..`): what the server computes would
+## happen (`computed`, lines) and, where the class's type is under an infrastructure plan tool,
+## that tool's own read-only plan: `status` (running, done or unavailable), `summary`, `changes`
+## ([{address, action}], this type's own), `pending` (changes planned whatever the type) and,
+## when it cannot be planned, `missing` in plain words. Asked again every PLAN_EVERY seconds
+## while it runs.
+const PLAN_PATH := "/control/lever/plan"
+const PLAN_EVERY := 3.0
 ## The stages a lever goes through, in the order its lamps stand.
 const STAGES: Array[String] = ["armed", "confirm", "applying", "done"]
 const REST := "rest"
@@ -43,6 +51,8 @@ var stage_for := 0.0
 var whatif := {}
 var _asked := ""
 ## The list: what is typed to filter it, how it is sorted, and the row the cursor is on.
+var plan := {}
+var _plan_asked := -INF
 var filter := ""
 var sort := SORTS[0]
 var cursor := 0
@@ -117,6 +127,8 @@ func _rest() -> void:
 	stage_for = 0.0
 	whatif = {}
 	_asked = ""
+	plan = {}
+	_plan_asked = -INF
 
 
 ## Another class's lever (`step` +1 or -1, round the list); its handle starts on its current type.
@@ -138,6 +150,8 @@ func pull(step: int) -> void:
 	detent = clampi(detent + step, 0, types().size() - 1)
 	whatif = {}
 	_asked = ""
+	plan = {}
+	_plan_asked = -INF
 	stage = REST if detent == current_detent() else "armed"
 	stage_for = 0.0
 
@@ -204,6 +218,80 @@ func row_whatif() -> Dictionary:
 ## row's own until then.
 func shown_whatif() -> Dictionary:
 	return whatif if not whatif.is_empty() and not whatif.has("error") else row_whatif()
+
+
+## The plan the owner is to ask the server for at `now` ("" when none is due): once for the pull
+## under way, then every PLAN_EVERY seconds while the server says it is still running.
+func plan_due(now: float) -> String:
+	if stage not in ["armed", "confirm"] or pulled_type().is_empty():
+		return ""
+	var waiting := plan.is_empty() or str(plan.get("status", "")) == "running"
+	if not waiting or now - _plan_asked < PLAN_EVERY:
+		return ""
+	_plan_asked = now
+	return plan_path()
+
+
+func plan_path() -> String:
+	return "%s?class=%s&type=%s" % [PLAN_PATH, str(lever().get("id", "")).uri_encode(), pulled_type().uri_encode()]
+
+
+## The server's answer to a plan: kept when it is for the pull under way. One that failed is an
+## unavailable plan with what the server said, never a bare error.
+func observe_plan(path: String, ok: bool, answer: Dictionary) -> void:
+	if path != plan_path() or stage not in ["armed", "confirm"]:
+		return
+	plan = answer if ok else {"status": "unavailable", "missing": str(answer.get("error", "no answer from the control server")), "computed": plan.get("computed", [])}
+
+
+## The plan as lines for the readout: [{text, tone}] with tone "head", "good", "warn", "dim" or
+## "text": its state, this type's own changes (the resource's last two name parts and what
+## happens to it, PLAN_ROWS at most), what is pending regardless, what is missing, and the
+## server's computed description when the tool has nothing of its own to list.
+static func plan_lines(plan_: Dictionary) -> Array[Dictionary]:
+	var lines: Array[Dictionary] = []
+	if plan_.is_empty():
+		return lines
+	var status := str(plan_.get("status", ""))
+	var changes: Array = plan_.get("changes", []) if plan_.get("changes") is Array else []
+	if status == "running":
+		lines.append({"text": "planning…", "tone": "dim"})
+	elif status == "done":
+		lines.append({"text": str(plan_.get("summary", "")), "tone": "good" if changes.is_empty() else "warn"})
+		for index in mini(changes.size(), PLAN_ROWS):
+			lines.append({"text": "%s %s" % [action_glyph(str(changes[index].get("action", ""))), short_address(str(changes[index].get("address", "")))], "tone": "text"})
+		if changes.size() > PLAN_ROWS:
+			lines.append({"text": "+%d more" % (changes.size() - PLAN_ROWS), "tone": "dim"})
+		var pending := int(_number(plan_.get("pending")))
+		if pending > 0:
+			lines.append({"text": "%d other change%s pending whatever the type" % [pending, "" if pending == 1 else "s"], "tone": "dim"})
+	else:
+		lines.append({"text": str(plan_.get("missing", "no plan")), "tone": "warn"})
+	if status != "done" or changes.is_empty():
+		for line in plan_.get("computed", []) if plan_.get("computed") is Array else []:
+			lines.append({"text": "· " + str(line), "tone": "dim"})
+	return lines
+
+
+const PLAN_ROWS := 5
+
+
+## What happens to a resource as a glyph: replaced ⟳, created +, destroyed −, changed in place ~.
+static func action_glyph(action: String) -> String:
+	return {"replaced": "⟳", "created": "+", "destroyed": "−", "updated in-place": "~"}.get(action, "•")
+
+
+## A resource's address by its last two parts (`node_group.workers["x86"]` of a longer module path).
+static func short_address(address: String) -> String:
+	var cut := address
+	while cut.begins_with("module."):
+		var close := cut.find("].")
+		var dot := cut.find(".", 7)
+		var next := close + 2 if close >= 0 and (dot < 0 or cut.find("[") < dot) else dot + 1
+		if next <= 0 or next >= cut.length():
+			break
+		cut = cut.substr(next)
+	return cut
 
 
 ## The server's answer to a what-if: kept when it is for the pull under way.
@@ -302,6 +390,8 @@ func choose() -> void:
 	detent = types().find(listed[cursor]["type"])
 	whatif = {}
 	_asked = ""
+	plan = {}
+	_plan_asked = -INF
 	stage = REST if detent == current_detent() else "armed"
 	stage_for = 0.0
 
