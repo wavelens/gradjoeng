@@ -103,6 +103,8 @@ var _toggle_rect := Rect2()
 ## The queue's history (the owner's, SlurmQueue) and where the header's queue strip is.
 var queue: SlurmQueue = null
 var _queue_rect := Rect2()
+## The system's merge queues (their colours); the header shows a glyph per queue.
+var merge_queues: MergeQueues = null
 var _strip_rect := Rect2()
 ## The moons the tiles twin (the owner sets them each frame): a tile reads its host's moon for the
 ## ring's shares, its light, its burst, its phase and its landed count, and the moons' selection;
@@ -659,6 +661,23 @@ func _draw_queue(x: float, top: float, baseline: float) -> float:
 		draw_string(Hud.monospace(), Vector2(x, baseline), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, SlurmQueue.wait_color(oldest) if waiting > 0 else DIM)
 		x += Hud.monospace().get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 10.0
 	_queue_rect = Rect2(start - 2.0, top + MARGIN.y - 2.0, x - start, HEADER)
+	return _draw_merge_legend(x + 6.0, baseline)
+
+
+## A glyph per merge queue, in its colour: a ring (the wormhole's mouth, filled while the
+## wormhole serves that queue) and how many pull requests wait in it.
+func _draw_merge_legend(x: float, baseline: float) -> float:
+	if merge_queues == null:
+		return x
+	for queue in _fleet.queues:
+		var color: Color = merge_queues.colors.get(queue.repo, DIM)
+		var centre := Vector2(x + 5.0, baseline - 4.0)
+		draw_arc(centre, 4.5, 0.0, TAU, 20, _tint(color), 1.5, true)
+		if merge_queues.serving and merge_queues.serving.repo == queue.repo:
+			draw_circle(centre, 3.0, _tint(color))
+		var count := str(maxi(queue.total, queue.entries.size()))
+		draw_string(Hud.monospace(), Vector2(x + 13.0, baseline), count, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, _tint(color))
+		x += 13.0 + Hud.monospace().get_string_size(count, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 10.0
 	return x
 
 

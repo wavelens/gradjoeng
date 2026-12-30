@@ -20,6 +20,8 @@ const SCALE_RANGE := Vector2(0.12, 8.0)
 
 ## Ranks: what gives way last. The bodies of the system first, then what flies between them.
 const RANK_BODY := 3
+## A pull request's place in its merge queue: it outranks every name when room is short.
+const RANK_TAG := 4
 const RANK_EVALUATION := 2
 const RANK_JOB := 1
 const RANK_DETAIL := 0

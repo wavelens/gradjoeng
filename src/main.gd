@@ -416,6 +416,7 @@ func _process(delta: float) -> void:
 	if fleet_panel:
 		fleet_panel.moons = fleet_moons
 		fleet_panel.queue = system.slurm_queue
+		fleet_panel.merge_queues = system.merge_queues
 		fleet_panel.links = build_links
 		fleet_panel.world = world
 		fleet_panel.flat = flat
@@ -575,8 +576,6 @@ func system_radius() -> float:
 	var ring := world.ring_goal()
 	for worker in world.workers.values():
 		radius = maxf(radius, maxf(Vector3(worker.position).length(), ring) + WorldView.WORKER_RADIUS * 2.5)
-	if not queue_bodies.bodies.is_empty():
-		radius = maxf(radius, world.band_goal() + QueueBodies.QUEUE_STEP + WorldView.QUEUE_RADIUS)
 	return radius
 
 
@@ -585,7 +584,7 @@ func system_radius() -> float:
 func system_crown() -> float:
 	var tilt := sin(rig.goal_pitch)
 	var banded := not world.caches.is_empty() or not world.substituters.is_empty()
-	var edge := world.band_goal() + (QueueBodies.QUEUE_STEP + WorldView.QUEUE_RADIUS if not queue_bodies.bodies.is_empty() else 0.0)
+	var edge := world.band_goal()
 	return StarSystem.title_lift(edge, Vector3(0.0, cos(rig.goal_pitch), -tilt), world.height_goal(), world.band_reach() if banded else -1.0) + StarSystem.LABEL_SIZE * StarSystem.LABEL_PIXEL
 
 
@@ -1139,6 +1138,7 @@ func _on_fleet(snapshot: Fleet, star: StarSystem) -> void:
 	star.world.observe_evaluations(snapshot.evaluations)
 	star.queue_bodies.place(snapshot.queues, star.world.time)
 	star.view.queues = snapshot.queues
+	star.merge_queues.observe(snapshot.queues, star.world, star.world.time)
 	star.view.queue_bodies = star.queue_bodies
 	if star == system:
 		controls_panel.set_fleet_jobs(snapshot.jobs)
@@ -1603,7 +1603,7 @@ func _pick_ship(id: String) -> void:
 func _ship_spots() -> Array[Dictionary]:
 	var spots: Array[Dictionary] = []
 	var radius := _radius_of("ship", "")
-	for found in queue_bodies.ships():
+	for found in queue_bodies.ships() if TreeLayout.blend > 0.0 else []:
 		_spot(spots, "ship", found["id"], TreeLayout.at("ship", found["id"], found["ship"].at), radius)
 	return spots
 
@@ -1660,7 +1660,9 @@ func _spots(with_builds: bool = true) -> Array[Dictionary]:
 		_spot(spots, "beacon", beacon.id, beacon.position, beacon_radius)
 	var queue_radius := _radius_of("queue", "")
 	var gate_size := WorldView.gate_size(queue_radius, TreeLayout.blend)
-	for body in queue_bodies.ordered():
+	# the gates and their ships are bodies of the tree only (in the solar system a queue is its
+	# pull requests' tags and the wormhole)
+	for body in queue_bodies.ordered() if TreeLayout.blend > 0.0 else []:
 		var index := spots.size()
 		_spot(spots, "queue", body.id, body.position, queue_radius)
 		if spots.size() > index:
@@ -1668,7 +1670,7 @@ func _spots(with_builds: bool = true) -> Array[Dictionary]:
 			var box := _box_of(WarpGate.extent_points(body.position, gate_size))
 			if box.has_area():
 				spots[index]["box"] = box
-	for found in queue_bodies.ships():
+	for found in queue_bodies.ships() if TreeLayout.blend > 0.0 else []:
 		_spot(spots, "ship", found["id"], TreeLayout.at("ship", found["id"], found["ship"].at), _radius_of("ship", ""))
 	var evaluation_radius := _radius_of("evaluation", "")
 	var build_radius := _radius_of("build", "")

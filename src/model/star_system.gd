@@ -48,6 +48,8 @@ var feed := FeedGate.new()
 var fleet_health := FleetHealth.new()
 ## The fleet's job queue over time (its depth per partition, sampled from each feed).
 var slurm_queue := SlurmQueue.new()
+## The merge queues' colours, the evaluations' places in them and the wormhole.
+var merge_queues := MergeQueues.new()
 ## Who the fleet's machines spent their price on while the console ran (the cost view).
 var cost_ledger := CostLedger.new()
 var _cost_seconds := 0.0
@@ -97,6 +99,7 @@ func _init(p_index: int = 0, p_options: Cli.Connection = null) -> void:
 	position = offset_of(index)
 	view.with_environment = index == 0
 	view.build_links = build_links
+	view.merge_queues = merge_queues
 	view.pr_links = pr_links
 	world.links = build_links
 	world.title = title_of("", index, options.url)
@@ -182,6 +185,7 @@ func tick(delta: float, step: float, paused: bool, parents_every: int) -> void:
 	if not paused:
 		world.update(step)
 		queue_bodies.band = world.band_radius
+		merge_queues.update(step, world)
 		queue_bodies.tick(step)
 	transmission.update(delta)
 	if fleet_moons:
@@ -212,10 +216,10 @@ func tick(delta: float, step: float, paused: bool, parents_every: int) -> void:
 	name_label.outline_modulate = Color(0, 0, 0, 0.85 * title_strength)
 
 
-## How far the system reaches from its sun: its cache band (outside the workers and everything
-## around them), and the merge queues' gates beyond it when there are any.
+## How far the system reaches from its sun in the workers' plane: the workers' ring and everything
+## around them.
 func reach() -> float:
-	return world.band_radius + (QueueBodies.QUEUE_STEP + WorldView.QUEUE_RADIUS if not queue_bodies.bodies.is_empty() else 0.0)
+	return world.band_radius
 
 
 ## How far along the eye's `up` the sun's name stands: above the far edge of the system's

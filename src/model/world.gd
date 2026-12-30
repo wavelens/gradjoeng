@@ -89,6 +89,7 @@ const MESSAGE_GAP := 0.005
 const PUSH_GAPS := [0.0, 0.001]
 const MESSAGE_LAG := 2.0
 const SERVER := "server"
+const WORMHOLE := "wormhole"
 const WORKER_PHASES := ["fetching", "evaluating"]
 const UNFINISHED_BUILD_STATES := ["queued", "building", "retrying"]
 const ACTIVITY := ["nar_push", "upload_chunk", "log_chunk"]
@@ -281,6 +282,30 @@ func quiet() -> float:
 ## next event tops up instead of a blink per event.
 func pop(held: float = 0.0) -> float:
 	return maxf(held, lerpf(0.45, 1.0, (quiet() - CALM_FLOOR) / (1.0 - CALM_FLOOR)))
+
+
+## Where the wormhole is: beneath the sun, MergeQueues.depth_for the workers' ring.
+func wormhole_position() -> Vector3:
+	return server_position() + Vector3.DOWN * MergeQueues.depth_for(worker_ring)
+
+
+## A merged pull request's evaluation flies into the wormhole and is gone there (its builds go
+## with it); one already gone is left alone.
+func enter_wormhole(evaluation_id: String) -> void:
+	var evaluation: Bodies.Evaluation = evaluations.get(evaluation_id)
+	if evaluation == null or evaluation.entering:
+		return
+	evaluation.entering = true
+	evaluation.shell = -1
+	evaluation.electron.jump(WORMHOLE, wormhole_position, Orbit.new(0.0, 0.0, 0.0, 0.0))
+
+
+## A pull request dropped from its queue: its evaluation flashes and stays where it is.
+func turn_back(evaluation_id: String) -> void:
+	var evaluation: Bodies.Evaluation = evaluations.get(evaluation_id)
+	if evaluation and not evaluation.entering:
+		evaluation.flash = 1.0
+		spawn([Ripple.new(func() -> Vector3: return evaluation.position, Palette.state("aborted"), 2.2, 1.0, 0.08)])
 
 
 ## The camera shakes for a failure: its strength by how calm the stream is, and not again within
@@ -1165,6 +1190,8 @@ func _reflect(worker: Bodies.Worker) -> void:
 
 
 func _send_home(evaluation: Bodies.Evaluation) -> void:
+	if evaluation.entering:
+		return
 	if evaluation.electron.host != SERVER:
 		evaluation.shell = -1
 		_take_lane_slot(evaluation, _flight_lane(evaluation.slot))
@@ -1558,6 +1585,10 @@ func _update_evaluations(dt: float) -> void:
 		evaluation.flash *= pow(0.1, dt)
 		evaluation.idle += dt
 		evaluation.alpha = 1.0 - clampf((evaluation.idle - _get_evaluation_fade_delay(evaluation)) / EVAL_FADE, 0.0, 1.0)
+		if evaluation.entering:
+			evaluation.alpha = 1.0 - Electron.ease_in_out(clampf(evaluation.electron.hop, 0.0, 1.0)) * 0.85
+			if evaluation.electron.hop >= 1.0:
+				evaluation.alpha = 0.0
 		if evaluation.alpha <= 0.0:
 			_retire(evaluation)
 			continue

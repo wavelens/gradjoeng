@@ -253,6 +253,8 @@ class Evaluation:
 	var born: float
 	## Its place around the server: the lane it flies in, the order it came in, and its eased turn
 	## along the lane (the world spaces a lane's evaluations evenly); around a worker, its shell.
+	## A merged pull request's evaluation on its way into the wormhole.
+	var entering := false
 	var lane := 0
 	var lane_slot := 0
 	var seq := 0

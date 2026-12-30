@@ -137,6 +137,7 @@ static func capacity(room: Rect2) -> int:
 ## the evaluations go without.
 static func rows(world: World, fleet: Fleet, moons: FleetMoons, limit: int, links: BuildLinks = null) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
+	var tags := MergeQueues.tags_of(fleet.queues, world) if fleet else {}
 	var hosts := 0
 	var by_parent := {}
 	var orphans := []
@@ -206,6 +207,9 @@ static func rows(world: World, fleet: Fleet, moons: FleetMoons, limit: int, link
 		if links:
 			facts_ += on_nodes(links.nodes_of(evaluation.id))
 		var key := _row(result, "evaluation", evaluation.id, 1, ROOT, Celestials.evaluation_name(world, evaluation), Palette.state(evaluation.phase), facts_)
+		if tags.has(evaluation.id):
+			# its place in its merge queue, as a badge in the queue's colour
+			result[result.size() - 1]["badge"] = {"text": str(tags[evaluation.id]["position"]), "color": tags[evaluation.id]["color"]}
 		if index >= with_builds:
 			continue
 		var builds: Array = evaluation.visible_builds()

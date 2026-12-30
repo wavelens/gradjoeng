@@ -135,8 +135,16 @@ func _draw() -> void:
 		var text := fit(name, facts, room)
 		var color: Color = row["color"]
 		draw_string(font, at, text["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_PX, Color(color.lightened(0.2), alpha))
+		var after: float = glyph * (text["name"].length() + 2)
+		if row.has("badge"):
+			# a pull request's place in its merge queue: a small filled badge in the queue's colour
+			var badge: Dictionary = row["badge"]
+			var width := glyph * (str(badge["text"]).length() + 1)
+			draw_rect(Rect2(at.x + after - glyph * 0.5, at.y - FONT_PX + 2.0, width, FONT_PX), Color(badge["color"], alpha * 0.9))
+			draw_string(font, at + Vector2(after, 0.0), str(badge["text"]), HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_PX, Color(0, 0, 0, alpha))
+			after += width + glyph
 		if text["facts"]:
-			draw_string(font, at + Vector2(glyph * (text["name"].length() + 2), 0.0), text["facts"], HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_PX, Color(TEXT, alpha * 0.85))
+			draw_string(font, at + Vector2(after, 0.0), text["facts"], HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_PX, Color(TEXT, alpha * 0.85))
 	if dropped > 0 and not rows.is_empty():
 		draw_string(font, last + Vector2(0.0, FONT_PX + 4.0), "+%d more" % dropped, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_PX, Color(DIM, alpha))
 

@@ -28,6 +28,7 @@ func _run() -> void:
 				continue
 			total += 1
 			var suite: Suite = script.new()
+			TreeLayout.blend = 0.0  # every test starts in the solar system, whatever the one before left
 			await suite.call(method.name)
 			if not suite.failures.is_empty():
 				failed += 1

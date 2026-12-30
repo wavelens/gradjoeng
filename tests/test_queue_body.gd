@@ -4,6 +4,9 @@
 
 extends Suite
 
+## The least of the tree's blend: the gates show, all but at their solar places and sizes.
+const GATES_SHOWN := 1e-6
+
 
 static func fleet(queues: Array = []) -> Fleet:
 	var script: GDScript = load("res://tests/test_queue_card.gd")
@@ -177,6 +180,7 @@ func test_a_ship_is_a_body_of_the_list_and_a_row_of_the_tree_under_its_gate() ->
 
 
 func test_the_view_draws_a_lane_per_queue_and_hides_the_lane_of_a_queue_that_left() -> void:
+	TreeLayout.blend = GATES_SHOWN  # the gates are the tree's glyphs for the queues: they are not drawn in the solar system
 	var view := WorldView.new()
 	view._ready()
 	var world := World.new()
@@ -222,9 +226,11 @@ func test_the_view_draws_a_lane_per_queue_and_hides_the_lane_of_a_queue_that_lef
 	check(not lane.visible, "the lane of a queue that left the feed is hidden")
 	equal(view.ship_nodes.size(), 0, "its ships go with it")
 	view.free()
+	TreeLayout.blend = 0.0
 
 
 func test_an_empty_queue_is_a_lit_gate_with_its_name_on_the_plate_at_the_caches_label_size() -> void:
+	TreeLayout.blend = GATES_SHOWN  # the gates are the tree's glyphs for the queues: they are not drawn in the solar system
 	var script: GDScript = load("res://tests/test_queue_card.gd")
 	var queue: Dictionary = script.feed()["merge_queues"][0]
 	queue["entries"] = []
@@ -272,6 +278,7 @@ func test_an_empty_queue_is_a_lit_gate_with_its_name_on_the_plate_at_the_caches_
 			glow_on_hub = true
 	check(glow_on_hub, "the gate's glow sits on the hub's centre, the portal's disc")
 	view.free()
+	TreeLayout.blend = 0.0
 
 
 func test_the_gate_is_built_of_pylons_rings_a_portal_emitters_and_lights_that_move_with_the_mode_and_no_box() -> void:
@@ -355,6 +362,7 @@ func test_the_gate_is_built_of_pylons_rings_a_portal_emitters_and_lights_that_mo
 
 
 func test_the_portal_rests_in_indigo_when_the_gate_is_idle_and_wakes_for_work_a_warp_or_a_drop_out() -> void:
+	TreeLayout.blend = GATES_SHOWN  # the gates are the tree's glyphs for the queues: they are not drawn in the solar system
 	equal([WarpGate.rest_of("idle", 0.0, 0.0), WarpGate.rest_of("queued", 0.0, 0.0), WarpGate.rest_of("merging", 0.0, 0.0), WarpGate.rest_of("paused", 0.0, 0.0)], [1.0, 0.0, 0.0, 0.0], "at rest only in idle")
 	check(is_equal_approx(WarpGate.rest_of("idle", 0.5, 0.0), 0.5) and is_equal_approx(WarpGate.rest_of("idle", 0.0, 0.25), 0.75), "a warp's pulse and a drop-out's sputter wake it while they last")
 	var gate := WarpGate.new()
@@ -396,6 +404,7 @@ func test_the_portal_rests_in_indigo_when_the_gate_is_idle_and_wakes_for_work_a_
 	equal([float(lane._portal.get_shader_parameter("exposure")), lane.flat], [1.0, true], "and flattens them with itself")
 	view.free()
 
+	TreeLayout.blend = 0.0
 
 
 func test_the_gate_shrinks_to_one_glyph_among_the_rows_in_the_tree() -> void:
@@ -409,6 +418,7 @@ func test_the_gate_shrinks_to_one_glyph_among_the_rows_in_the_tree() -> void:
 
 
 func test_the_whole_gate_is_the_pick_target_its_pylons_portal_and_labels() -> void:
+	TreeLayout.blend = GATES_SHOWN  # the gates are the tree's glyphs for the queues: they are not drawn in the solar system
 	var at := QueueBodies.slot(0, 1)
 	var frame := WarpGate.frame_at(at, WarpGate.SIZE)
 	var gate := WarpGate.new()
@@ -480,6 +490,7 @@ static func _brightest(materials: Array[StandardMaterial3D]) -> int:
 		if materials[index].emission_energy_multiplier > materials[best].emission_energy_multiplier:
 			best = index
 	return best
+	TreeLayout.blend = 0.0
 
 
 func test_the_gates_mode_comes_from_the_consoles_autovon_state_for_its_repository() -> void:

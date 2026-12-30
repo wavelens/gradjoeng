@@ -93,6 +93,11 @@ const EVALUATION_NAME := 28
 ## How far an evaluation reaches with its glow and its building ring (its labels and the other
 ## bodies' keep clear of that, not only of its disc).
 const EVALUATION_REACH := 1.0
+## A queue place's tag beside an evaluation, and the wormhole's one flare as it opens: how far it
+## reaches and how light it is at most (soft: it must not wash the scene out).
+const TAG_TEXT := 1.25
+const FLARE_REACH := 46.0
+const FLARE_LIGHT := 0.16
 const JOB_NAME := 20
 const WORKER_TEXT := 1.1
 ## The building indicator: sparks circling the body, their spin and ring, and the substituter beacon.
@@ -158,6 +163,9 @@ var _ship_serial := 0
 ## every fleet feed; the lanes draw from both.
 var queues: Array = []
 var queue_bodies: QueueBodies = null
+## The system's merge queues (their colours, the evaluations' tags, the wormhole); the owner sets it.
+var merge_queues: MergeQueues = null
+var wormhole := WormholeView.new()
 var eye := Vector3.ZERO
 ## The tree view: the same bodies without the flash (no glow, comets, trails, sparks,
 ## prominences, sky or lens), two-tone discs in muted colours, no labels of its own (the
@@ -184,7 +192,7 @@ func _ready() -> void:
 	prominences.material_override.set_shader_parameter("radius", World.SUN_RADIUS)
 	links.material_override.set_shader_parameter("spacing", LINK_DOT_SPACING)
 	activity_lanes.material_override.set_shader_parameter("fill", LinkDashes.FILL)
-	var children := [_lens(), _sun(), _sunlight(), _chromosphere(), prominences, orbits, links, activity_lanes, ribbons, comets, comet_heads, glows, activity, bodies, planets, asteroids, fleet_moons, labels]
+	var children := [_lens(), _sun(), _sunlight(), _chromosphere(), prominences, orbits, links, activity_lanes, ribbons, comets, comet_heads, glows, activity, bodies, planets, asteroids, fleet_moons, wormhole, labels]
 	if with_environment:
 		children.push_front(_environment())
 	for child in children:
@@ -289,8 +297,7 @@ func draw(world: World, p_eye: Vector3, moons: FleetMoons = null) -> void:
 	activity_lanes.material_override.set_shader_parameter("offset", LinkDashes.phase(world.time))
 	if not flat:
 		_links(world)
-		_build_links(world, moons)
-		_pr_links(world, moons)
+		_build_links(world, moons)  # a pull request's own lanes went with its ship: it is its evaluation now
 	_orbits(world)
 	_ripples(world)
 	if not flat:
@@ -306,6 +313,7 @@ func draw(world: World, p_eye: Vector3, moons: FleetMoons = null) -> void:
 	_vms(world)
 	if moons:
 		_fleet_moons(moons)
+	_wormhole(world)
 	_sparks(world)
 	glows.commit()
 	bodies.commit()
@@ -782,11 +790,38 @@ func _evaluations(world: World) -> void:
 				_evaluation_text(evaluation, shard.electron.position, color, alpha * dressing, age, world.time)
 
 
+## The wormhole beneath the system: its mouth while it is open at all (never in the tree), one
+## soft flare over the scene as it starts to open, and the queue it serves named under the mouth
+## in the queue's colour.
+func _wormhole(world: World) -> void:
+	if merge_queues == null or flat or TreeLayout.blend > 0.0:
+		wormhole.visible = false
+		return
+	var at := world.wormhole_position()
+	var bloom := merge_queues.bloom()
+	var mouth := MergeQueues.mouth_for(world.worker_ring)
+	wormhole.place(at, mouth, bloom, merge_queues.tint, world.time, SHOW_EXPOSURE)
+	if merge_queues.flare > 0.0:
+		glows.add(at, FLARE_REACH * (1.2 - merge_queues.flare * 0.4), Palette.shade(merge_queues.tint.lerp(Color.WHITE, 0.5), merge_queues.flare * FLARE_LIGHT))
+	if merge_queues.serving and bloom > 0.5:
+		labels.beside(Bodies.repository_label(merge_queues.serving.repo), at, -1.0, mouth * 0.6, Color(merge_queues.tint, bloom), EVALUATION_TEXT, LabelPool.RANK_BODY, "wormhole", "name:wormhole")
+
+
+## An evaluation's place in its merge queue (its tag), in the queue's colour: {} for none.
+func tag_of(evaluation_id: String) -> Dictionary:
+	return merge_queues.tags.get(evaluation_id, {}) if merge_queues else {}
+
+
 func _evaluation_text(evaluation: Bodies.Evaluation, at: Vector3, color: Color, alpha: float, age: float, time: float, room: float = INF) -> void:
 	var owner := "%s@%d" % [evaluation.id, roundi(at.x * 7.0 + at.z * 13.0)] if at != Vector3(evaluation.position) else evaluation.id
 	labels.shield(evaluation.id, at, EVALUATION_REACH, evaluation.electron.host.trim_prefix("worker:") if evaluation.electron.host.begins_with("worker:") else "")
 	labels.beside(Detection.decoded(LabelPool.brief(evaluation.label, EVALUATION_NAME), age, hash(evaluation.label)), at, 1.0, EVALUATION_REACH, Color(LABEL, alpha), EVALUATION_TEXT, LabelPool.RANK_EVALUATION, evaluation.id, "name:" + owner, room)
-	var status := evaluation.status_text()
+	var tag := tag_of(evaluation.id)
+	if not tag.is_empty():
+		# its place in its merge queue, in the queue's colour: it stands where the status would and outranks every name
+		labels.beside(str(tag["position"]), at, -1.0, EVALUATION_REACH, Color(tint(tag["color"]), alpha), TAG_TEXT, LabelPool.RANK_TAG, evaluation.id, "tag:" + owner)
+		glows.add(at, EVALUATION_REACH * 1.5, Color(tint(tag["color"]), alpha * 0.55), Color(RING, 0.12, 0, 0))
+	var status := "" if not tag.is_empty() else evaluation.status_text()
 	if status:
 		labels.beside(Detection.decoded(status, age - 0.15, hash(evaluation.phase)), at, -1.0, EVALUATION_REACH, Color(color, alpha), EVALUATION_TEXT * 0.8, LabelPool.RANK_DETAIL, evaluation.id, "state:" + owner, room)
 	if evaluation.animated():
@@ -844,7 +879,9 @@ func _substituters(world: World) -> void:
 func _queues(time: float = 0.0) -> void:
 	var shown := {}
 	var shown_ships := {}
-	if queue_bodies:
+	# the gates and their ships are the tree's glyphs for the queues; in the solar system a queue
+	# shows as its pull requests' tags and the wormhole
+	if queue_bodies and TreeLayout.blend > 0.0:
 		var by_repo := {}
 		for queue in queues:
 			by_repo[queue.repo] = queue
