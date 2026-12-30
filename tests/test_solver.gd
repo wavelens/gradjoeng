@@ -191,7 +191,6 @@ func test_a_live_shaped_feed_marks_its_workers_and_draws_on_them() -> void:
 
 
 func test_the_lines_keep_a_width_on_the_screen_from_far_away() -> void:
-	near(WorldView.solver_line(10.0), WorldView.SOLVER_LINE)
 	var far := WorldView.solver_line(240.0)
 	check(far > WorldView.SOLVER_LINE * 3.0, "a far system's lines are widened")
 	near(far / 240.0 / WorldView.SOLVER_PIXEL, WorldView.SOLVER_PIXELS, 1e-3, "to the least pixels")
@@ -342,7 +341,7 @@ func test_the_machine_draws_with_work_and_types() -> void:
 	view.glows.begin()
 	view._solver(world)
 	var drawn: int = view.ribbons._count
-	check(drawn > 12 + 12 + 6 + 2 * 4 + 8, "rings with lugs, the dial, two tokens, a reticle")
+	check(drawn > 12 + 12 + 6 + 8, "rings with lugs, the dial, a reticle")
 	view.ribbons.begin()
 	view._solver_machine(world, [], 1.0, 1.0)
 	check(view.ribbons._count <= 2 * 4 + 5 + 4 * 4, "the machine without a worker in sight: two tokens with their pips and four packets, nothing else")
@@ -396,3 +395,9 @@ func test_the_show_marks_the_added_types_token_and_the_released_nodes_and_nothin
 		equal(token.shift, 0)
 	for mark in show.marks.values():
 		equal(mark.shift, 0)
+
+
+func test_a_line_is_never_a_band_from_close_nor_a_hair_from_far() -> void:
+	for distance in [1.0, 5.0, 20.0, 82.0, 240.0, 900.0]:
+		var pixels: float = WorldView.solver_line(distance) / (WorldView.SOLVER_PIXEL * distance)
+		check(pixels >= WorldView.SOLVER_PIXELS - 1e-4 and pixels <= WorldView.SOLVER_PIXELS_MOST + 1e-4, "%.1f px at %d" % [pixels, distance])

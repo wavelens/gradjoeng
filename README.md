@@ -174,7 +174,7 @@ With a fleet feed that carries a `solver` object (the newest plan of the instanc
 
 The event feed gets a line when something of the plan changes, never a line per plan: the first plan seen and every plan that differs from the last one told (`solver  plan  keep 9 · release 2 · add 0   $58 → $49/h`, at most one every two minutes), a replacement the plan decides (`solver  resize  <type> → <type>  upgrade`), the spend ceiling starting or ceasing to bind, work without a node appearing or clearing, the method changing, and the planner leaving the feed or coming back.
 
-No line is ever under a pixel and a half wide, so a large system seen from far away shows it all. Nothing is drawn in the tree view, for a feed without `solver`, or with `"known": false`.
+Switched off for now, until they are safe from every camera: the solve's wave and flash, the arcs, the packets with their wires, the wire to a type's token, and the tokens of types without a resize. Every line of the planner is between 1.5 and about 3 pixels wide wherever it is seen from, each end by its own distance to the eye. No line is ever under a pixel and a half wide, so a large system seen from far away shows it all. Nothing is drawn in the tree view, for a feed without `solver`, or with `"known": false`.
 
 ```json
 {
