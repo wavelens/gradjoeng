@@ -29,6 +29,9 @@ nix run . -- --url http://127.0.0.1:8080 --token-file token.txt
 # Several Gradient instances at once, each a star system of its own (the flags after a --url belong to it)
 nix run . -- --url http://127.0.0.1:8080 --token-file token-a.txt --url http://127.0.0.1:8081 --token-file token-b.txt
 
+# The built-in demo: no server, no bridge, no network
+nix run . -- --demo
+
 # Godot editor binary instead of the release build
 nix run .#gradjoeng -- --file events/1.log
 ```
@@ -37,7 +40,10 @@ nix run .#gradjoeng -- --file events/1.log
 
 | Flag | Default | Description |
 |---|---|---|
-| `--file FILE` | | Event log to replay; exclusive with `--url` |
+| `--file FILE` | | Event log to replay; exclusive with `--url` and `--demo` |
+| `--demo` | off | The built-in scene instead of a server or a replay; exclusive with `--file`, `--url` and the feed flags; see [Demo](#demo) |
+| `--demo-seed N` | `0` | The scene's seed: the same seed plays the same scene |
+| `--demo-speed SPEED` | `1` | How fast the scene runs against the clock |
 | `--url URL` | | Gradient instance to stream events from; through a bridge that serves the fleet feed, the control server and the event feed beside the Gradient API, this one URL is enough: they default to `<url>/fleet`, `<url>/control` and `<url>/events`. Repeatable: every further `--url` starts another connection, and the token, poll and feed flags typed after it belong to that one (see [Star systems](#star-systems)) |
 | `--token-file FILE` | | File containing the API token, exclusive with `--token`; see [API Key](#api-key) |
 | `--token TOKEN` | | API token, for `--url` only. Prefer `--token-file`, since other users on the computer can see it in the process list. |
@@ -57,6 +63,20 @@ nix run .#gradjoeng -- --file events/1.log
 | `--events-url URL` | `<url>/events`, probed | The operator's event stream, merged into the headline feed and played as effects on the bodies it names; with `--url` alone the server's `/events` is probed; see [Event stream](#event-stream) |
 | `--control-poll SECONDS` | `5` | Interval for the control server's state |
 | `--flat` (or `--tree`) | remembered | Start in the tree view; see [Tree view](#tree-view) |
+
+## Demo
+
+`--demo` plays a scene made up in the console itself: nothing is connected to, asked or read, so it runs anywhere, and what it shows goes through the same parsers as a live instance's stream, its API boards, a bridge's fleet feed and its event stream (`src/model/demo_feed.gd` simulates, `src/ingest/demo_source.gd` hands over). The scene lasts a little over six minutes and then starts over with new ids, the fleet back at its floor; it is the same on every run for a seed (`--demo-seed`), and `--demo-speed 2` plays it twice as fast. `--view-only`, `--calm`, `--screen-fx`, `--comets`, `--flat` and `--size` work as ever; there is no control server, so the controls panel says `view only: no control server` (or is not offered with `--view-only`), and a build's log is not followed.
+
+What a loop shows:
+
+- project `atlas` with four tasks; fourteen evaluations in waves 15 to 25 s apart, several in flight at once: small steps that wait for each other, six-core `render` steps, package sets of 70 to 80 builds, packages substituted from two public caches and from the instance's own, a few rebuilt, every output stored in one of the instance's two caches;
+- six `builder` and four `heavy` workers the node planner sizes for the work, from a floor of two builders to the caps and back: plans that add and release, a worker started ahead, a type replaced by the other (upgrade and downgrade, twice each or more), a spend ceiling that binds, work without a node, the planner's fallback method;
+- a Slurm fleet of two partitions (36 `x86` and 18 `arm` nodes) behind three and two dispatching workers, each with its share of the nodes as moons, scaling out in bursts from a few idle nodes and draining again, its jobs fetching, copying, building and uploading, one node lost and back, the queue filling and emptying; an exec worker whose guests run a program for three evaluations; a proxy with a worker behind it; three evaluations read in shards;
+- the healer: four retries for three causes (a cut download, a lost node, an upload that timed out), which spends its hour's budget, a failure it declines, one a rule denies and one its spent budget leaves; ten evaluations pass, three fail, one is aborted;
+- a merge queue whose pull requests are the release and ci evaluations (merged into the wormhole, or turned back), the machines' cost for the cost view (`$`), and the operator's event stream with a line of every class.
+
+What it cannot show, for want of something to connect to: a link outage or a slow link, a stale or failing fleet feed, a refused token, a second star system, a control server's state and controls (ARMED, the instance-type panel `v`), a followed build log, and the healer's open breaker.
 
 ## Live Data
 

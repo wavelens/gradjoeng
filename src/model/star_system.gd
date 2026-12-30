@@ -80,6 +80,8 @@ var log_tail := LogTail.new()
 var log_stream := BuildLogStream.new()
 var view := WorldView.new()
 var file_source: FileSource
+## The built-in scene of `--demo`, in place of every other source.
+var demo: DemoSource
 var metrics: MetricsPoll
 var directory: NameDirectory
 var fleet_poll: FleetPoll

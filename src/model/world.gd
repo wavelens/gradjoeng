@@ -174,6 +174,9 @@ var core_flash := 0.0
 var calm := 0.0
 var drought := 0.0
 var workers := {}
+## Seconds a worker that went offline stays in sight before it leaves (the demo's fleet scales
+## in on purpose, so its released workers leave sooner).
+var offline_visible := OFFLINE_VISIBLE_SECONDS
 var removed_worker_times := {}
 var evaluations := {}
 ## The radius of the workers' ring now (ring_for the goal, eased in _update_workers).
@@ -1652,7 +1655,7 @@ func _update_workers(dt: float) -> void:
 	worker_ring = Spacing.step(worker_ring, ring_goal(), dt)
 	for worker in workers.values():
 		worker.angle = Spacing.turn(worker.angle, worker.target + ring_turn, dt)
-		var leaving: bool = not worker.connected and worker.offline_seconds > OFFLINE_VISIBLE_SECONDS - Spacing.GROW
+		var leaving: bool = not worker.connected and worker.offline_seconds > offline_visible - Spacing.GROW
 		worker.presence = move_toward(worker.presence, 0.0 if leaving else 1.0, dt / Spacing.GROW)
 		worker.heat *= pow(0.25, dt)
 		worker.smoothed_cpu = lerpf(0.0 if worker.cpu == null else worker.cpu / 100.0, worker.smoothed_cpu, pow(0.3, dt))
@@ -1663,7 +1666,7 @@ func _update_workers(dt: float) -> void:
 		_place_worker(worker)
 		if not worker.connected:
 			worker.offline_seconds += dt
-			if worker.attach_amount <= 0.0 or worker.offline_seconds > OFFLINE_VISIBLE_SECONDS:
+			if worker.attach_amount <= 0.0 or worker.offline_seconds > offline_visible:
 				_remove_offline_worker(worker)
 		if worker.unstable and randf() < dt * UNSTABLE_SPARK_RATE:
 			spawn(Spark.burst(worker.position, Palette.cpu(worker.cpu), 8, 3.0, 0.6))

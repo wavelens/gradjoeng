@@ -5,7 +5,7 @@
 class_name Cli
 extends RefCounted
 
-const USAGE := "usage: gradjoeng (--file FILE | --url URL) [--token-file FILE | --token TOKEN] [--hide-private-names] [--screen-fx 0..1 | --calm] [--comets N] [--view-only] [--poll SECONDS] [--fleet-url URL] [--fleet-poll SECONDS] [--control-url URL] [--control-poll SECONDS] [--events-url URL] [--url URL [--token-file FILE | --token TOKEN] [...]]... [--speed SPEED] [--size WIDTHxHEIGHT] [--banner DECT] [--fullscreen] [--flat|--tree]"
+const USAGE := "usage: gradjoeng (--file FILE | --url URL | --demo [--demo-seed N] [--demo-speed SPEED]) [--token-file FILE | --token TOKEN] [--hide-private-names] [--screen-fx 0..1 | --calm] [--comets N] [--view-only] [--poll SECONDS] [--fleet-url URL] [--fleet-poll SECONDS] [--control-url URL] [--control-poll SECONDS] [--events-url URL] [--url URL [--token-file FILE | --token TOKEN] [...]]... [--speed SPEED] [--size WIDTHxHEIGHT] [--banner DECT] [--fullscreen] [--flat|--tree]"
 ## The feeds a bridge serves beside the Gradient API, under the one `--url`, unless given on their own.
 const FLEET_PATH := "/fleet"
 const CONTROL_PATH := "/control"
@@ -39,6 +39,10 @@ var comets := COMETS
 var _comets_given := false
 ## Nothing of a control server: none is asked, and the controls panel is not offered.
 var view_only := false
+## The built-in scene instead of a server or a replay (DemoFeed): its seed and its speed.
+var demo := false
+var demo_seed := 0
+var demo_speed := 1.0
 var error := ""
 ## Options of earlier versions that are accepted and do nothing (each named once at start).
 var ignored: Array[String] = []
@@ -130,6 +134,8 @@ static func parse(arguments: PackedStringArray) -> Cli:
 				options.comets = 1.0
 		elif flag == "--view-only":
 			options.view_only = true
+		elif flag == "--demo":
+			options.demo = true
 		elif flag == "--hide-private-names":
 			pair.hide_private_names = true
 		elif RETIRED.has(flag.get_slice("=", 0)):
@@ -195,6 +201,12 @@ func _assign(flag: String, value: String, pair: Connection) -> void:
 			pair.token_file = value
 		"--speed":
 			speed = _read_positive_number(flag, value)
+		"--demo-seed":
+			if not value.is_valid_int():
+				error = "--demo-seed needs a whole number"
+			demo_seed = value.to_int()
+		"--demo-speed":
+			demo_speed = _read_positive_number(flag, value)
 		"--screen-fx":
 			var scale := value.to_float()
 			if not value.is_valid_float() or not is_finite(scale) or scale < 0.0 or scale > 1.0:
@@ -239,8 +251,16 @@ func _read_positive_number(flag: String, value: String) -> float:
 
 
 func _validate() -> String:
+	if demo:
+		if file or pairs.size() > 1:
+			return "--demo is exclusive with --file and --url"
+		var first := pairs[0]
+		for given in [first.url, first.token, first.token_file, first.fleet_url, first.control_url, first.events_url]:
+			if given:
+				return "--demo is exclusive with --file and --url: it asks no server, no feed and no control server"
+		return "--demo shows every name: --hide-private-names has nothing to hide" if first.hide_private_names else ""
 	if file.is_empty() and pairs[0].url.is_empty():
-		return "missing --url or --file"
+		return "missing --url, --file or --demo"
 	if file and pairs[0].url:
 		return "--file and --url are exclusive"
 	for connection in pairs:

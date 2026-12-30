@@ -293,6 +293,8 @@ func _ready() -> void:
 			_open_url(pair, star)
 		elif options.file:
 			_open_file(options, star)
+		elif options.demo:
+			_open_demo(options, star)
 	_apply_system_ui()
 	_apply_visibility()
 
@@ -1070,6 +1072,27 @@ func _open_file(options: Cli, star: StarSystem) -> void:
 	star.file_source = FileSource.new(path, options.speed)
 	star.file_source.event_received.connect(_on_event.bind(star))
 	star.add_child(star.file_source)
+
+
+## The built-in scene (`--demo`): one source in place of the stream, the polls, the fleet feed
+## and the operator's event stream, wired to the handlers the live sources feed. The fleet
+## layers show from the start, the scene's released workers leave soon after they go offline,
+## the random numbers the view draws with start from the scene's seed, and nothing is asked of
+## a server, a bridge or a control server: there is none.
+func _open_demo(options: Cli, star: StarSystem) -> void:
+	seed(options.demo_seed)
+	star.options.fleet_poll = DemoFeed.FLEET_EVERY / options.demo_speed
+	star.feed.configured = true
+	star.feed.given = true
+	star.world.offline_visible = DemoFeed.OFFLINE_VISIBLE
+	star.world.stream_opened()
+	_show_fleet_layers(star)
+	star.demo = DemoSource.new(options.demo_seed, options.demo_speed)
+	star.demo.event_received.connect(_on_event.bind(star))
+	star.demo.effects_ready.connect(_on_effects.bind(star))
+	star.demo.fleet_ready.connect(_on_fleet.bind(star))
+	star.demo.events_ready.connect(_on_events.bind(star))
+	star.add_child(star.demo)
 
 
 func _open_url(pair: Cli.Connection, star: StarSystem) -> void:
