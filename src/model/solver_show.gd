@@ -27,7 +27,7 @@ const GHOSTS := 12
 const SOLVE_EVERY := 30.0
 const DRIFT := 0.52
 ## How strong a solve shows when the plan keeps everything, against one that rebalances.
-const CALM := 0.32
+const CALM := 0.6
 ## How high a ghost hovers above the ring's plane.
 const GHOST_LIFT := 5.0
 ## Where in a gap its ghosts stand, by turn.

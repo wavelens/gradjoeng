@@ -569,7 +569,13 @@ func _build_links(world: World, moons: FleetMoons) -> void:
 ## the flat view or the tree.
 const SOLVER_HEX := [1.7, 2.05]
 const SOLVER_TURN := 0.1
-const SOLVER_REST := 0.13
+const SOLVER_REST := 0.2
+## How strong the sun's two rings show at rest.
+const SOLVER_HOME := 0.75
+## The least width of the planner's lines on the screen (pixels of a 720-line frame), and what a
+## pixel of that frame spans a unit away from the eye (the camera's 38 degrees).
+const SOLVER_PIXELS := 1.5
+const SOLVER_PIXEL := 2.0 * 0.3443 / 720.0
 ## How much of a colour the additive batches take at full strength: the show's exposure and the
 ## glow would turn more of it white.
 const SOLVER_INK := 0.2
@@ -579,21 +585,32 @@ const SOLVER_PACKETS := 4
 const SOLVER_FLOW := 0.2
 
 
+var _solver_line := SOLVER_LINE
+
+
+## The width of the planner's lines seen from `distance`: SOLVER_LINE, or wider so that a line is
+## never under SOLVER_PIXELS on the screen (a system of a hundred hosts is seen from far away,
+## where a line of SOLVER_LINE would be a fraction of a pixel and not be drawn at all).
+static func solver_line(distance: float) -> float:
+	return maxf(SOLVER_LINE, SOLVER_PIXELS * SOLVER_PIXEL * maxf(distance, 0.0))
+
+
 func _solver(world: World) -> void:
 	if solver == null or not solver.any():
 		return
 	var dressing := TreeLayout.dressing()
 	if dressing <= 0.0:
 		return
+	var centre := World.server_position()
+	_solver_line = solver_line(eye.distance_to(centre))
 	var now := world.time
 	var level := SolverShow.smooth(solver.presence) * dressing
 	var strength := solver.strength()
-	var centre := World.server_position()
 	var ring := maxf(world.worker_ring, 1.0)
 	var tone := Palette.SOLVER if solver.exact else Palette.SOLVER.lerp(Palette.SOLVER_RELEASE, 0.45)
 	var breath := 0.85 + 0.15 * sin(now * 0.9)
 	# the sun's two rings
-	var core := SOLVER_REST * 2.6 * breath + solver.flash(now, 0.0) * strength * 1.3
+	var core := SOLVER_HOME * breath + solver.flash(now, 0.0) * strength * 1.6
 	var turn := now * SOLVER_TURN
 	for index in SOLVER_HEX.size():
 		var radius: float = World.SUN_RADIUS * SOLVER_HEX[index]
@@ -602,20 +619,20 @@ func _solver(world: World) -> void:
 			var a := phase + side * TAU / 6.0
 			var b := phase + (side + 1) * TAU / 6.0
 			var color := _ink(tone, level * core)
-			ribbons.segment(centre + Vector3(cos(a), 0.0, sin(a)) * radius, centre + Vector3(cos(b), 0.0, sin(b)) * radius, color, color, SOLVER_LINE * 1.4)
+			ribbons.segment(centre + Vector3(cos(a), 0.0, sin(a)) * radius, centre + Vector3(cos(b), 0.0, sin(b)) * radius, color, color, _solver_line * 2.4)
 			if index == 1:  # the struts between the rings, which lean while the rings stand apart
 				var inner: float = World.SUN_RADIUS * SOLVER_HEX[0]
 				var c := turn + side * TAU / 6.0
-				var strut := _ink(tone, level * core * 0.6)
-				ribbons.segment(centre + Vector3(cos(c), 0.0, sin(c)) * inner, centre + Vector3(cos(a), 0.0, sin(a)) * radius, strut, strut, SOLVER_LINE)
+				var strut := _ink(tone, level * core * 0.7)
+				ribbons.segment(centre + Vector3(cos(c), 0.0, sin(c)) * inner, centre + Vector3(cos(a), 0.0, sin(a)) * radius, strut, strut, _solver_line * 1.5)
 	# the solve's wave over the plane
 	var front := solver.front(now)
 	if front >= 0.0:
 		var reach := lerpf(World.SUN_RADIUS * SOLVER_HEX[1], ring, front)
 		var fade := (1.0 - front) * (1.0 - front)
-		_solver_circle(centre, reach, _ink(tone, level * strength * 1.1 * fade), SOLVER_LINE * 3.0, 72)
-		_solver_circle(centre, reach * 0.9, _ink(tone, level * strength * 0.5 * fade), SOLVER_LINE * 1.5, 72)
-		_solver_circle(centre, reach * 0.8, _ink(tone, level * strength * 0.25 * fade), SOLVER_LINE, 72)
+		_solver_circle(centre, reach, _ink(tone, level * strength * 1.3 * fade), _solver_line * 4.0, 72)
+		_solver_circle(centre, reach * 0.9, _ink(tone, level * strength * 0.7 * fade), _solver_line * 2.0, 72)
+		_solver_circle(centre, reach * 0.8, _ink(tone, level * strength * 0.4 * fade), _solver_line * 1.2, 72)
 	# the lattice
 	var vertices := []
 	for id in solver.marks:
@@ -648,13 +665,13 @@ func _solver(world: World) -> void:
 			var f0 := solver.flash(now, u0) * strength
 			var f1 := solver.flash(now, u1) * strength
 			if f0 > 0.0 or f1 > 0.0:  # the worker's own link is the spoke: only the solve's light runs along it
-				ribbons.segment(from.lerp(to, u0), from.lerp(to, u1), _ink(tone, weight * f0), _ink(tone, weight * f1), SOLVER_LINE * (1.5 + 2.0 * f0), SOLVER_LINE * (1.5 + 2.0 * f1))
+				ribbons.segment(from.lerp(to, u0), from.lerp(to, u1), _ink(tone, weight * f0), _ink(tone, weight * f1), _solver_line * (1.5 + 2.0 * f0), _solver_line * (1.5 + 2.0 * f1))
 		var lit := solver.flash(now, 1.0) * strength
 		var rim := rest + lit
 		for step in ([1, 2] if count >= 5 else [1] if count >= 3 else []):
 			var other: Dictionary = vertices[(index + step) % count]
 			var edge := _ink(tone, weight * other["weight"] * level * rim * (1.0 if step == 1 else 0.55))
-			ribbons.segment(at, other["at"], edge, edge, SOLVER_LINE * (1.0 + 1.6 * lit))
+			ribbons.segment(at, other["at"], edge, edge, _solver_line * (1.0 + 0.9 * lit))
 		var spark := solver.flash(now, 1.0) * strength
 		if spark > 0.0:
 			glows.add(at, WORKER_RADIUS * (2.2 + 2.4 * spark), _ink(tone, 1.2 * spark * weight))
@@ -670,7 +687,7 @@ func _solver(world: World) -> void:
 			_solver_release(at, SolverShow.smooth(mark.release) * weight, now, vertex["angle"])
 		if mark.ahead > 0.0:
 			var ahead := _ink(Palette.SOLVER_ADD, 0.5 * SolverShow.smooth(mark.ahead) * weight * (0.8 + 0.2 * sin(now * 2.0 + vertex["angle"])))
-			_solver_circle(at, WORKER_RADIUS * 1.75, ahead, SOLVER_LINE, 28)
+			_solver_circle(at, WORKER_RADIUS * 1.75, ahead, _solver_line, 28)
 	var keys := solver.ghosts.keys()
 	keys.sort()
 	var fed := {}
@@ -720,11 +737,11 @@ func _solver_circle(at: Vector3, radius: float, color: Color, width: float, segm
 ## A worker the plan releases: a turning dashed ring, two rings leaving it, motes rising from it.
 func _solver_release(at: Vector3, amount: float, now: float, seed: float) -> void:
 	var amber := Palette.SOLVER_RELEASE
-	_solver_circle(at, WORKER_RADIUS * 1.9, _ink(amber, 1.0 * amount), SOLVER_LINE * 1.3, 24, -now * 0.5 + seed, true)
+	_solver_circle(at, WORKER_RADIUS * 1.9, _ink(amber, 1.0 * amount), _solver_line * 1.3, 24, -now * 0.5 + seed, true)
 	for index in 2:
 		var phase := fposmod(now * 0.3 + seed + index * 0.5, 1.0)
 		var eased := SolverShow.smooth(phase)
-		_solver_circle(at, WORKER_RADIUS * (1.9 + 2.2 * eased), _ink(amber, 0.8 * amount * (1.0 - eased) * SolverShow.smooth(phase * 6.0)), SOLVER_LINE, 32)
+		_solver_circle(at, WORKER_RADIUS * (1.9 + 2.2 * eased), _ink(amber, 0.8 * amount * (1.0 - eased) * SolverShow.smooth(phase * 6.0)), _solver_line, 32)
 	var motes := 6
 	for index in motes:
 		var phase := fposmod(now * 0.22 + seed * 3.0 + float(index) / motes, 1.0)
@@ -743,10 +760,10 @@ func _solver_ghost(ghost: SolverShow.Ghost, amount: float, now: float) -> void:
 	var breath := 0.75 + 0.25 * sin(now * 1.7 + ghost.seed * TAU)
 	glows.add(at, WORKER_RADIUS * 1.12, _ink(mint, 1.1 * amount * breath), Color(RING, 0.07, 0.0, 0.0))
 	glows.add(at, WORKER_RADIUS * 2.4, _ink(mint, 0.45 * amount * breath))
-	_solver_circle(at, WORKER_RADIUS * 1.9, _ink(mint, 0.8 * amount), SOLVER_LINE * 1.3, 24, now * 0.5 + ghost.seed * TAU, true)
+	_solver_circle(at, WORKER_RADIUS * 1.9, _ink(mint, 0.8 * amount), _solver_line * 1.3, 24, now * 0.5 + ghost.seed * TAU, true)
 	var foot := Vector3(ghost.position.x, World.server_position().y, ghost.position.z)
-	_solver_circle(foot, WORKER_RADIUS * 0.9, _ink(mint, 0.45 * amount), SOLVER_LINE, 20)
-	ribbons.dashed(at + Vector3.DOWN * WORKER_RADIUS * 1.3, foot, _ink(mint, 0.4 * amount), SOLVER_LINE * 0.8, 0.5, 0.5)
+	_solver_circle(foot, WORKER_RADIUS * 0.9, _ink(mint, 0.45 * amount), _solver_line, 20)
+	ribbons.dashed(at + Vector3.DOWN * WORKER_RADIUS * 1.3, foot, _ink(mint, 0.4 * amount), _solver_line * 0.8, 0.5, 0.5)
 
 
 ## An arc of energy from `from` to `to`, lifted `lift` over the plane at its middle: a faint line
@@ -772,7 +789,7 @@ func _solver_arc(from: Vector3, to: Vector3, lift: float, color_from: Color, col
 			var t_before := float(index - 1) / SOLVER_ARC_SEGMENTS
 			var c0 := _ink(color_from.lerp(color_to, t_before), amount * (0.3 + 1.0 * light_before))
 			var c1 := _ink(color_from.lerp(color_to, t), amount * (0.3 + 1.0 * light))
-			ribbons.segment(before, point, c0, c1, SOLVER_LINE * (1.8 + 3.2 * light_before), SOLVER_LINE * (1.8 + 3.2 * light))
+			ribbons.segment(before, point, c0, c1, _solver_line * (1.8 + 3.2 * light_before), _solver_line * (1.8 + 3.2 * light))
 		before = point
 		light_before = light
 	for head in heads:

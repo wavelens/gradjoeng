@@ -151,3 +151,57 @@ func test_the_view_draws_the_solver_only_with_one() -> void:
 	view._solver(world)
 	check(view.ribbons._count >= 18, "the sun's rings are there without any worker")
 	view.free()
+
+
+## A feed shaped like a live planner's: eleven-digit plan time, workers by UUID, a plan that
+## releases three and adds none.
+static func live_feed() -> Dictionary:
+	var nodes := []
+	for index in 10:
+		nodes.append({"worker_id": "01a2c000-0000-7000-8000-%012d" % index, "instance_type": "big.a" if index < 7 else "mid.b",
+			"release": index in [0, 4, 9], "ahead": false, "holds_work": index % 3 == 1, "ready": true})
+	return {"polled_at": "2026-01-01T00:00:00Z", "nodes": [], "jobs": [],
+		"solver": {"planned_at": "2026-01-01T00:00:10.556772050", "mode": "observe", "provider": "advisory", "method": "exact",
+			"objective": "cost", "ceiling_binds": false, "unplaced": 0, "add": 0, "release": 3, "ahead": 0, "changed": true,
+			"actual_per_hour": 52.0342, "planned_per_hour": 41.7312, "known": true, "polled_at": "2026-01-01T00:00:12Z",
+			"solves": 63, "solved_at": 1767225612.6, "error": "",
+			"types": [{"instance_type": "big.a", "existing": 7, "keep": 5, "add": 0, "release": 2, "held": 3},
+				{"instance_type": "mid.b", "existing": 3, "keep": 2, "add": 0, "release": 1, "held": 1}],
+			"nodes": nodes}}
+
+
+func test_a_live_shaped_feed_marks_its_workers_and_draws_on_them() -> void:
+	var solver := Fleet.parse(live_feed()).solver
+	check(solver.known and solver.rebalances())
+	equal(solver.releases(), 3)
+	equal(solver.adds(), 0)
+	var world := World.new()
+	var loads := {}
+	for node in solver.nodes:
+		loads[node.worker_id] = 20.0
+	world.apply(Effects.WorkersConnected.new(loads))
+	for step in 40:
+		world.update(0.1)
+	var show := SolverShow.new()
+	show.observe(solver, world.time)
+	for step in 40:
+		show.update(0.1)
+	equal(show.marks.size(), 10)
+	near(show.marks["01a2c000-0000-7000-8000-000000000004"].release, 1.0)
+	var view := WorldView.new()
+	view.with_environment = false
+	view.solver = show
+	view.eye = Vector3(0.0, 120.0, 180.0)
+	view.ribbons.begin()
+	view.glows.begin()
+	view._solver(world)
+	check(view.ribbons._count > 18 + 10 * 2, "the home rings, the lattice and the released workers' rings are drawn")
+	check(view.glows._count >= 3 * 6, "motes rise from each released worker")
+	view.free()
+
+
+func test_the_lines_keep_a_width_on_the_screen_from_far_away() -> void:
+	near(WorldView.solver_line(10.0), WorldView.SOLVER_LINE)
+	var far := WorldView.solver_line(240.0)
+	check(far > WorldView.SOLVER_LINE * 3.0, "a far system's lines are widened")
+	near(far / 240.0 / WorldView.SOLVER_PIXEL, WorldView.SOLVER_PIXELS, 1e-3, "to the least pixels")
