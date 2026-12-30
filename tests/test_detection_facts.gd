@@ -156,3 +156,21 @@ func test_the_world_keeps_a_name_whole_beside_the_cut_one() -> void:
 	equal(world.whole_name("w2", "worker w2"), "worker w2")
 	world.move_body_name_into_logs("w1")
 	equal(world.whole_name("w1", shown), shown, "forgotten with the name")
+
+
+func test_pills_of_bodies_that_appear_together_never_stack_and_cover_the_tree_rows() -> void:
+	var screen := Vector2(1152.0, 720.0)
+	var taken: Array[Rect2] = []
+	for row in 5:
+		var home := DetectionOverlay.clear_of(Rect2(200.0, 300.0 + row * 17.0, 180.0, 42.0), taken, screen)
+		for other in taken:
+			check(not home.intersects(other), "pill %d is clear of %s: %s" % [row, other, home])
+		taken.append(home)
+	equal(taken[0], Rect2(200.0, 300.0, 180.0, 42.0), "the first keeps its place")
+	equal(taken[1].position, Vector2(200.0, 300.0 + 42.0 + DetectionOverlay.PILL_GAP), "the next moves down past it")
+	var low: Array[Rect2] = [Rect2(200.0, 650.0, 180.0, 42.0)]
+	var above := DetectionOverlay.clear_of(Rect2(200.0, 655.0, 180.0, 42.0), low, screen)
+	check(above.end.y <= 650.0 and above.position.y >= DetectionOverlay.MARGIN, "at the bottom edge it moves up instead: %s" % above)
+	equal(DetectionOverlay.clear_of(Rect2(700.0, 300.0, 180.0, 42.0), taken, screen), Rect2(700.0, 300.0, 180.0, 42.0), "a pill elsewhere is left alone")
+	near(DetectionOverlay.backdrop(0.0), DetectionOverlay.PANEL.a, 1e-6, "see-through over the solar system")
+	check(DetectionOverlay.backdrop(1.0) > 0.95, "solid over the tree's rows: no row shows through")

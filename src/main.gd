@@ -243,7 +243,7 @@ func _ready() -> void:
 	effects_overlay = EffectsOverlay.new()
 	hud.attach_overlay(effects_overlay)
 	tree_overlay.visible = false
-	hud.attach_overlay(tree_overlay)
+	hud.attach_overlay(tree_overlay, true)
 	_set_flat(options.flat or Settings.load_flat(false, settings_path), false)
 	for index in systems.size():
 		var pair: Cli.Connection = options.pairs[index]

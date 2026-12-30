@@ -411,10 +411,17 @@ func _place_fleet_tab() -> void:
 	_fit(_fleet_tab, Control.PRESET_BOTTOM_LEFT, bottom_offsets(FLEET_TAB_SIZE, -FEED_MARGIN, left, false))
 
 
-## Puts a screen-space overlay (the moons' hover and click) under the feeds.
-func attach_overlay(overlay: Control) -> void:
+## Puts a screen-space overlay (the moons' hover and click) under the feeds. A `backdrop` overlay
+## (the tree view's rows) goes behind the detection pills, so a new body's pill is drawn in front
+## of the rows instead of under them.
+func attach_overlay(overlay: Control, backdrop: bool = false) -> void:
 	_sensor.add_child(overlay)
-	_sensor.move_child(overlay, 1)
+	_sensor.move_child(overlay, 0 if backdrop else 1)
+
+
+## Whether the detection pills are drawn in front of `overlay` (a later sibling draws on top).
+func detections_over(overlay: Control) -> bool:
+	return overlay.get_parent() == _sensor and _detections.get_index() > overlay.get_index()
 
 
 ## Shows the fleet band under the feeds; the feeds move up by its height while it is visible.

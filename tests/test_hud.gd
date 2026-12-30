@@ -357,3 +357,18 @@ func test_the_title_card_shrinks_back_to_its_rows_once_the_legend_hides() -> voi
 	near(card.size.x, rows.x, 0.01, "and their width")
 	equal(card.size, card.get_combined_minimum_size(), "no size carries over")
 	hud.free()
+
+
+func test_a_detection_pill_is_drawn_in_front_of_the_tree_rows() -> void:
+	var hud := Hud.new(false, "")
+	(Engine.get_main_loop() as SceneTree).root.add_child(hud)
+	var hover := Control.new()
+	var rows := Control.new()
+	hud.attach_overlay(hover)
+	hud.attach_overlay(rows, true)
+	check(hud.detections_over(rows), "the tree's rows are a backdrop: the pill of a new body covers them")
+	check(not hud.detections_over(hover), "the hover overlays stay in front of the pills")
+	var late := Control.new()
+	hud.attach_overlay(late)
+	check(hud.detections_over(rows), "and a later overlay does not push the rows forward")
+	hud.free()

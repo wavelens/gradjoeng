@@ -27,9 +27,13 @@ const NAME_SIZE := 10
 const NAME_PITCH := 12.0
 ## The room a pill keeps to the screen's edges.
 const MARGIN := 16.0
+## The room between two pills.
+const PILL_GAP := 6.0
 
 var _targets: Array[Dictionary] = []
 var _pill := StyleBoxFlat.new()
+## Where this frame's pills are, so the next one is laid clear of them.
+var _homes: Array[Rect2] = []
 
 
 func _ready() -> void:
@@ -87,6 +91,7 @@ func glitches() -> Array[Vector4]:
 
 
 func _draw() -> void:
+	_homes.clear()
 	for target in _targets:
 		_reticle(target)
 
@@ -134,7 +139,8 @@ func _reticle(target: Dictionary) -> void:
 	var full: Vector2 = plan["size"]
 	var side := -1.0 if center.x + half + LEADER.x + full.x > screen_size.x - MARGIN else 1.0
 	var anchor := center + Vector2(side, -1.0) * half
-	var home := place(anchor + LEADER * Vector2(side, 1.0), side, full, screen_size)
+	var home := clear_of(place(anchor + LEADER * Vector2(side, 1.0), side, full, screen_size), _homes, screen_size)
+	_homes.append(home)
 	var elbow := Vector2(home.position.x if side > 0.0 else home.end.x, home.get_center().y)
 	draw_line(anchor, anchor.lerp(elbow, _expo(leader)), Color(INK, 0.5 * fade), 1.0)
 	var width := full.x * _expo(Detection.beat(age, "pill")) * (1.0 - _expo(leaving))
@@ -142,7 +148,7 @@ func _reticle(target: Dictionary) -> void:
 		return
 	var rect := Rect2(Vector2(home.position.x if side > 0.0 else home.end.x - width, home.position.y), Vector2(width, full.y))
 	var style := _pill.duplicate()
-	style.bg_color = Color(PANEL, PANEL.a * fade)
+	style.bg_color = Color(PANEL, backdrop(TreeLayout.blend) * fade)
 	style.border_color = Color(INK, 0.18 * fade)
 	draw_style_box(style, rect)
 	var text_left := rect.position.x + PILL_PADDING
@@ -221,6 +227,34 @@ static func place(elbow: Vector2, side: float, size: Vector2, screen: Vector2) -
 	left = clampf(left, MARGIN, maxf(MARGIN, screen.x - MARGIN - size.x))
 	var top := clampf(elbow.y - size.y / 2.0, MARGIN, maxf(MARGIN, screen.y - MARGIN - size.y))
 	return Rect2(Vector2(left, top), size)
+
+
+## A pill's place clear of the pills already laid this frame (`taken`): where it is when none is
+## in the way, else moved down past them (PILL_GAP between), or up when the screen's bottom is
+## in the way, so several bodies appearing side by side never stack their pills on one another.
+static func clear_of(home: Rect2, taken: Array[Rect2], screen: Vector2) -> Rect2:
+	for direction in [1.0, -1.0]:
+		var moved := home
+		var free := false
+		for attempt in taken.size() + 1:
+			var hit := Rect2()
+			for other in taken:
+				if moved.grow(PILL_GAP / 2.0).intersects(other.grow(PILL_GAP / 2.0)):
+					hit = other
+					break
+			if not hit.has_area():
+				free = true
+				break
+			moved.position.y = hit.end.y + PILL_GAP if direction > 0.0 else hit.position.y - PILL_GAP - moved.size.y
+		if free and moved.position.y >= MARGIN and moved.end.y <= screen.y - MARGIN:
+			return moved
+	return home
+
+
+## How solid a pill's backdrop is: PANEL's own strength over the solar system, opaque over the
+## tree's rows (`tree` is the tree's blend, 0..1), so a row's text never shows through a pill.
+static func backdrop(tree: float) -> float:
+	return lerpf(PANEL.a, 0.97, clampf(tree, 0.0, 1.0))
 
 
 static func _expo(t: float) -> float:
