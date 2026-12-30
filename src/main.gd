@@ -6,6 +6,8 @@ extends Node3D
 
 const TITLE := Header.TITLE
 const MAX_STEP := 0.1
+## The fastest the moons follow the camera round their workers (radians a second).
+const HEADING_TURN := 1.5
 ## Seconds of failing polls after which the event stream is dropped and reconnected.
 const STREAM_RESET_AFTER := 30.0
 
@@ -381,6 +383,8 @@ func _process(delta: float) -> void:
 	rig.bottom_cut = 0.0 if flat or TreeLayout.blend > 0.0 else hud.band_inset() / maxf(get_viewport().get_visible_rect().size.y, 1.0)
 	_auto_fit()
 	rig.follow(world.shake, delta)
+	for star in systems:
+		star.world.view_heading = Spacing.turn(star.world.view_heading, rig.heading(), delta, HEADING_TURN)
 	galaxy.position = flight.step(delta)
 	_tree_step(delta)
 	for star in systems:

@@ -191,6 +191,7 @@ class Vm:
 	## Its place among its worker's moons: the order it came in, and its eased turn along their
 	## shared orbit (VmMoons spaces them evenly).
 	var seq := 0
+	var slot := 0
 	var offset := 0.0
 
 	var position: Vector3:
@@ -234,6 +235,7 @@ class Evaluation:
 	## Its place around the server: the lane it flies in, the order it came in, and its eased turn
 	## along the lane (the world spaces a lane's evaluations evenly); around a worker, its shell.
 	var lane := 0
+	var lane_slot := 0
 	var seq := 0
 	var offset := 0.0
 	var shell := -1

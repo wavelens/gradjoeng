@@ -27,6 +27,11 @@ const RANK_DETAIL := 0
 const STICKY := 0.5
 ## Seconds a label takes to fade in or out when it gains or loses its place.
 const FADE := 0.35
+## Seconds a label keeps the place it won, and stays away once it lost it, whatever drifts by:
+## in a crowd names change hands at most this often instead of flickering frame to frame.
+const HOLD := 1.5
+## What a label inside its hold adds to its rank (it outranks every newcomer).
+const HELD := 10.0
 ## The room kept around a label's box (pixels).
 const GAP := 8.0
 ## The room between a label and its own body, in label heights.
@@ -50,6 +55,13 @@ var _shields: Array[Dictionary] = []
 ## How visible each label is (0..1) by its key, eased towards shown or hidden.
 var _shown := {}
 var _placed := {}
+## When each label last won or lost its place (by key, on the pool's own clock), and whether it
+## holds one now.
+var _clock := 0.0
+var _turned := {}
+var _holds := {}
+## How many labels changed hands (won or lost a place) since the pool was made.
+var flips := 0
 var _discs: Array[Dictionary] = []
 
 
@@ -197,8 +209,11 @@ func commit() -> void:
 				break
 		if not free:
 			continue
+		var held: bool = _clock - float(_turned.get(ask["key"], -INF)) < HOLD
+		if held and not _holds.get(ask["key"], false):
+			continue  # it lost its place a moment ago: it stays away for its hold
 		rects.append(box)
-		ranks.append(ask["rank"] + (STICKY if _shown.get(ask["key"], 0.0) > 0.5 else 0.0))
+		ranks.append(ask["rank"] + (HELD if held else STICKY if _holds.get(ask["key"], false) else 0.0))
 		placed.append(index)
 	var kept := declutter(rects, ranks, keep_out)
 	_placed = {}
@@ -206,6 +221,21 @@ func commit() -> void:
 		if kept[index]:
 			_asked[placed[index]]["on"] = true
 			_placed[_asked[placed[index]]["key"]] = rects[index]
+	_clock += delta
+	var holds := {}
+	for ask in _asked:
+		if holds.has(ask["key"]):
+			continue
+		holds[ask["key"]] = ask["on"]
+		if sighted and _holds.has(ask["key"]) and _holds[ask["key"]] != ask["on"]:
+			_turned[ask["key"]] = _clock
+			flips += 1
+		elif sighted and not _holds.has(ask["key"]) and ask["on"]:
+			_turned[ask["key"]] = _clock
+	for key in _turned.keys():
+		if not holds.has(key):
+			_turned.erase(key)
+	_holds = holds
 	var leaving: Array[Rect2] = []
 	for ask in _asked:
 		if not ask["on"] and ask.has("box") and _shown.get(ask["key"], 0.0) > 0.0:

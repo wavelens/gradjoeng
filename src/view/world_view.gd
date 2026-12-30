@@ -784,7 +784,7 @@ func _evaluations(world: World) -> void:
 
 func _evaluation_text(evaluation: Bodies.Evaluation, at: Vector3, color: Color, alpha: float, age: float, time: float, room: float = INF) -> void:
 	var owner := "%s@%d" % [evaluation.id, roundi(at.x * 7.0 + at.z * 13.0)] if at != Vector3(evaluation.position) else evaluation.id
-	labels.shield(evaluation.id, at, EVALUATION_REACH)
+	labels.shield(evaluation.id, at, EVALUATION_REACH, evaluation.electron.host.trim_prefix("worker:") if evaluation.electron.host.begins_with("worker:") else "")
 	labels.beside(Detection.decoded(LabelPool.brief(evaluation.label, EVALUATION_NAME), age, hash(evaluation.label)), at, 1.0, EVALUATION_REACH, Color(LABEL, alpha), EVALUATION_TEXT, LabelPool.RANK_EVALUATION, evaluation.id, "name:" + owner, room)
 	var status := evaluation.status_text()
 	if status:

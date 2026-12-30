@@ -129,6 +129,11 @@ func offset(at: float) -> Vector3:
 	return Vector3(sin(heading) * cos(pitch), sin(pitch), cos(heading) * cos(pitch))
 
 
+## The heading the scene is seen from now: the yaw with the slow sway.
+func heading() -> float:
+	return yaw + sin(_time * TAU / SWAY_PERIOD) * SWAY
+
+
 ## A drag of `relative` pixels orbits the camera: the yaw with the pointer's x, the pitch with
 ## its y (inside PITCH_RANGE); the goals follow, so the drag holds and nothing eases it back.
 func drag(relative: Vector2) -> void:

@@ -117,9 +117,9 @@ func test_sixteen_workers_three_caches_and_forty_jobs_share_no_place() -> void:
 
 ## A camera at the resting tilt holding a system of `reach`, as a LabelPool projector on a
 ## `screen`; [projector, eye].
-func lens(reach: float, screen: Vector2) -> Array:
+func lens(reach: float, screen: Vector2, heading: float = 0.0) -> Array:
 	var distance := CameraRig.fit_distance(reach, 38.0, screen.x / screen.y)
-	var eye := Vector3(0.0, sin(CameraRig.PITCH), cos(CameraRig.PITCH)) * distance
+	var eye := Vector3(sin(heading) * cos(CameraRig.PITCH), sin(CameraRig.PITCH), cos(heading) * cos(CameraRig.PITCH)) * distance
 	var frame := Transform3D(Basis.IDENTITY, eye).looking_at(Vector3.ZERO, Vector3.UP).affine_inverse()
 	var focal := screen.y / 2.0 / tan(deg_to_rad(38.0) / 2.0)
 	var projector := func(at: Vector3) -> Vector3:
@@ -225,8 +225,8 @@ func test_a_crowd_of_evaluations_spreads_over_more_lanes_and_evenly_round_each()
 			nearest = minf(nearest, all[a].position.distance_to(all[b].position))
 	check(nearest > 2.0 * WorldView.EVALUATION_REACH, "every evaluation has its own room, glow and all: nearest %.2f" % nearest)
 	check(World.EVAL_ORBIT + World.EVAL_LANE * (World.EVAL_LANES - 1) < FleetMoons.RING_BASE, "the outermost lane is inside the fleet's pool rings")
-	near(World.lane_gap(2), World.FORMATION_GAP, 1e-6, "a few fly in formation")
-	near(World.lane_gap(8), TAU / 8.0, 1e-6, "a crowd spreads evenly")
+	near(World.lane_gap(2), PI, 1e-6, "two of a lane fly opposite one another")
+	near(World.lane_gap(7), TAU / 8.0, 1e-6, "seven are never closer than an eighth of the round")
 
 
 ## The places of everything that settles, by a key: [place, the most it may move in a frame].
@@ -421,3 +421,156 @@ func test_a_label_taking_anothers_place_waits_for_it_to_fade_out() -> void:
 	equal(both, 0, "never both on screen, not even while one fades out and the other in")
 	equal([shown["a"], shown["b"]], [0.0, 1.0], "and the new holder of the place is whole in the end")
 	pool.free()
+
+
+func test_from_a_rotated_camera_the_moons_and_the_title_still_keep_clear_of_the_names() -> void:
+	for heading in [1.2, -2.4]:
+		seed(7)
+		var world := crowd()
+		world.view_heading = heading
+		settle(world, 12.0)
+		var view := WorldView.new()
+		view._ready()
+		var screen := Vector2(1152.0, 720.0)
+		var optics := lens(world.band_goal() + WorldView.CACHE_RADIUS, screen, heading)
+		var projector: Callable = optics[0]
+		var up := Vector3(0.0, cos(CameraRig.PITCH), -sin(CameraRig.PITCH)).rotated(Vector3.UP, heading)
+		var title_at: Vector3 = projector.call(up * StarSystem.title_lift(world.band_radius, up))
+		var title_size: Vector2 = Hud.monospace(true).get_string_size("Gradjöng", HORIZONTAL_ALIGNMENT_LEFT, -1, StarSystem.LABEL_SIZE) * StarSystem.LABEL_PIXEL * title_at.z
+		var title := Rect2(Vector2(title_at.x, title_at.y) - title_size / 2.0, title_size)
+		view.labels.projector = projector
+		for frame in 3:
+			world.update(0.05)
+			view.draw(world, optics[1])
+		var placed: Dictionary = view.labels.placed()
+		check(not view.labels.covered(title), "from %.1f rad round, no body is under the sun's name" % heading)
+		for worker in world.workers:
+			check(placed.has("name:" + worker), "from %.1f rad round, worker %s keeps its name" % [heading, worker])
+			if not placed.has("name:" + worker):
+				continue
+			for disc in view.labels.discs():
+				if disc["family"] == worker and str(disc["owner"]).begins_with("vm"):
+					check(not Rect2(placed["name:" + worker]).intersects(disc["box"]), "from %.1f rad round, a moon of %s is under its name" % [heading, worker])
+		view.free()
+
+
+func test_a_burst_of_events_and_membership_changes_leaves_the_rest_of_the_scene_still() -> void:
+	seed(21)
+	var world := World.new()
+	connect_workers(world, 12)
+	world.apply(Effects.CachesListed.new({"c1": "main-cache", "c2": "staging-cache", "c3": "scratch-cache"}))
+	start_jobs(world, 0, 20, 12)
+	settle(world, 14.0)
+	var view := WorldView.new()
+	view._ready()
+	var optics := lens(world.band_goal() + WorldView.CACHE_RADIUS, Vector2(1152.0, 720.0))
+	view.labels.projector = optics[0]
+	view.labels.delta = 3.0 * FRAME
+	for warm in 60:
+		world.update(FRAME)
+		view.draw(world, optics[1])
+	var flips_before: int = view.labels.flips
+	var ring := world.ring_goal()
+	var band := world.band_goal()
+	var moons := {}
+	for id in world.vms:
+		moons[id] = world.vms[id].offset
+	var lanes := {}
+	for id in world.evaluations:
+		lanes[id] = world.evaluations[id].offset
+	var before := places_of(world)
+	var worst := ""
+	var worst_over := 0.0
+	var jolts := 0
+	var flashes := 0.0
+	var shaking := false
+	var frames := 600
+	for frame in frames:
+		if frame % 3 == 0:
+			var worker := "w%02d" % (frame / 3 % 12)
+			world.apply(Effects.WorkerMessage.new(worker, frame % 2 == 0, "log_chunk", 4096))  # 200 events in the ten seconds
+		if frame % 30 == 0 and frame < 300:
+			start_jobs(world, 20 + frame / 30, 21 + frame / 30, 12)  # 10 jobs come: 20 bodies
+		if frame % 30 == 15 and frame >= 300:
+			var job := 20 + (frame - 300) / 30
+			world.apply(Effects.EvaluationChanged.new("e%02d" % job, "failed"))  # and go again, failing: 20 more changes
+			world.apply(Effects.VmChanged.new(world.vms["vm%02d" % job].worker_id, "vm%02d" % job, "stopped", "exec:j%02d" % job))
+		world.update(FRAME)
+		if frame % 3 == 0:
+			view.draw(world, optics[1])
+		var now := places_of(world)
+		for key in before:
+			if not now.has(key):
+				continue
+			var moved: float = Vector3(now[key][0]).distance_to(before[key][0])
+			var allowed := 0.06 if key.begins_with("worker") or key.begins_with("cache") or key.begins_with("source") else 0.2
+			if moved - allowed > worst_over:
+				worst_over = moved - allowed
+				worst = "%s moved %.3f in a frame (%.2f allowed)" % [key, moved, allowed]
+		for key in now:
+			if before.has(key):
+				before[key] = now[key]
+		near(world.ring_goal(), ring, 1e-6, "the workers' ring keeps its size through the burst")
+		near(world.band_goal(), band, 1e-6, "and the cache band")
+		if world.shake > 0.05 and not shaking:
+			jolts += 1
+		shaking = world.shake > 0.05
+		if frame > 120:
+			flashes = maxf(flashes, world.core_flash)
+	check(worst.is_empty(), "a body that did not change was moved: %s" % worst)
+	for id in moons:
+		near(world.vms[id].offset, moons[id], 1e-6, "moon %s kept its place while others came and went" % id)
+	for id in lanes:
+		near(world.evaluations[id].offset, lanes[id], 1e-6, "evaluation %s kept its place in its lane" % id)
+	check(jolts <= 1, "ten failures in five seconds shake the camera once, not ten times: %d" % jolts)
+	check(world.bustle > World.CALM_RATE, "the stream counts as busy: %.1f events a second" % world.bustle)
+	check(flashes < 0.2, "the sun glows steadily under the flood instead of flashing with every message: %.2f" % flashes)
+	var flips: int = view.labels.flips - flips_before
+	var shown: int = view.labels.placed().size()
+	check(flips <= 24 + 3 * 20, "names change hands for the 20 bodies that came and went (a few each), not frame to frame: %d flips with %d shown" % [flips, shown])
+	view.free()
+
+
+func test_a_place_on_a_round_depends_on_the_slot_alone_and_a_size_does_not_flip_at_its_edge() -> void:
+	equal([Spacing.spread(0), Spacing.spread(1), Spacing.spread(2), Spacing.spread(3), Spacing.spread(4)], [0.0, 0.5, 0.25, 0.75, 0.125])
+	var seen := {}
+	for slot in 64:
+		check(not seen.has(Spacing.spread(slot)), "every slot its own place")
+		seen[Spacing.spread(slot)] = true
+	equal([Spacing.centred(0), Spacing.centred(1), Spacing.centred(2), Spacing.centred(3), Spacing.centred(4)], [0, 1, -1, 2, -2])
+	equal(Spacing.capacity(1), 18)
+	equal(Spacing.capacity(19), 24)
+	equal(Spacing.capacity(19, 18), 24, "it grows as soon as it must")
+	equal(Spacing.capacity(18, 24), 24, "and does not shrink back at the edge")
+	equal(Spacing.capacity(17, 24), 24)
+	equal(Spacing.capacity(9, 24), 18, "only once the bodies would fit half the step below")
+	equal(Spacing.capacity(300), 300, "past the last step, the count itself")
+	for slot in 18:
+		check(absf(VmMoons.place_of(slot, 18)) <= VmMoons.ARC / 2.0 + 1e-6, "a moon's place is on the arc")
+
+
+func test_a_label_holds_the_place_it_won_and_stays_away_once_it_lost_it() -> void:
+	var pool := LabelPool.new()
+	pool.projector = func(at: Vector3) -> Vector3: return Vector3(at.x, at.y, 100.0)
+	pool.delta = 0.1
+	for frame in 100:
+		var first := LabelPool.RANK_BODY if frame % 2 == 0 else LabelPool.RANK_DETAIL
+		var second := LabelPool.RANK_DETAIL if frame % 2 == 0 else LabelPool.RANK_BODY
+		pool.begin()
+		pool.show_text("first label", Vector3(100, 100, 0), Color.WHITE, 1.0, first, "a", "a")
+		pool.show_text("second label", Vector3(100.2, 100, 0), Color.WHITE, 1.0, second, "b", "b")
+		pool.commit()
+	check(pool.flips <= 2 * ceili(10.0 / LabelPool.HOLD), "two names whose ranks swap every frame change hands once per hold, not every frame: %d flips in 10 s" % pool.flips)
+	check(pool.flips >= 2, "but they do change hands")
+	pool.free()
+
+
+func test_a_stream_of_new_evaluations_is_identified_two_at_a_time() -> void:
+	var world := World.new()
+	for index in 9:
+		world.apply(Effects.EvaluationChanged.new("e%d" % index, "queued", "job-%d" % index))
+		world.update(0.05)
+	var fresh := DetectionOverlay.newest(world.evaluations.values(), world.time, DetectionOverlay.EVALUATIONS_AT_ONCE)
+	equal(fresh.map(func(body: Bodies.Evaluation) -> String: return body.id), ["e8", "e7"], "the two newest")
+	settle(world, Detection.DURATION + 1.0)
+	equal(DetectionOverlay.newest(world.evaluations.values(), world.time, 2), [], "none once they are known")

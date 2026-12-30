@@ -91,10 +91,17 @@ const OFFER_MESSAGE_KINDS := ["job_offer", "job_demand"]
 const JOB_OFFER_REPLIES := ["request_job_chunk", "request_job"]
 const GOLDEN_ANGLE := PI * (3.0 - sqrt(5.0))
 const FORMATION_GAP := 0.45
-## From how many evaluations a lane spreads them evenly instead of in formation, and how many
-## times its share of the lane an evaluation's name may be wide before it is left out.
-const FORMATION := 4
+## How many times its share of the lane an evaluation's name may be wide before it is left out.
 const LABEL_ROOM := 2.5
+## How fast the evaluations' lanes turn round the server (radians per second).
+const LANE_TURN := 0.1
+## The stream is calm up to CALM_RATE events a second; past it each event shows less, never
+## under CALM_FLOOR; the rate is smoothed over BUSTLE_SPAN seconds. The camera shakes at most
+## once every SHAKE_REST seconds.
+const CALM_RATE := 3.0
+const CALM_FLOOR := 0.2
+const BUSTLE_SPAN := 3.0
+const SHAKE_REST := 12.0
 const UNSTABLE_SPARK_RATE := 4.0
 const ECHO_TIME := 0.45
 const SHOCK_TIME := 0.8
@@ -152,6 +159,17 @@ var worker_pitch := BARE_PITCH
 var ring_turn := 0.0
 ## The cache band's radius now: it eases to band_goal(), outside the workers' ring and reach.
 var band_radius := Bodies.CACHE_BAND_RADIUS
+## The heading the system is seen from (radians round the vertical, 0 the resting front): the
+## owner sets it from the camera; the moons keep to the arc of their orbits that faces it.
+var view_heading := 0.0
+## How many places each worker's moons' arc is cut into (Spacing.capacity, by worker id).
+var moon_capacity := {}
+## How busy the stream is: events a second, smoothed over BUSTLE_SPAN; `quiet()` turns it into
+## how strongly one event may still show (1 in a quiet system, down to CALM_FLOOR in a flood), so
+## a busy system glows steadily instead of flickering with every event.
+var bustle := 0.0
+var _events := 0
+var _shook := -INF
 var _seq := 0
 var caches := {}
 var vms := {}
@@ -223,7 +241,30 @@ static func evaluation_host(evaluation_id: String) -> String:
 	return "evaluation:%s" % evaluation_id
 
 
+## How strongly one event shows now (CALM_FLOOR..1): all of it in a quiet system, less the
+## busier the stream is.
+func quiet() -> float:
+	return clampf(CALM_RATE / maxf(bustle, CALM_RATE), CALM_FLOOR, 1.0)
+
+
+## A body's flash for one event: full in a quiet system; in a busy one a steady glow that the
+## next event tops up instead of a blink per event.
+func pop(held: float = 0.0) -> float:
+	return maxf(held, lerpf(0.45, 1.0, (quiet() - CALM_FLOOR) / (1.0 - CALM_FLOOR)))
+
+
+## The camera shakes for a failure: its strength by how calm the stream is, and not again within
+## SHAKE_REST seconds (a run of failures is one jolt, not a tremor).
+func jolt(strength: float) -> void:
+	if time - _shook < SHAKE_REST:
+		return
+	_shook = time
+	shake = maxf(shake, strength * quiet())
+
+
 func apply(effect: Variant) -> void:
+	if not (effect is Effects.Headline or effect is Effects.Names or effect is Effects.WorkersConnected or effect is Effects.CachesListed):
+		_events += 1
 	if not effect is Effects.WorkerProxyLink and removed_worker_times.has(effect.get("worker_id")):
 		return
 	if effect is Effects.WorkerMessage:
@@ -280,6 +321,9 @@ func update(dt: float) -> void:
 	time += dt
 	_release()
 	shake *= pow(0.02, dt)
+	if dt > 0.0:
+		bustle = lerpf(bustle, _events / dt, 1.0 - exp(-dt / BUSTLE_SPAN))
+		_events = 0
 	core_flash *= pow(0.08, dt)
 	substituters.update(dt)
 	substituters.expire(time)
@@ -496,9 +540,9 @@ func _message(message: Effects.WorkerMessage) -> void:
 		points.reverse()
 	var arrive := func() -> void:
 		if message.outbound:
-			worker.heat = 1.0
+			worker.heat = pop(worker.heat)
 		else:
-			core_flash = maxf(core_flash, 0.35)
+			core_flash = maxf(core_flash, 0.35 * quiet())
 	var route := RandomNumberGenerator.new()
 	route.seed = hash("%s:%s:%s" % [message.worker_id, message.job_id, message.kind]) if message.job_id else randi()
 	var size := Comet.size_from_byte_count(message.size)
@@ -567,7 +611,7 @@ func _send_missing_builds_home(evaluation: Bodies.Evaluation, active: Effects.Ac
 
 func _evaluation_changed(change: Effects.EvaluationChanged) -> void:
 	var evaluation := _evaluation(change.evaluation_id, change.group)
-	evaluation.flash = 1.0
+	evaluation.flash = pop(evaluation.flash)
 	evaluation.idle = 0.0
 	if change.group:
 		_join(evaluation, change.group)
@@ -598,7 +642,7 @@ func _evaluation_changed(change: Effects.EvaluationChanged) -> void:
 		spawn(Spark.burst(evaluation.position, color, 90, 8.0, 1.6))
 		spawn([Ripple.new(anchor, Color.WHITE, 3.4, 1.4, 0.09)])
 	elif change.phase in EventParser.BAD:
-		shake = maxf(shake, 1.0)
+		jolt(1.0)
 		spawn(Spark.burst(evaluation.position, color, 120, 9.8, 1.8))
 		spawn([Ripple.new(anchor, color, 4.7, 1.2, 0.12)])
 
@@ -644,7 +688,7 @@ func _build_changed(change: Effects.BuildChanged) -> void:
 	elif change.state in EventParser.GOOD:
 		spawn(Spark.burst(build.position, color, 18, 3.8, 0.9))
 	elif change.state in EventParser.BAD:
-		shake = maxf(shake, 0.5)
+		jolt(0.5)
 		spawn(Spark.burst(build.position, color, 45, 6.4, 1.3))
 		spawn([Ripple.new(func() -> Vector3: return build.position, color, 1.3, 0.8, 0.05)])
 
@@ -911,21 +955,21 @@ func _streak(evaluation: Bodies.Evaluation, build: Bodies.Build, color: Color, r
 			target = func() -> Vector3: return moon.position
 			land = func() -> void:
 				build.incoming = false
-				build.flash = 1.0
-				moon.flash = 1.0
+				build.flash = pop(build.flash)
+				moon.flash = pop(moon.flash)
 				moon.landed += 1
 		"worker":
 			var worker: Bodies.Worker = workers[landing["id"]]
 			target = func() -> Vector3: return worker.position
 			land = func() -> void:
 				build.incoming = false
-				build.flash = 1.0
-				worker.heat = 1.0
+				build.flash = pop(build.flash)
+				worker.heat = pop(worker.heat)
 		_:
 			target = func() -> Vector3: return build.position
 			land = func() -> void:
 				build.incoming = false
-				build.flash = 1.0
+				build.flash = pop(build.flash)
 	if streaks >= MAX_STREAKS:
 		land.call()  # the sky is full of streaks: this one lands at once, counted and lit
 		return
@@ -945,7 +989,7 @@ func _substitution_caches(evaluation: Bodies.Evaluation) -> Array:
 
 func _dispatch(dispatch: Effects.JobDispatched) -> void:
 	var worker := worker_body(dispatch.worker_id)
-	worker.heat = 1.0
+	worker.heat = pop(worker.heat)
 	if offers.has(worker.id):
 		offers[worker.id].score = dispatch.score
 	if dispatch.derivation_build:
@@ -1075,8 +1119,7 @@ func _reflect(worker: Bodies.Worker) -> void:
 func _send_home(evaluation: Bodies.Evaluation) -> void:
 	if evaluation.electron.host != SERVER:
 		evaluation.shell = -1
-		evaluation.lane = _flight_lane(evaluation.slot)
-		evaluation.offset = _lane_end(evaluation.lane)
+		_take_lane_slot(evaluation, _flight_lane(evaluation.slot))
 		evaluation.electron.jump(SERVER, server_position, _server_orbit(evaluation.lane))
 
 
@@ -1099,8 +1142,7 @@ func _join(evaluation: Bodies.Evaluation, group: String) -> void:
 	if evaluation.electron.host == SERVER and slot % HOME_LANES != evaluation.lane:
 		var lane := _flight_lane(slot)
 		if lane != evaluation.lane:
-			evaluation.offset = _lane_end(lane)
-			evaluation.lane = lane
+			_take_lane_slot(evaluation, lane)
 			evaluation.electron.jump(SERVER, server_position, _server_orbit(lane))
 
 
@@ -1268,8 +1310,7 @@ func _evaluation(evaluation_id: String, group: String = "") -> Bodies.Evaluation
 		var evaluation := Bodies.Evaluation.new(evaluation_id, names.get(evaluation_id, evaluation_id.substr(0, 8)), slot, lane_group, electron, time)
 		_seq += 1
 		evaluation.seq = _seq
-		evaluation.lane = lane
-		evaluation.offset = _lane_end(lane)
+		_take_lane_slot(evaluation, lane)
 		evaluations[evaluation_id] = evaluation
 	return evaluations[evaluation_id]
 
@@ -1337,10 +1378,10 @@ func _flight_lane(slot: int) -> int:
 	return best
 
 
-## How fast a lane turns (radians per second): every evaluation in it at the same speed, the
-## lanes alternately one way and the other.
-static func lane_speed(lane: int) -> float:
-	return Orbit.kepler_speed(EVAL_ORBIT + EVAL_LANE * lane, 1 if lane % 2 else -1)
+## How fast the lanes turn (radians per second): all of them together, one slow wheel round the
+## server, so no evaluation ever passes another and their names do not keep changing hands.
+static func lane_speed(_lane: int) -> float:
+	return -LANE_TURN
 
 
 ## A lane's orbit around the server: one radius and one plane per lane, so two evaluations of a
@@ -1350,8 +1391,7 @@ func _server_orbit(lane: int) -> Orbit:
 	return Orbit.new(EVAL_ORBIT + EVAL_LANE * lane, 0.08 + 0.04 * lane, lane * GOLDEN_ANGLE, 0.0)
 
 
-## The evaluations around the server by lane, each lane in flight order: group by group (slot),
-## then as they came.
+## The evaluations around the server by lane.
 func _lanes() -> Array:
 	var lanes := []
 	for lane in EVAL_LANES:
@@ -1359,15 +1399,16 @@ func _lanes() -> Array:
 	for evaluation in evaluations.values():
 		if evaluation.electron.host == SERVER:
 			lanes[evaluation.lane].append(evaluation)
-	for members in lanes:
-		members.sort_custom(func(a: Bodies.Evaluation, b: Bodies.Evaluation) -> bool: return a.slot < b.slot if a.slot != b.slot else a.seq < b.seq)
 	return lanes
 
 
-## The gap between neighbours of a lane holding `count`: a few fly in formation FORMATION_GAP
-## apart, a crowd spreads evenly round the whole lane (the most room each can have).
+## The turn between the two closest of `count` evaluations of a lane at worst (their places are
+## Spacing.spread of their slots: 1 / the next power of two).
 static func lane_gap(count: int) -> float:
-	return FORMATION_GAP if count < FORMATION else TAU / count
+	var places := 1
+	while places < count:
+		places *= 2
+	return TAU / places
 
 
 ## The free room an evaluation has for its name (world units): around the server its share of
@@ -1382,25 +1423,30 @@ func label_room(evaluation: Bodies.Evaluation) -> float:
 	return LABEL_ROOM * lane_gap(count) * (EVAL_ORBIT + EVAL_LANE * evaluation.lane)
 
 
-## Where the next evaluation of a lane starts: behind its last.
-func _lane_end(lane: int) -> float:
-	var count: int = _lanes()[lane].size()
-	return -signf(lane_speed(lane)) * count * lane_gap(count + 1)  # behind the last, as the lane will space them
+## An evaluation takes the lowest free slot of its lane and with it a place on the lane that is
+## its own for as long as it flies there (Spacing.spread): nobody moves over when another comes
+## or goes, and any few are spread round the whole lane.
+func _take_lane_slot(evaluation: Bodies.Evaluation, lane: int) -> void:
+	var taken := []
+	for other in evaluations.values():
+		if other != evaluation and other.electron.host == SERVER and other.lane == lane:
+			taken.append(other.lane_slot)
+	evaluation.lane = lane
+	evaluation.lane_slot = Spacing.free_slot(taken)
+	evaluation.offset = _lane_place(lane, evaluation.lane_slot)
 
 
-## Every evaluation around the server eases to its place in its lane's line (the line trails
-## behind the lane's turn, neighbours lane_gap apart), so a lane's bodies never share a place and
-## close ranks smoothly when one leaves.
+func _lane_place(lane: int, slot: int) -> float:
+	return -signf(lane_speed(lane)) * Spacing.spread(slot) * TAU
+
+
+## Every evaluation around the server rides its lane's turn at its own place.
 func _space_lanes(dt: float) -> void:
-	var lanes := _lanes()
-	for lane in EVAL_LANES:
-		var members: Array = lanes[lane]
-		var speed := lane_speed(lane)
-		var gap := lane_gap(members.size())
-		for index in members.size():
-			var evaluation: Bodies.Evaluation = members[index]
-			evaluation.offset = Spacing.step(evaluation.offset, -signf(speed) * index * gap, dt, Spacing.MAX_TURN)
-			evaluation.electron.orbit.phase = speed * time + evaluation.offset
+	for evaluation in evaluations.values():
+		if evaluation.electron.host != SERVER:
+			continue
+		evaluation.offset = Spacing.step(evaluation.offset, _lane_place(evaluation.lane, evaluation.lane_slot), dt, Spacing.MAX_TURN)
+		evaluation.electron.orbit.phase = lane_speed(evaluation.lane) * time + evaluation.offset
 
 
 func _build_orbit(index: int) -> Orbit:

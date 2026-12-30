@@ -128,7 +128,7 @@ const FEED_SHARE := 0.55
 ## outside of, when there is one: a feed narrows to the room between its edge and the box.
 const FEED_MIN := 240.0
 ## Seconds between refills of a feed whose key (_feed_key) has not changed.
-const FEED_REFILL := 0.1
+const FEED_REFILL := 0.33
 var _feed_keys := {}
 var _feed_filled := {}
 var system_box := Rect2()

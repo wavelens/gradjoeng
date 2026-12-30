@@ -32,6 +32,11 @@ const PILL_GAP := 6.0
 ## Over the tree: a reticle's half size (pixels), the pills shown at once, the gap a pill keeps
 ## to its column's text.
 const TREE_RETICLE := 9.0
+## The evaluations identified at once (the newest), and up to how many reticles on screen a new
+## body still sweeps the whole screen with its crosshair (more than that and the sweeps would
+## never stop).
+const EVALUATIONS_AT_ONCE := 2
+const SWEEPS_UP_TO := 1
 const TREE_PILLS := 3
 const TREE_GUTTER := 14.0
 
@@ -64,7 +69,7 @@ func track(world: World, camera: Camera3D) -> void:
 	for worker in world.workers.values():
 		var radius: float = WorldView.PROXY_ASTEROID_RADIUS if worker.is_proxy_worker else WorldView.WORKER_RADIUS * worker.attach_amount
 		_add(camera, world, worker, radius, "PROXY" if worker.is_proxy_worker else "WORKER", world.whole_name(worker.id, world.worker_label(worker)))
-	for evaluation in world.evaluations.values():
+	for evaluation in newest(world.evaluations.values(), world.time, EVALUATIONS_AT_ONCE):
 		_add(camera, world, evaluation, WorldView.EVALUATION_RADIUS, "EVALUATION", world.whole_name(evaluation.id, evaluation.label))
 	for cache in world.caches.values():
 		_add(camera, world, cache, WorldView.CACHE_RADIUS, "CACHE", world.whole_name(cache.id, world.cache_label(cache)))
@@ -117,6 +122,14 @@ func _draw() -> void:
 		draw_string(Hud.monospace(), Vector2(tag.position.x + PILL_PADDING, tag.position.y + 10.5), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(ACCENT, 0.9))
 
 
+## The bodies among `bodies` still being identified at `now`, the `limit` newest of them: in a
+## stream of new evaluations the screen holds a couple of reticles, not one for each.
+static func newest(bodies: Array, now: float, limit: int) -> Array:
+	var fresh := bodies.filter(func(body: Variant) -> bool: return Detection.active(now - body.born))
+	fresh.sort_custom(func(a: Variant, b: Variant) -> bool: return a.born > b.born)
+	return fresh.slice(0, limit)
+
+
 ## Whether the pills are laid over the tree's rows now.
 func _over_tree() -> bool:
 	return rows != null and TreeLayout.blend > 0.5
@@ -167,7 +180,7 @@ func _reticle(target: Dictionary) -> void:
 
 	var listed := _over_tree()
 	var sweep := Detection.beat(age, "sweep")
-	if sweep > 0.0 and sweep < 1.0 and not listed:
+	if sweep > 0.0 and sweep < 1.0 and not listed and _targets.size() <= SWEEPS_UP_TO:
 		var screen := get_viewport_rect().size
 		var sweep_color := Color(ACCENT, 0.5 * (1.0 - sweep))
 		draw_line(Vector2(0, center.y), Vector2(screen.x, center.y), sweep_color, 1.0)

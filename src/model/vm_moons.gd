@@ -24,25 +24,44 @@ const TILT := 0.05
 const NEIGHBOUR_GAP := 2.0
 
 
-## The orbit `count` moons of one worker share.
-static func orbit_for(count: int) -> float:
-	return maxf(ORBIT, count * PITCH / ARC)
+## The orbit of an arc cut into `places` (Spacing.capacity of the moons' count: the orbit keeps
+## its size while moons come and go within a step).
+static func orbit_for(places: int) -> float:
+	return maxf(ORBIT, places * PITCH / ARC)
 
 
-## The index-th of `count` moons' turn from the middle of the arc.
-static func place_of(index: int, count: int) -> float:
-	return ARC * ((index + 0.5) / maxi(count, 1) - 0.5)
+## The turn of the moon in `slot` from the middle of an arc of `places`: the slots count out
+## from the middle (0, one right, one left, ...), so a moon keeps its place whoever else comes
+## or goes and a few moons stand together in front.
+static func place_of(slot: int, places: int) -> float:
+	return ARC / maxi(places, 1) * Spacing.centred(slot)
 
 
 ## The pitch the workers' ring needs so that neighbours' moons never meet: twice the widest
 ## moon orbit with its bodies, NEIGHBOUR_GAP between (0 without moons).
 static func pitch_for(world: World) -> float:
-	var counts := {}
+	size(world)
 	var most := 0
-	for moon in world.vms.values():
-		counts[moon.worker_id] = counts.get(moon.worker_id, 0) + 1
-		most = maxi(most, counts[moon.worker_id])
+	for worker_id in world.moon_capacity:
+		most = maxi(most, world.moon_capacity[worker_id])
 	return 2.0 * (orbit_for(most) + BODY) + NEIGHBOUR_GAP if most > 0 else 0.0
+
+
+## The arcs' sizes follow the moons' counts (Spacing.capacity, with its hysteresis); a worker
+## without moons has none.
+static func size(world: World) -> Dictionary:
+	var families := {}
+	for moon in world.vms.values():
+		families.get_or_add(moon.worker_id, []).append(moon)
+	for worker_id in world.moon_capacity.keys():
+		if not families.has(worker_id):
+			world.moon_capacity.erase(worker_id)
+	for worker_id in families:
+		var peak := 0
+		for moon in families[worker_id]:
+			peak = maxi(peak, moon.slot + 1)
+		world.moon_capacity[worker_id] = Spacing.capacity(peak, world.moon_capacity.get(worker_id, 0))
+	return families
 
 
 static func vm_changed(world: World, change: Effects.VmChanged) -> void:
@@ -51,7 +70,7 @@ static func vm_changed(world: World, change: Effects.VmChanged) -> void:
 	if change.state == "stopped" and not world.vms.has(change.vm):
 		return
 	var moon := _moon(world, change.vm, change.worker_id)
-	moon.flash = 1.0
+	moon.flash = world.pop(moon.flash)
 	moon.link = 1.0
 	if change.state != "stopped":
 		moon.fading = false
@@ -78,7 +97,7 @@ static func exec_job_changed(world: World, change: Effects.ExecJobChanged) -> vo
 		return
 	var color := Palette.state(change.state)
 	moon.color = color
-	moon.flash = 1.0
+	moon.flash = world.pop(moon.flash)
 	if change.state in EventParser.BAD:
 		world.spawn(Spark.burst(moon.position, color, 45, 6.4, 1.3))
 	else:
@@ -102,30 +121,27 @@ static func exec_message(world: World, message: Effects.WorkerMessage, worker: B
 		moon.linger = World.EVAL_LINGER
 	var at_moon := func() -> Vector3: return moon.position
 	var points := ProxyAsteroids.message_route_points(world, worker) + [at_moon]
-	var arrive := func() -> void: moon.flash = 1.0
+	var arrive := func() -> void: moon.flash = world.pop(moon.flash)
 	if not message.outbound:
 		points.reverse()
-		arrive = func() -> void: world.core_flash = maxf(world.core_flash, 0.35)
+		arrive = func() -> void: world.core_flash = maxf(world.core_flash, 0.35 * world.quiet())
 	world.spawn_comet_along_points(points, Palette.message(message.kind), Comet.size_from_byte_count(message.size), randf_range(0.85, 1.35), randf_range(-0.3, 0.3), arrive)
 	return true
 
 
-## Every worker's moons ease to even places along their arc (as they came) on one orbit that
-## widens with their count, so no two share a place and they close ranks smoothly when one leaves.
+## Every worker's moons stand at their own places along the arc of its orbit that faces the eye
+## (the world's view_heading: the far side, where the worker's name stands on screen, stays
+## empty from any side the system is seen from), swaying together; the orbit eases to its size.
 static func space(world: World, dt: float) -> void:
-	var families := {}
-	for moon in world.vms.values():
-		families.get_or_add(moon.worker_id, []).append(moon)
+	var families := size(world)
 	var sway := SWAY * sin(world.time * TAU / SWAY_PERIOD)
 	for worker_id in families:
-		var family: Array = families[worker_id]
-		family.sort_custom(func(a: Bodies.Vm, b: Bodies.Vm) -> bool: return a.seq < b.seq)
-		var radius := orbit_for(family.size())
-		for index in family.size():
-			var moon: Bodies.Vm = family[index]
-			moon.offset = Spacing.step(moon.offset, place_of(index, family.size()), dt, Spacing.MAX_TURN)
+		var places: int = world.moon_capacity[worker_id]
+		var radius := orbit_for(places)
+		for moon in families[worker_id]:
+			moon.offset = Spacing.step(moon.offset, place_of(moon.slot, places), dt, Spacing.MAX_TURN)
 			moon.electron.orbit.radius = Spacing.step(moon.electron.orbit.radius, radius, dt)
-			moon.electron.orbit.phase = NEAR + moon.offset + sway
+			moon.electron.orbit.phase = NEAR + world.view_heading + moon.offset + sway
 
 
 static func update(world: World, dt: float) -> void:
@@ -158,11 +174,12 @@ static func _moon(world: World, id: String, worker_id: String) -> Bodies.Vm:
 		return world.vms[id]
 	var worker := world.worker_body(worker_id)
 	var family := world.vms.values().filter(func(other): return other.worker_id == worker_id)
-	var orbit := Orbit.new(orbit_for(family.size() + 1) if family.is_empty() else family[0].electron.orbit.radius, TILT, 0.0, 0.0)
+	var orbit := Orbit.new(orbit_for(world.moon_capacity.get(worker_id, Spacing.STEPS[0])) if family.is_empty() else family[0].electron.orbit.radius, TILT, 0.0, 0.0)
 	var moon := Bodies.Vm.new(id, worker_id, Electron.new(World.worker_host(worker_id), func() -> Vector3: return worker.position, orbit, worker.position, 0.0))
 	world._seq += 1
 	moon.seq = world._seq
-	moon.offset = place_of(family.size(), family.size() + 1)
+	moon.slot = Spacing.free_slot(family.map(func(other): return other.slot))
+	moon.offset = place_of(moon.slot, Spacing.capacity(moon.slot + 1, world.moon_capacity.get(worker_id, 0)))
 	moon.alpha = 0.0
 	world.vms[id] = moon
 	return moon
