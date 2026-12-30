@@ -84,3 +84,22 @@ func test_the_auto_fit_distance_follows_the_resting_pitch() -> void:
 	var fit := rig.fit_to(60.0)
 	near(fit, maxf(CameraRig.DISTANCE, CameraRig.fit_distance(60.0, rig.fov, 16.0 / 9.0, 0.0, CameraRig.PITCH)), 1e-4, "fit for the pitch the camera eases to, not the one it is leaving")
 	rig.free()
+
+
+func test_a_crown_above_the_system_slides_the_view_up_instead_of_shrinking_the_ring() -> void:
+	var plain := CameraRig.crowned(55.0, 0.0, 38.0, 1.6)
+	equal(plain, Vector2(CameraRig.fit_distance(55.0, 38.0, 1.6), 0.0), "no crown: the plain fit, the view where it was")
+	var edge := 55.0 * (sin(CameraRig.PITCH) + CameraRig.FIT_THICKNESS)
+	var crowned := CameraRig.crowned(55.0, 64.0, 38.0, 1.6)
+	var below := edge * CameraRig.NEAR_SWELL
+	near(crowned.y, (64.0 - below) / 2.0, 1e-4, "the view slides up by half of what the crown adds over the disc's near half")
+	var half := tan(deg_to_rad(38.0) / 2.0)
+	near(crowned.x, (below + 64.0) / 2.0 * CameraRig.FIT_MARGIN / half, 1e-3, "and the camera backs off only as far as the taller frame needs")
+	var centred := 64.0 * CameraRig.FIT_MARGIN / half
+	check(crowned.x < centred * 0.95, "well short of a frame widened round the centre for the crown: %.0f against %.0f" % [crowned.x, centred])
+	var rig := CameraRig.new()
+	rig.fit_to(55.0, 0.0, 64.0)
+	near(rig.rise_goal, crowned.y, 1e-4, "fit_to sets the slide as its goal")
+	rig.fit_to(55.0)
+	near(rig.rise_goal, 0.0, 1e-6, "and takes it back without a crown")
+	rig.free()

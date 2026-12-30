@@ -32,6 +32,9 @@ const FIT_WIDTH := 150.0
 ## of its radius.
 const FIT_MARGIN := 1.12
 const FIT_THICKNESS := 0.12
+## How much larger the disc's near half is on screen than its far half (it is closer to the eye):
+## the room a frame slid up for a crown keeps below the look point, as a share of the disc's edge.
+const NEAR_SWELL := 1.3
 
 var yaw := 0.0
 var pitch := PITCH
@@ -45,6 +48,10 @@ var anchor := Vector3.ZERO
 ## The share of the window's height a band covers at the bottom (0 to 0.9): the view's centre is
 ## lifted by half of it (follow), so the look point sits in the middle of what is left.
 var bottom_cut := 0.0
+## How far the view is slid up (world units along the camera's up) so a system with a crown sits
+## lower in the frame, and where that eases to (fit_to sets it).
+var rise := 0.0
+var rise_goal := 0.0
 ## Extra distance while a flight between star systems runs (the camera pulls away and settles).
 var lift := 0.0
 var _time := 0.0
@@ -85,11 +92,32 @@ static func fit_distance(radius: float, fov_deg: float, aspect: float, bottom_cu
 ## point fits the view, never closer than DISTANCE (the resting framing); `bottom_cut` as for
 ## fit_distance. A later wheel or pinch moves the goal as ever. The distance set, for a test or
 ## a log.
-func fit_to(radius: float, bottom_cut_: float = 0.0) -> float:
+## With a `crown` (how far above the look point, along the camera's up, the system's highest
+## part reaches: a band of caches over it, its name above that), the frame is not widened round
+## the centre for it: the view slides up by `rise` so the disc sits lower and the crown near the
+## top edge, and the camera only backs off as far as that taller frame needs.
+func fit_to(radius: float, bottom_cut_: float = 0.0, crown: float = 0.0) -> float:
 	var aspect := get_viewport().get_visible_rect().size.aspect() if is_inside_tree() else 16.0 / 9.0
-	var goal := maxf(DISTANCE, fit_distance(radius, fov, aspect, bottom_cut_, goal_pitch) / fit())
+	var frame := crowned(radius, crown, fov, aspect, bottom_cut_, goal_pitch)
+	rise_goal = frame.y
+	var goal := maxf(DISTANCE, frame.x / fit())
 	zoom_to(goal)
 	return goal
+
+
+## The frame for a disc of `radius` with a `crown`: Vector2(the distance that fits it, how far the
+## view slides up). The disc's own top and bottom are `radius * (sin(pitch) + FIT_THICKNESS)` from
+## the look point; a crown above that top makes the frame taller on that side only.
+static func crowned(radius: float, crown: float, fov_deg: float, aspect: float, bottom_cut_: float = 0.0, pitch_: float = PITCH) -> Vector2:
+	var plain := fit_distance(radius, fov_deg, aspect, bottom_cut_, pitch_)
+	var edge := radius * (sin(absf(pitch_)) + FIT_THICKNESS)
+	if crown <= edge:
+		return Vector2(plain, 0.0)
+	var half := tan(deg_to_rad(fov_deg) / 2.0)
+	var usable := 1.0 - clampf(bottom_cut_, 0.0, 0.9)
+	var near := edge * NEAR_SWELL
+	var by_height := (near + crown) / 2.0 * FIT_MARGIN / (half * usable)
+	return Vector2(clampf(maxf(plain, by_height), DISTANCE_RANGE.x, DISTANCE_RANGE.y), (crown - near) / 2.0)
 
 
 ## The resting framing again: the yaw back to the front, the pitch back to PITCH (eased by
@@ -119,7 +147,8 @@ func follow(shake: float, delta: float) -> void:
 	var look := look_point()
 	position = look + offset(_time) * (distance + lift) * fit() + jitter
 	look_at(look + jitter, Vector3.UP)
-	v_offset = -bottom_cut * tan(deg_to_rad(fov) / 2.0) * (distance + lift) * fit()
+	rise = lerpf(rise, rise_goal, 1.0 - exp(-delta / ZOOM_SETTLE))
+	v_offset = -bottom_cut * tan(deg_to_rad(fov) / 2.0) * (distance + lift) * fit() + rise
 
 
 ## Unit direction from the look point to the camera at time `at`: the yaw (plus the slow sway) and

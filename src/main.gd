@@ -544,7 +544,7 @@ func _auto_fit() -> void:
 		_fit_homed = true
 		rig.home()
 	var radius := system_radius()
-	var goal := rig.fit_to(radius, rig.bottom_cut)
+	var goal := rig.fit_to(radius, rig.bottom_cut, system_crown())
 	print_verbose("auto-fit: reach %.1f, camera to %.1f" % [radius, goal])
 
 
@@ -558,13 +558,16 @@ func system_radius() -> float:
 		radius = maxf(radius, maxf(Vector3(worker.position).length(), ring) + WorldView.WORKER_RADIUS * 2.5)
 	if not queue_bodies.bodies.is_empty():
 		radius = maxf(radius, world.band_goal() + QueueBodies.QUEUE_STEP + WorldView.QUEUE_RADIUS)
+	return radius
+
+
+## How far above its sun, along the camera's up, the system's highest part reaches: its name over
+## the cache band (or over its far edge), with the name's own height.
+func system_crown() -> float:
 	var tilt := sin(rig.goal_pitch)
 	var banded := not world.caches.is_empty() or not world.substituters.is_empty()
-	var title := StarSystem.title_lift(world.band_goal() + (QueueBodies.QUEUE_STEP + WorldView.QUEUE_RADIUS if not queue_bodies.bodies.is_empty() else 0.0), Vector3(0.0, cos(rig.goal_pitch), -tilt), world.height_goal(), world.band_reach() if banded else -1.0)
-	radius = maxf(radius, (title + StarSystem.LABEL_SIZE * StarSystem.LABEL_PIXEL) / (tilt + CameraRig.FIT_THICKNESS))  # the sun's name over the far edge stays in the frame
-	if fleet_moons and moon_overlay.visible:
-		radius = maxf(radius, fleet_moons.extent_at(ring, world.workers.size()))
-	return radius
+	var edge := world.band_goal() + (QueueBodies.QUEUE_STEP + WorldView.QUEUE_RADIUS if not queue_bodies.bodies.is_empty() else 0.0)
+	return StarSystem.title_lift(edge, Vector3(0.0, cos(rig.goal_pitch), -tilt), world.height_goal(), world.band_reach() if banded else -1.0) + StarSystem.LABEL_SIZE * StarSystem.LABEL_PIXEL
 
 
 func _system_box() -> Rect2:
@@ -747,7 +750,7 @@ func _home_camera() -> void:
 		focus.release()
 	rig.home()
 	if not flat and TreeLayout.blend <= 0.0:
-		rig.fit_to(system_radius(), rig.bottom_cut)
+		rig.fit_to(system_radius(), rig.bottom_cut, system_crown())
 
 
 ## Esc closes what is open, topmost first: a pending arm's confirm box, then the panel opened last

@@ -30,7 +30,7 @@ const TITLE_COVERED := 0.16
 const TITLE_CLEAR := 7.0
 ## The room between the cache band's top as seen and the middle of the sun's name (a cache's
 ## body, its name over it and half the sun's name).
-const BAND_TITLE_CLEAR := 14.0
+const BAND_TITLE_CLEAR := 11.0
 const TITLE_FADE := 0.5
 const DIM_SETTLE := 0.6
 

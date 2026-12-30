@@ -20,7 +20,7 @@ const BARE_PITCH := 14.0
 ## and the names around it).
 const VIEW_PITCH := 0.62
 const TILT_MOST := 1.0
-const BAND_RISE := 5.0
+const BAND_RISE := 3.5
 ## The room the system's outer edge keeps outside the workers' reach (a worker's name).
 const BAND_CLEAR := 6.0
 ## How many evaluations of one group share its lane before the next ones take the emptiest lane.
