@@ -380,22 +380,29 @@ func test_full_replay_is_stable() -> void:
 	check(not world.workers.is_empty(), "workers seen")
 
 
-func test_caches_lie_on_a_flat_half_circle_above_the_server() -> void:
+func test_caches_lie_on_a_ring_of_their_own_outside_the_workers() -> void:
 	for count in [1, 3, 12]:
 		var world := World.new()
+		for i in 8:
+			world.worker_body("w%d" % i)
 		for i in count:
 			world.apply(Effects.CacheStored.new("c%02d" % i))
+		for frame in 120:
+			world.update(0.05)
 		var ids := world.caches.keys()
 		ids.sort()
 		var positions := ids.map(func(id): return world.caches[id].position)
 		var radius: float = positions[0].distance_to(World.CACHE_ARC_CENTER)
+		near(radius, world.band_goal(), 0.05, "on the band the world asks for")
+		check(radius >= world.worker_ring + world.pitch_goal() / 2.0 + WorldView.CACHE_RADIUS, "outside the workers' ring and what orbits a worker: %s" % radius)
+		var room := minf(World.CACHE_SPACING, radius * PI / 2.0 / count)
 		for i in count:
-			near(positions[i].y, World.CACHE_ARC_CENTER.y, 1e-3, "flat")
-			near(positions[i].distance_to(World.CACHE_ARC_CENTER), radius, 1e-3, "on the arc")
-			check(positions[i].z < World.CACHE_ARC_CENTER.z, "behind the server")
+			near(positions[i].y, 0.0, 1e-3, "in the workers' plane: no tilt of the camera lays it over the ring")
+			near(positions[i].distance_to(World.CACHE_ARC_CENTER), radius, 1e-2, "on the ring")
+			check(positions[i].z < 0.0 and positions[i].x > 0.0, "on the far side, right of the far point")
 			if i > 0:
-				check(positions[i].distance_to(positions[i - 1]) >= World.CACHE_SPACING * 0.95, "spaced: %s" % positions[i].distance_to(positions[i - 1]))
-		check(World.CACHE_ARC_CENTER.y > World.SUN_RADIUS + 3.0, "above the sun")
+				check(positions[i].distance_to(positions[i - 1]) >= room * 0.95, "spaced: %s" % positions[i].distance_to(positions[i - 1]))
+				check(positions[i].distance_to(positions[i - 1]) > 2.0 * WorldView.CACHE_RADIUS, "never touching")
 
 
 func test_stored_nar_flies_from_server_into_its_cache_only() -> void:
@@ -502,6 +509,7 @@ func test_evaluations_of_same_group_share_orbit_path_in_formation() -> void:
 	world.apply(queued("e1", "p1"))
 	world.apply(queued("e2", "p2"))
 	world.apply(queued("e3", "p1"))
+	world.update(0.05)
 	var e1: Orbit = world.evaluations["e1"].electron.orbit
 	var e2: Orbit = world.evaluations["e2"].electron.orbit
 	var e3: Orbit = world.evaluations["e3"].electron.orbit

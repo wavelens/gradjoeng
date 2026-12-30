@@ -118,6 +118,13 @@ class Moon:
 	var shell_slot := 0
 	var shell_count := 1
 	var radius := RING_BASE
+	## Where the moon is on its way to those: its turn along its worker's shell, that shell's
+	## radius and its pool ring's radius, each eased (Spacing), so a host joining or leaving a
+	## family moves its siblings over instead of jumping them.
+	var eased_turn := 0.0
+	var eased_radius := RING_BASE
+	var eased_pool := RING_BASE
+	var settled := false
 	var _orbit := Vector3.ZERO
 	## Where the moon is: on its ring or its worker's orbit, or gliding to its row of the tree view.
 	var position: Vector3:
@@ -473,8 +480,18 @@ func update(dt: float, p_anchors: Dictionary = {}) -> void:
 			moon.radius = moon.pool_radius
 			moon.target_scale = moon.pool_scale
 			moon.crowd = moon.pool_crowd
-		moon.angle += wrapf(moon.target - moon.angle, -PI, PI) * minf(dt / SETTLE, 1.0)
-		moon.scale = lerpf(moon.scale, moon.target_scale, minf(dt / SETTLE, 1.0))
+		moon.angle = Spacing.turn(moon.angle, moon.target, dt)
+		moon.scale = Spacing.step(moon.scale, moon.target_scale, dt)
+		var turn := local_turn(moon.shell_slot, moon.shell_count, moon.shell)
+		if not moon.settled or moon.blend <= 0.0:
+			moon.eased_turn = turn
+			moon.eased_radius = moon.radius
+		if not moon.settled:
+			moon.eased_pool = moon.pool_radius
+			moon.settled = true
+		moon.eased_turn = Spacing.turn(moon.eased_turn, turn, dt)
+		moon.eased_radius = Spacing.step(moon.eased_radius, moon.radius, dt)
+		moon.eased_pool = Spacing.step(moon.eased_pool, moon.pool_radius, dt)
 		moon.lit = lerpf(moon.lit, moon.target_lit, minf(dt / LIGHT_EASE, 1.0))
 		moon.flash *= pow(0.1, dt)
 		moon.alpha = move_toward(moon.alpha, 0.0 if moon.gone else dim, dt / FADE)
@@ -487,11 +504,11 @@ func update(dt: float, p_anchors: Dictionary = {}) -> void:
 			moon.anchor = anchors[moon.parent]
 			moon.room = nearest_other(anchors, moon.parent)
 		moon.blend = move_toward(moon.blend, 1.0 if moon.parent else 0.0, dt / REPARENT)
-		var on_ring := place_on(moon.pool_radius, moon.ring, moon.angle, time)
+		var on_ring := place_on(moon.eased_pool, moon.ring, moon.angle, time)
 		if moon.blend <= 0.0:
 			moon.position = on_ring
 		else:
-			moon.position = on_ring.lerp(place_local(moon.anchor, moon.radius, moon.shell_slot, moon.shell_count, time, moon.shell), smoothstep(0.0, 1.0, moon.blend))
+			moon.position = on_ring.lerp(place_turned(moon.anchor, moon.eased_radius, moon.eased_turn, time), smoothstep(0.0, 1.0, moon.blend))
 	_rings_stale = true
 
 
@@ -520,7 +537,17 @@ static func place_on(radius: float, ring: int, angle: float, at: float) -> Vecto
 ## Position of a moon on its worker's orbit shell of this radius: `count` moons share the shell
 ## evenly, spinning together, every shell turned SHELL_TURN against the last.
 static func place_local(centre: Vector3, radius: float, slot: int, count: int, at: float, shell: int = 0) -> Vector3:
-	var a := slot * TAU / maxi(count, 1) + at * LOCAL_SPIN + shell * SHELL_TURN
+	return place_turned(centre, radius, local_turn(slot, count, shell), at)
+
+
+## A slot's turn along its shell (before the shell's spin).
+static func local_turn(slot: int, count: int, shell: int = 0) -> float:
+	return slot * TAU / maxi(count, 1) + shell * SHELL_TURN
+
+
+## Position on a worker's orbit shell at `turn` along it, spinning with the time `at`.
+static func place_turned(centre: Vector3, radius: float, turn: float, at: float) -> Vector3:
+	var a := turn + at * LOCAL_SPIN
 	return centre + Vector3(cos(a) * radius, sin(a) * radius * sin(LOCAL_TILT), sin(a) * radius * cos(LOCAL_TILT))
 
 

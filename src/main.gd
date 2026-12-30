@@ -150,6 +150,8 @@ var focus := Focus.new()
 ## What the last auto-fit was for (_auto_fit): the moons' fit key (their count's band, their
 ## dispatchers and their reach), the workers' presence and the fleet band's height.
 var _fit_key := []
+## Whether the first fit of a fleet has brought the camera home.
+var _fit_homed := false
 ## The open panels in the order they opened: Esc closes the last.
 var panels := PanelStack.new()
 var _press_at := Vector2.INF
@@ -382,7 +384,7 @@ func _process(delta: float) -> void:
 	galaxy.position = flight.step(delta)
 	_tree_step(delta)
 	for star in systems:
-		star.draw(rig.global_position, moon_overlay.visible, rig.global_basis.y)
+		star.draw(rig.global_position, moon_overlay.visible, rig.global_basis.y, hud.occupied(), delta)
 	moon_overlay.shift = _shift()
 	hud.set_shift(_shift())
 	moon_overlay.links = build_links
@@ -434,7 +436,7 @@ func _paused_frame() -> void:
 	rig.follow(0.0, real)
 	seed(PAUSE_SEED)
 	for star in systems:
-		star.draw(rig.global_position, moon_overlay.visible, rig.global_basis.y)
+		star.draw(rig.global_position, moon_overlay.visible, rig.global_basis.y, hud.occupied(), real)
 	moon_overlay.shift = _shift()
 	hud.set_shift(_shift())
 	moon_overlay.track(fleet_moons, fleet, rig, world.substituters)
@@ -523,20 +525,22 @@ func _hovered_moon() -> String:
 ## while a body is followed or the tree is up, and a wheel or pinch afterwards moves the camera
 ## as ever.
 func _auto_fit() -> void:
-	if fleet_moons == null or flat or TreeLayout.blend > 0.0 or focus.active() or not rig.is_inside_tree():
+	if flat or TreeLayout.blend > 0.0 or focus.active() or not rig.is_inside_tree():
 		return
-	var key := fleet_moons.fit_key() + [world.workers.is_empty(), roundi(hud.band_inset() / 24.0), roundi(world.ring_goal() / FleetMoons.EXTENT_STEP)]
+	var moon_key: Array = fleet_moons.fit_key() if fleet_moons else [0, 0, 0, 0]
+	var key := moon_key + [mini(world.ring_workers(), 2), roundi(hud.band_inset() / 24.0), roundi(world.ring_goal() / FleetMoons.EXTENT_STEP), roundi(world.band_goal() / FleetMoons.EXTENT_STEP)]
 	if key == _fit_key:
 		return
-	var first := _fit_key.is_empty()
 	_fit_key = key
-	if fleet_moons.moons.is_empty():
+	var moonless := fleet_moons == null or fleet_moons.moons.is_empty()
+	if moonless and world.ring_workers() < 2:
 		return
-	if first:
+	if not moonless and not _fit_homed:
+		_fit_homed = true
 		rig.home()
 	var radius := system_radius()
 	var goal := rig.fit_to(radius, rig.bottom_cut)
-	print_verbose("auto-fit: %d moons reach %.1f, camera to %.1f" % [fleet_moons.moons.size(), radius, goal])
+	print_verbose("auto-fit: reach %.1f, camera to %.1f" % [radius, goal])
 
 
 ## How far the system reaches from its centre: the sun, the workers (on the ring they ease to)
@@ -547,8 +551,10 @@ func system_radius() -> float:
 	var ring := world.ring_goal()
 	for worker in world.workers.values():
 		radius = maxf(radius, maxf(Vector3(worker.position).length(), ring) + WorldView.WORKER_RADIUS * 2.5)
-	for cache in world.caches.values():
-		radius = maxf(radius, Vector3(cache.position).length() + WorldView.CACHE_RADIUS)
+	if not world.caches.is_empty() or not world.substituters.is_empty():
+		radius = maxf(radius, world.band_goal() + WorldView.CACHE_RADIUS)
+	if not queue_bodies.bodies.is_empty():
+		radius = maxf(radius, world.band_goal() + QueueBodies.QUEUE_STEP + WorldView.QUEUE_RADIUS)
 	if fleet_moons and moon_overlay.visible:
 		radius = maxf(radius, fleet_moons.extent_at(ring, world.workers.size()))
 	return radius

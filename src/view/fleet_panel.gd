@@ -35,6 +35,8 @@ const TILE_MIN_WIDTH := 40.0
 const TILE_FLOOR := 20.0
 const MAX_ROWS := 3
 const GAP := 5.0
+## The fastest a tile moves or grows while the band re-lays itself (pixels per second).
+const TILE_SPEED := 900.0
 const NAME_SIZE := 9
 const ROW_HEIGHT := TILE.y + NAME_SIZE + 8.0
 const PUCK := 3.5
@@ -80,6 +82,11 @@ var _activity := FleetActivity.new()
 var _interval := 5.0
 var _outage := 0.0
 var _tiles: Array[Dictionary] = []
+## Where each host's tile is drawn now (eased to its slot), the hosts drawn this frame, and the
+## seconds since the last frame.
+var _eased := {}
+var _seen := {}
+var _delta := 0.016
 ## Fitted tile names by name and width (_name_text).
 var _names := {}
 const NAME_CACHE := 1024
@@ -402,6 +409,7 @@ func _process(delta: float) -> void:
 	var mouse := get_viewport().get_mouse_position()
 	_hover = host_at(mouse) if not _toggle_rect.has_point(mouse) else ""
 	_labels.focus(focused(), delta)
+	_delta = delta
 	var tooltip := _tooltip_under(mouse)
 	if tooltip != _tooltip:
 		_tooltip = tooltip
@@ -559,6 +567,10 @@ static func host_tooltip(host: Fleet.Host, jobs: int, ring: PackedFloat32Array =
 
 func _draw() -> void:
 	_tiles.clear()
+	for name in _eased.keys():
+		if not _seen.has(name):
+			_eased.erase(name)
+	_seen.clear()
 	_pucks.clear()
 	var now := ApiSource.now()
 	var size := get_viewport_rect().size
@@ -681,7 +693,21 @@ func _draw_row(group: Dictionary, y: float, width: float, now: float) -> void:
 	var arch: String = group["arch"]
 	draw_string(Hud.monospace(), Vector2(MARGIN.x, y + TILE.y / 2.0 + 4.0), arch if arch else "?", HORIZONTAL_ALIGNMENT_LEFT, ROW_LABEL - 8.0, 10, DIM)
 	for tile in row_tiles(hosts, width, y):
-		_draw_tile(tile["host"], tile["rect"], now)
+		var host: Fleet.Host = tile["host"]
+		_eased[host.name] = settle_tile(_eased.get(host.name), tile["rect"], _delta)
+		_seen[host.name] = true
+		_draw_tile(host, _eased[host.name], now)
+
+
+## A tile on its way to `slot`: a tile seen for the first time (`from` null) grows in at its slot
+## from a point, a known one eases over (Spacing), so a host coming or going never jumps its
+## neighbours across the band.
+static func settle_tile(from: Variant, slot: Rect2, dt: float) -> Rect2:
+	if not from is Rect2:
+		return Rect2(slot.get_center(), Vector2.ZERO)
+	var at := Vector2(Spacing.step(from.position.x, slot.position.x, dt, TILE_SPEED), Spacing.step(from.position.y, slot.position.y, dt, TILE_SPEED))
+	var size := Vector2(Spacing.step(from.size.x, slot.size.x, dt, TILE_SPEED), Spacing.step(from.size.y, slot.size.y, dt, TILE_SPEED))
+	return Rect2(at, size)
 
 
 ## The host tiles of a fleet in a band `width` wide whose top edge is at `top`: {rect, host} in the

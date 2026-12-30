@@ -15,6 +15,16 @@ const WORKER_RING := 40.0
 ## each side of every worker); `worker_pitch` is the one in force.
 const WORKER_PITCH := 26.0
 const BARE_PITCH := 14.0
+## The room the cache band keeps outside the workers' reach (a cache's body and its name).
+const BAND_CLEAR := 6.0
+## How many evaluations of one group share its lane before the next ones take the emptiest lane.
+const LANE_ROOM := 10
+## The shells evaluations take around a worker (each its own radius, more than a body apart),
+## and how many share a shell (evenly round it) before bodies could touch.
+const WORKER_SHELLS := 4
+const WORKER_SHELL_BASE := 2.6
+const WORKER_SHELL_GAP := 0.95
+const WORKER_SHELL_ROOM := 8
 const WORKER_SPIN := 0.04
 ## The evaluations' orbits around the server: EVAL_ORBIT for the first lane, EVAL_LANE more per
 ## lane, four lanes (inside the fleet's pool rings, see FleetMoons.RING_BASE).
@@ -131,6 +141,12 @@ var evaluations := {}
 ## The radius of the workers' ring now (ring_for the goal, eased in _update_workers).
 var worker_ring := WORKER_RING
 var worker_pitch := BARE_PITCH
+## The turn of the whole ring: the workers' slots are `target + ring_turn`, chosen each time a
+## worker comes or goes so that the ones already there move as little as possible.
+var ring_turn := 0.0
+## The cache band's radius now: it eases to band_goal(), outside the workers' ring and reach.
+var band_radius := Bodies.CACHE_BAND_RADIUS
+var _seq := 0
 var caches := {}
 var vms := {}
 var exec_jobs := {}
@@ -175,7 +191,22 @@ static func ring_for(count: int, pitch: float = WORKER_PITCH) -> float:
 
 ## The ring the workers ease to now.
 func ring_goal() -> float:
-	return ring_for(ring_workers(), worker_pitch)
+	return ring_for(ring_workers(), pitch_goal())
+
+
+## The pitch the workers keep now: `worker_pitch`, or wider where a worker's moons need the room.
+func pitch_goal() -> float:
+	return maxf(worker_pitch, VmMoons.pitch_for(self))
+
+
+## The radius the cache band eases to: outside the workers' ring and everything around a worker
+## (half a pitch, or the fleet moons' reach), BAND_CLEAR beyond; never under the band's own least.
+func band_goal() -> float:
+	var ring := ring_goal()
+	var reach := ring + pitch_goal() / 2.0
+	if moons != null and not moons.moons.is_empty():
+		reach = maxf(reach, moons.extent_at(ring, workers.size()))
+	return maxf(Bodies.CACHE_BAND_RADIUS, reach + BAND_CLEAR)
 
 
 static func worker_host(worker_id: String) -> String:
@@ -253,6 +284,9 @@ func update(dt: float) -> void:
 	calm = 0.0 if _workers_busy() else calm + dt
 	drought += dt
 	_update_workers(dt)
+	band_radius = Spacing.step(band_radius, band_goal(), dt)
+	substituters.band = band_radius
+	_settle_caches(dt)
 	_update_evaluations(dt)
 	VmMoons.update(self, dt)
 	for cache in caches.values():
@@ -922,7 +956,8 @@ func _dispatch(dispatch: Effects.JobDispatched) -> void:
 
 
 func board(job: Variant, worker: Bodies.Worker) -> void:
-	job.electron.jump(worker_host(worker.id), func() -> Vector3: return worker.position, _worker_orbit(worker.id), 2 * SHOCK_TIME)
+	var orbit := _worker_shell(job, worker.id) if job is Bodies.Evaluation else _worker_orbit(worker.id)
+	job.electron.jump(worker_host(worker.id), func() -> Vector3: return worker.position, orbit, 2 * SHOCK_TIME)
 
 
 func _claim(message: Effects.WorkerMessage, worker: Bodies.Worker) -> void:
@@ -1033,7 +1068,10 @@ func _reflect(worker: Bodies.Worker) -> void:
 
 func _send_home(evaluation: Bodies.Evaluation) -> void:
 	if evaluation.electron.host != SERVER:
-		evaluation.electron.jump(SERVER, server_position, _server_orbit(evaluation.slot, evaluation.group))
+		evaluation.shell = -1
+		evaluation.lane = _flight_lane(evaluation.slot)
+		evaluation.offset = _lane_end(evaluation.lane)
+		evaluation.electron.jump(SERVER, server_position, _server_orbit(evaluation.lane))
 
 
 ## A build returns to its evaluation: a finished one falls to the centre (and is absorbed there), an
@@ -1050,10 +1088,14 @@ func _join(evaluation: Bodies.Evaluation, group: String) -> void:
 	if evaluation.group == group:
 		return
 	var slot := _lane(group)
-	if evaluation.electron.host == SERVER:
-		evaluation.electron.jump(SERVER, server_position, _server_orbit(slot, group))
 	evaluation.group = group
 	evaluation.slot = slot
+	if evaluation.electron.host == SERVER and slot % EVAL_LANES != evaluation.lane:
+		var lane := _flight_lane(slot)
+		if lane != evaluation.lane:
+			evaluation.offset = _lane_end(lane)
+			evaluation.lane = lane
+			evaluation.electron.jump(SERVER, server_position, _server_orbit(lane))
 
 
 func _pulse(kind: String) -> void:
@@ -1117,19 +1159,61 @@ func _fold_sources() -> void:
 			substituters.fold(entry.id, cache.id)
 
 
+## A new cache appears in its slot of the band; the ones already there ease to theirs
+## (_settle_caches), never jump.
 func _place_caches() -> void:
 	var ids := caches.keys()
 	ids.sort()
 	for index in ids.size():
-		caches[ids[index]].position = Bodies.band_slot(index, ids.size(), true)
+		var cache: Bodies.Cache = caches[ids[index]]
+		if not cache.placed:
+			cache.placed = true
+			cache.position = Bodies.band_slot(index, ids.size(), true, band_radius)
+
+
+func _settle_caches(dt: float) -> void:
+	var ids := caches.keys()
+	ids.sort()
+	for index in ids.size():
+		var cache: Bodies.Cache = caches[ids[index]]
+		cache.position = Spacing.glide(cache._orbit, Bodies.band_slot(index, ids.size(), true, band_radius), dt)
 
 
 func worker_body(worker_id: String) -> Bodies.Worker:
 	if not workers.has(worker_id):
-		workers[worker_id] = Bodies.Worker.new(worker_id, randf() * TAU, time)
+		workers[worker_id] = Bodies.Worker.new(worker_id, 0.0, time)
 		ProxyAsteroids.assign_orbit_target_angles(self)
+		_seat_newcomers()
+		workers[worker_id].seated = false
 		_place_worker(workers[worker_id])
 	return workers[worker_id]
+
+
+## The ring turns to where the workers already seated on it are closest to their new slots, so
+## a worker coming or going moves the others as little as it can.
+func _turn_ring() -> void:
+	var angles := PackedFloat32Array()
+	var slots := PackedFloat32Array()
+	for worker in workers.values():
+		if worker.seated and not worker.is_proxy_worker:
+			angles.append(worker.angle)
+			slots.append(worker.target)
+	if not angles.is_empty():
+		ring_turn = Spacing.ring_turn(angles, slots)
+
+
+## The workers that just came take their slots: straight into them (they grow in there), never
+## sliding round the ring past the others. Workers that come together are seated together, once
+## the last of them has its slot.
+func _seat_newcomers() -> void:
+	_turn_ring()
+	for worker in workers.values():
+		if not worker.seated:
+			worker.angle = worker.target + ring_turn
+			_place_worker(worker)
+	for worker in workers.values():
+		if worker.presence > 0.0:
+			worker.seated = true
 
 
 ## The workers on the ring: every one but the proxies (asteroids on a lower orbit).
@@ -1166,14 +1250,21 @@ func _remove_offline_worker(worker: Bodies.Worker) -> void:
 		removed_worker_times[worker.id] = time
 	move_body_name_into_logs(worker.id)
 	ProxyAsteroids.assign_orbit_target_angles(self)
+	_turn_ring()
 
 
 func _evaluation(evaluation_id: String, group: String = "") -> Bodies.Evaluation:
 	if not evaluations.has(evaluation_id):
 		var lane_group := group if group else evaluation_id
 		var slot := _lane(lane_group)
-		var electron := Electron.new(SERVER, server_position, _server_orbit(slot, lane_group), server_position(), 0.0)
-		evaluations[evaluation_id] = Bodies.Evaluation.new(evaluation_id, names.get(evaluation_id, evaluation_id.substr(0, 8)), slot, lane_group, electron, time)
+		var lane := _flight_lane(slot)
+		var electron := Electron.new(SERVER, server_position, _server_orbit(lane), server_position(), 0.0)
+		var evaluation := Bodies.Evaluation.new(evaluation_id, names.get(evaluation_id, evaluation_id.substr(0, 8)), slot, lane_group, electron, time)
+		_seq += 1
+		evaluation.seq = _seq
+		evaluation.lane = lane
+		evaluation.offset = _lane_end(lane)
+		evaluations[evaluation_id] = evaluation
 	return evaluations[evaluation_id]
 
 
@@ -1222,22 +1313,99 @@ func _electrons_on(host: String) -> int:
 	return count
 
 
-func _server_orbit(slot: int, group: String) -> Orbit:
-	var radius := EVAL_ORBIT + EVAL_LANE * (slot % EVAL_LANES)
-	var speed := Orbit.kepler_speed(radius, 1 if slot % 2 else -1)
-	return Orbit.new(radius, 0.08 + 0.08 * (slot % 3), slot * GOLDEN_ANGLE, speed, _formation_phase(group, speed))
+## The lane an evaluation of the group in `slot` flies in: the group's own (slot by slot round the
+## EVAL_LANES), or the emptiest once that one holds LANE_ROOM.
+func _flight_lane(slot: int) -> int:
+	var counts := PackedInt32Array()
+	counts.resize(EVAL_LANES)
+	for evaluation in evaluations.values():
+		if evaluation.electron.host == SERVER:
+			counts[evaluation.lane] += 1
+	var home := slot % EVAL_LANES
+	if counts[home] < LANE_ROOM:
+		return home
+	var best := home
+	for lane in EVAL_LANES:
+		if counts[lane] < counts[best]:
+			best = lane
+	return best
 
 
-func _formation_phase(group: String, speed: float) -> float:
-	var siblings := evaluations.values().filter(func(e): return e.group == group and e.electron.host == SERVER)
-	if siblings.is_empty():
-		return randf() * TAU
-	return siblings[0].electron.orbit.phase - signf(speed) * FORMATION_GAP * siblings.size()
+## How fast a lane turns (radians per second): every evaluation in it at the same speed, the
+## lanes alternately one way and the other.
+static func lane_speed(lane: int) -> float:
+	return Orbit.kepler_speed(EVAL_ORBIT + EVAL_LANE * lane, 1 if lane % 2 else -1)
+
+
+## A lane's orbit around the server: one radius and one plane per lane, so two evaluations of a
+## lane can only meet by their turn along it, and the world keeps those apart (_space_lanes).
+## The orbit does not advance by itself: its phase is the lane's turn plus the body's offset.
+func _server_orbit(lane: int) -> Orbit:
+	return Orbit.new(EVAL_ORBIT + EVAL_LANE * lane, 0.08 + 0.04 * lane, lane * GOLDEN_ANGLE, 0.0)
+
+
+## The evaluations around the server by lane, each lane in flight order: group by group (slot),
+## then as they came.
+func _lanes() -> Array:
+	var lanes := []
+	for lane in EVAL_LANES:
+		lanes.append([])
+	for evaluation in evaluations.values():
+		if evaluation.electron.host == SERVER:
+			lanes[evaluation.lane].append(evaluation)
+	for members in lanes:
+		members.sort_custom(func(a: Bodies.Evaluation, b: Bodies.Evaluation) -> bool: return a.slot < b.slot if a.slot != b.slot else a.seq < b.seq)
+	return lanes
+
+
+## The gap between neighbours of a lane holding `count`: FORMATION_GAP, closer once they fill it.
+static func lane_gap(count: int) -> float:
+	return minf(FORMATION_GAP, TAU / maxi(count, 1))
+
+
+## Where the next evaluation of a lane starts: behind its last.
+func _lane_end(lane: int) -> float:
+	var count: int = _lanes()[lane].size()
+	return -signf(lane_speed(lane)) * count * lane_gap(count + 1)
+
+
+## Every evaluation around the server eases to its place in its lane's line (the line trails
+## behind the lane's turn, neighbours lane_gap apart), so a lane's bodies never share a place and
+## close ranks smoothly when one leaves.
+func _space_lanes(dt: float) -> void:
+	var lanes := _lanes()
+	for lane in EVAL_LANES:
+		var members: Array = lanes[lane]
+		var speed := lane_speed(lane)
+		var gap := lane_gap(members.size())
+		for index in members.size():
+			var evaluation: Bodies.Evaluation = members[index]
+			evaluation.offset = Spacing.step(evaluation.offset, -signf(speed) * index * gap, dt, Spacing.MAX_TURN)
+			evaluation.electron.orbit.phase = speed * time + evaluation.offset
 
 
 func _build_orbit(index: int) -> Orbit:
 	var radius := BUILD_ORBIT + 0.17 * sqrt(index)
 	return Orbit.new(radius, 0.7, index * GOLDEN_ANGLE, Orbit.kepler_speed(radius, 1) * 1.6, randf() * TAU)
+
+
+## An evaluation's orbit around a worker: a shell of its own while the worker holds up to
+## WORKER_SHELLS of them (radii more than a body apart, so they cannot meet whatever their
+## planes), then shells shared evenly: one plane and one speed per shell, WORKER_SHELL_ROOM
+## places round it.
+func _worker_shell(evaluation: Bodies.Evaluation, worker_id: String) -> Orbit:
+	var host := worker_host(worker_id)
+	var taken := []
+	for other in evaluations.values():
+		if other != evaluation and other.electron.host == host and other.shell >= 0:
+			taken.append(other.shell)
+	evaluation.shell = Spacing.free_slot(taken)
+	var shell := evaluation.shell % WORKER_SHELLS
+	var place := evaluation.shell / WORKER_SHELLS
+	var radius := WORKER_SHELL_BASE + WORKER_SHELL_GAP * shell
+	var speed := Orbit.kepler_speed(radius, 1) * 1.3
+	var seed := float(absi(hash(worker_id)) % 628) / 100.0
+	return Orbit.new(radius, 0.3 + 0.15 * shell, seed + shell * GOLDEN_ANGLE, speed, speed * time + seed + place * TAU / WORKER_SHELL_ROOM)
 
 
 func _worker_orbit(worker_id: String) -> Orbit:
@@ -1246,9 +1414,15 @@ func _worker_orbit(worker_id: String) -> Orbit:
 
 
 func _update_workers(dt: float) -> void:
-	worker_ring = lerpf(worker_ring, ring_goal(), minf(dt * 2.5, 1.0))
+	if workers.values().any(func(worker: Bodies.Worker) -> bool: return not worker.seated):
+		_seat_newcomers()
+		for worker in workers.values():
+			worker.seated = true
+	worker_ring = Spacing.step(worker_ring, ring_goal(), dt)
 	for worker in workers.values():
-		worker.angle += wrapf(worker.target - worker.angle, -PI, PI) * minf(dt * 2.5, 1.0)
+		worker.angle = Spacing.turn(worker.angle, worker.target + ring_turn, dt)
+		var leaving: bool = not worker.connected and worker.offline_seconds > OFFLINE_VISIBLE_SECONDS - Spacing.GROW
+		worker.presence = move_toward(worker.presence, 0.0 if leaving else 1.0, dt / Spacing.GROW)
 		worker.heat *= pow(0.25, dt)
 		worker.smoothed_cpu = lerpf(0.0 if worker.cpu == null else worker.cpu / 100.0, worker.smoothed_cpu, pow(0.3, dt))
 		if worker.proxy_worker_id:
@@ -1266,6 +1440,7 @@ func _update_workers(dt: float) -> void:
 
 func _update_evaluations(dt: float) -> void:
 	_crowd_turn += 1
+	_space_lanes(dt)
 	for evaluation in evaluations.values().duplicate():
 		evaluation.flash *= pow(0.1, dt)
 		evaluation.idle += dt

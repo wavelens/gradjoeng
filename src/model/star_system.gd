@@ -168,6 +168,7 @@ func worker_anchors() -> Dictionary:
 func tick(delta: float, step: float, paused: bool, parents_every: int) -> void:
 	if not paused:
 		world.update(step)
+		queue_bodies.band = world.band_radius
 		queue_bodies.tick(step)
 	transmission.update(delta)
 	if fleet_moons:
@@ -197,13 +198,32 @@ func tick(delta: float, step: float, paused: bool, parents_every: int) -> void:
 	name_label.modulate = Color(LABEL_COLOR, 1.0 - dim * 0.6)
 
 
+## Where the sun's name and its status line are on screen (no body's label is drawn under them);
+## empty without a camera.
+func _title_boxes() -> Array[Rect2]:
+	var boxes: Array[Rect2] = []
+	var camera := get_viewport().get_camera_3d() if is_inside_tree() else null
+	if camera == null:
+		return boxes
+	for label in [name_label, status_label]:
+		if not label.visible or label.text.is_empty() or camera.is_position_behind(label.global_position):
+			continue
+		var centre := camera.unproject_position(label.global_position)
+		var scale := centre.distance_to(camera.unproject_position(label.global_position + camera.global_basis.x))
+		var size: Vector2 = label.font.get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, label.font_size) * label.pixel_size * scale
+		boxes.append(Rect2(centre - size / 2.0, size))
+	return boxes
+
+
 ## Draws the system for an eye at `eye` (in the galaxy's space): the view sees it in its own. The
 ## sun's name and its status line stand over and under the sun along `up`, the eye's own up, so
 ## they clear the sun on screen from any pitch (lifted along the world's up they would fall onto
 ## the far side of the ring as the eye rises).
-func draw(eye: Vector3, moons_shown: bool, up: Vector3 = Vector3.UP) -> void:
+func draw(eye: Vector3, moons_shown: bool, up: Vector3 = Vector3.UP, covered: Array[Rect2] = [], delta: float = 0.016) -> void:
 	name_label.position = up * World.SUN_RADIUS * LABEL_LIFT
 	status_label.position = -up * World.SUN_RADIUS * STATUS_DROP
 	view.set_origin(global_position)
+	view.labels.keep_out = covered + _title_boxes()
+	view.labels.delta = delta
 	view.draw(world, eye - global_position, fleet_moons if moons_shown else null)
 	view.transmit(transmission)

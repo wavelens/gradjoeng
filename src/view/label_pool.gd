@@ -4,7 +4,12 @@
 
 class_name LabelPool
 extends Node3D
-## Reuses billboard labels across frames; labels not shown in a frame are hidden.
+## Reuses billboard labels across frames; labels not shown in a frame are hidden. No two labels
+## are shown over one another: each frame the labels are laid on the screen (their boxes through
+## the camera), and where two would overlap, or a label would cover another body (a shield) or a
+## panel of the HUD (keep_out), the one of lower rank gives way and fades out (FADE); it comes
+## back when there is room. A label that was showing keeps its place against an equal (STICKY),
+## so crowded names do not flicker as their bodies drift.
 
 const FONT_SIZE := 48
 const PIXEL_SIZE := 0.011
@@ -12,12 +17,36 @@ const PIXEL_SIZE := 0.011
 ## the factor is 1 at the rig's resting distance and stays inside this range.
 const SCALE_RANGE := Vector2(0.12, 8.0)
 
+## Ranks: what gives way last. The bodies of the system first, then what flies between them.
+const RANK_BODY := 3
+const RANK_EVALUATION := 2
+const RANK_JOB := 1
+const RANK_DETAIL := 0
+## What a label that was showing last frame adds to its rank against the others.
+const STICKY := 0.5
+## Seconds a label takes to fade in or out when it gains or loses its place.
+const FADE := 0.35
+## The room kept around a label's box (pixels).
+const GAP := 8.0
+
 var eye := Vector3.ZERO
 var reference := CameraRig.DISTANCE
 ## The labels' brightness (1 as drawn, less while the system is dimmed).
 var dim := 1.0
+## The seconds since the last frame (the fades' clock); the owner sets it.
+var delta := 0.016
+## The HUD's boxes no label is drawn under (screen rectangles); the owner sets them.
+var keep_out: Array[Rect2] = []
+## Where a point of the world is on screen: Vector3(x, y, pixels per world unit there), z <= 0
+## when it is behind the eye. Unset, the viewport's camera answers (no camera: no decluttering).
+var projector := Callable()
 var _labels: Array[Label3D] = []
 var _used := 0
+var _asked: Array[Dictionary] = []
+var _shields: Array[Dictionary] = []
+## How visible each label is (0..1) by its key, eased towards shown or hidden.
+var _shown := {}
+var _placed := {}
 
 
 ## The pixel-size factor for a label `distance` away from the eye.
@@ -25,26 +54,152 @@ static func scale_for(distance: float, reference_distance: float) -> float:
 	return clampf(distance / maxf(reference_distance, 1e-3), SCALE_RANGE.x, SCALE_RANGE.y)
 
 
+## A name cut to `limit` characters by its middle: the start and the end (a shard's number, a
+## host's letter) stay, an ellipsis between; a short name as it is.
+static func brief(text: String, limit: int) -> String:
+	if text.length() <= limit or limit < 5:
+		return text
+	var tail := (limit - 1) / 2
+	return text.left(limit - 1 - tail) + "…" + text.right(tail)
+
+
+## Which of the boxes are shown: taken by rank (highest first, earlier first among equals), a box
+## is shown unless it overlaps one already shown or a `blocked` box. Returns a byte per box.
+static func declutter(boxes: Array[Rect2], ranks: PackedFloat32Array, blocked: Array[Rect2] = [], gap: float = GAP) -> PackedByteArray:
+	var order := range(boxes.size())
+	order.sort_custom(func(a: int, b: int) -> bool: return ranks[a] > ranks[b] if ranks[a] != ranks[b] else a < b)
+	var kept := PackedByteArray()
+	kept.resize(boxes.size())
+	var taken: Array[Rect2] = []
+	for index in order:
+		var box := boxes[index].grow(gap / 2.0)
+		var free := true
+		for other in blocked:
+			if box.intersects(other):
+				free = false
+				break
+		if free:
+			for other in taken:
+				if box.intersects(other):
+					free = false
+					break
+		if free:
+			kept[index] = 1
+			taken.append(box)
+	return kept
+
+
 func begin() -> void:
 	_used = 0
+	_asked.clear()
+	_shields.clear()
 
 
-func show_text(text: String, at: Vector3, color: Color, scale_factor: float = 1.0) -> void:
-	if _used == _labels.size():
-		_labels.append(_create())
-	var label := _labels[_used]
-	label.text = text
-	label.position = at
-	label.modulate = Color(color.r * dim, color.g * dim, color.b * dim, color.a)
-	label.outline_modulate = Color(0, 0, 0, color.a)
-	label.pixel_size = PIXEL_SIZE * scale_factor * scale_for(at.distance_to(eye), reference)
-	label.visible = true
-	_used += 1
+## A body of `radius` at `at` that no other body's label is drawn over; its own labels name it
+## as their `owner`.
+func shield(owner: String, at: Vector3, radius: float) -> void:
+	_shields.append({"owner": owner, "at": at, "radius": radius})
+
+
+## A label for this frame. `rank` decides who gives way in a crowd, `owner` names the body it
+## belongs to (its shield does not block it), and `key` tells the label from others over frames
+## (its text and owner when unset).
+func show_text(text: String, at: Vector3, color: Color, scale_factor: float = 1.0, rank: int = RANK_BODY, owner: String = "", key: String = "") -> void:
+	if text.is_empty():
+		return
+	_asked.append({"text": text, "at": at, "color": color, "pixel": PIXEL_SIZE * scale_factor * scale_for(at.distance_to(eye), reference), "rank": rank, "owner": owner, "key": key if key else "%s|%s|%d" % [owner, text, rank]})
+
+
+## The size of a label's text in the world (its billboard's width and height).
+static func extent(text: String, pixel: float) -> Vector2:
+	return Hud.monospace().get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE) * pixel
+
+
+func _project(at: Vector3) -> Vector3:
+	if projector.is_valid():
+		return projector.call(at)
+	var camera := get_viewport().get_camera_3d() if is_inside_tree() else null
+	if camera == null:
+		return Vector3.ZERO
+	var world_at := global_transform * at
+	if camera.is_position_behind(world_at):
+		return Vector3.ZERO
+	var centre := camera.unproject_position(world_at)
+	return Vector3(centre.x, centre.y, centre.distance_to(camera.unproject_position(world_at + camera.global_basis.x)))
+
+
+## The labels that hold a place this frame (after commit): their boxes on screen by their keys.
+func placed() -> Dictionary:
+	return _placed
 
 
 func commit() -> void:
+	var rects: Array[Rect2] = []
+	var ranks := PackedFloat32Array()
+	var placed: Array[int] = []
+	var sighted := projector.is_valid() or (is_inside_tree() and get_viewport().get_camera_3d() != null)
+	var discs: Array[Dictionary] = []
+	if sighted:
+		for body in _shields:
+			var spot := _project(body["at"])
+			if spot.z > 0.0:
+				var reach: float = body["radius"] * spot.z
+				discs.append({"owner": body["owner"], "box": Rect2(spot.x - reach, spot.y - reach, 2.0 * reach, 2.0 * reach)})
+	for index in _asked.size():
+		var ask: Dictionary = _asked[index]
+		ask["on"] = not sighted
+		if not sighted:
+			continue
+		var spot := _project(ask["at"])
+		if spot.z <= 0.0:
+			continue
+		var size := extent(ask["text"], ask["pixel"]) * spot.z
+		var box := Rect2(spot.x - size.x / 2.0, spot.y - size.y / 2.0, size.x, size.y)
+		var free := true
+		for disc in discs:
+			if disc["owner"] != ask["owner"] and box.intersects(disc["box"]):
+				free = false
+				break
+		if not free:
+			continue
+		rects.append(box)
+		ranks.append(ask["rank"] + (STICKY if _shown.get(ask["key"], 0.0) > 0.5 else 0.0))
+		placed.append(index)
+	var kept := declutter(rects, ranks, keep_out)
+	_placed = {}
+	for index in placed.size():
+		if kept[index]:
+			_asked[placed[index]]["on"] = true
+			_placed[_asked[placed[index]]["key"]] = rects[index]
+	var seen := {}
+	_used = 0
+	for ask in _asked:
+		var key: String = ask["key"]
+		if seen.has(key):
+			continue
+		var was: float = _shown.get(key, 0.0 if sighted else 1.0)
+		var now := move_toward(was, 1.0 if ask["on"] else 0.0, delta / FADE)
+		seen[key] = now
+		if now <= 0.0:
+			continue
+		_put(ask, now)
+	_shown = seen
 	for i in range(_used, _labels.size()):
 		_labels[i].visible = false
+
+
+func _put(ask: Dictionary, strength: float) -> void:
+	if _used == _labels.size():
+		_labels.append(_create())
+	var label := _labels[_used]
+	var color: Color = ask["color"]
+	label.text = ask["text"]
+	label.position = ask["at"]
+	label.modulate = Color(color.r * dim, color.g * dim, color.b * dim, color.a * strength)
+	label.outline_modulate = Color(0, 0, 0, color.a * strength)
+	label.pixel_size = ask["pixel"]
+	label.visible = true
+	_used += 1
 
 
 func _create() -> Label3D:

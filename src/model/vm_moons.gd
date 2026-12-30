@@ -6,6 +6,39 @@ class_name VmMoons
 ## VMs orbit their worker as moons; an exec job is the lit moon. Logs without `vm.state` get a moon keyed by the exec job.
 
 const ORBIT := World.WORKER_ORBIT_MAX + 1.5
+## A moon's body, and the room each moon keeps along its worker's orbit: the orbit widens once
+## the moons would sit closer than PITCH (Spacing.ring_of), and never spreads them wider than
+## a SLOTS-th of the round.
+const BODY := 0.5
+const PITCH := 1.6
+const SLOTS := 8
+## The moons' tilt off the workers' plane and how fast they go round (the same for all of a
+## worker's moons: they share one orbit and keep their places on it).
+const TILT := 0.25
+const SPEED := 0.49
+## The room two neighbouring workers keep between their moons' orbits.
+const NEIGHBOUR_GAP := 2.0
+
+
+## The orbit `count` moons of one worker share.
+static func orbit_for(count: int) -> float:
+	return Spacing.ring_of(count, PITCH, ORBIT)
+
+
+## The pitch the workers' ring needs so that neighbours' moons never meet: twice the widest
+## moon orbit with its bodies, NEIGHBOUR_GAP between (0 without moons).
+static func pitch_for(world: World) -> float:
+	var counts := {}
+	var most := 0
+	for moon in world.vms.values():
+		counts[moon.worker_id] = counts.get(moon.worker_id, 0) + 1
+		most = maxi(most, counts[moon.worker_id])
+	return 2.0 * (orbit_for(most) + BODY) + NEIGHBOUR_GAP if most > 0 else 0.0
+
+
+## Where a worker's moons start their round (a fixed turn per worker, so neighbours differ).
+static func turn_of(worker_id: String) -> float:
+	return float(absi(hash(worker_id)) % 628) / 100.0
 
 
 static func vm_changed(world: World, change: Effects.VmChanged) -> void:
@@ -18,7 +51,6 @@ static func vm_changed(world: World, change: Effects.VmChanged) -> void:
 	moon.link = 1.0
 	if change.state != "stopped":
 		moon.fading = false
-		moon.alpha = 1.0
 	match change.state:
 		"warm":
 			moon.lit = false
@@ -74,12 +106,35 @@ static func exec_message(world: World, message: Effects.WorkerMessage, worker: B
 	return true
 
 
+## Every worker's moons ease to even places on one orbit (as they came, 1/max(count, SLOTS) of
+## the round apart) that widens with their count, so no two share a place and they close ranks
+## smoothly when one leaves.
+static func space(world: World, dt: float) -> void:
+	var families := {}
+	for moon in world.vms.values():
+		families.get_or_add(moon.worker_id, []).append(moon)
+	for worker_id in families:
+		var family: Array = families[worker_id]
+		family.sort_custom(func(a: Bodies.Vm, b: Bodies.Vm) -> bool: return a.seq < b.seq)
+		var radius := orbit_for(family.size())
+		var gap := TAU / maxi(family.size(), SLOTS)
+		var base := SPEED * world.time + turn_of(worker_id)
+		for index in family.size():
+			var moon: Bodies.Vm = family[index]
+			moon.offset = Spacing.step(moon.offset, index * gap, dt, Spacing.MAX_TURN)
+			moon.electron.orbit.radius = Spacing.step(moon.electron.orbit.radius, radius, dt)
+			moon.electron.orbit.phase = base + moon.offset
+
+
 static func update(world: World, dt: float) -> void:
+	space(world, dt)
 	for id in world.vms.keys():
 		var moon: Bodies.Vm = world.vms[id]
 		var worker: Bodies.Worker = world.workers.get(moon.worker_id)
 		moon.fading = moon.fading or (worker and not worker.connected)
 		moon.electron.update(dt)
+		if not moon.fading:
+			moon.alpha = move_toward(moon.alpha, 1.0, dt / Spacing.GROW)
 		moon.flash *= pow(0.1, dt)
 		moon.link *= pow(0.25, dt)
 		if moon.linger >= 0.0:
@@ -100,10 +155,13 @@ static func _moon(world: World, id: String, worker_id: String) -> Bodies.Vm:
 	if world.vms.has(id):
 		return world.vms[id]
 	var worker := world.worker_body(worker_id)
-	var index := world.vms.values().filter(func(moon): return moon.worker_id == worker_id).size()
-	var radius := ORBIT + 0.4 * (index % 3)
-	var orbit := Orbit.new(radius, randf_range(0.1, 0.4), randf() * TAU, Orbit.kepler_speed(radius, 1) * 1.3, randf() * TAU)
+	var family := world.vms.values().filter(func(other): return other.worker_id == worker_id)
+	var orbit := Orbit.new(orbit_for(family.size() + 1) if family.is_empty() else family[0].electron.orbit.radius, TILT, turn_of(worker_id), 0.0)
 	var moon := Bodies.Vm.new(id, worker_id, Electron.new(World.worker_host(worker_id), func() -> Vector3: return worker.position, orbit, worker.position, 0.0))
+	world._seq += 1
+	moon.seq = world._seq
+	moon.offset = family.size() * TAU / maxi(family.size() + 1, SLOTS)
+	moon.alpha = 0.0
 	world.vms[id] = moon
 	return moon
 

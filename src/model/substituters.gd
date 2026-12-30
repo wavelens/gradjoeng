@@ -47,10 +47,14 @@ class Entry:
 	var last_streak := 0.0
 	## The id of the binary cache body this source is folded into ("" for a stack of its own).
 	var folded := ""
+	## Whether the stack has taken its slot of the band (from then on it eases to a new one).
+	var placed := false
 
 
 var entries := {}
 var order: Array[String] = []
+## The cache band's radius now (the world's, widening with the workers' ring).
+var band := Bodies.CACHE_BAND_RADIUS
 
 
 ## The source's entry, made on its first use: the next colour of the palette, a slot in
@@ -209,6 +213,9 @@ func folded_count(cache_id: String) -> int:
 func update(dt: float) -> void:
 	for entry in entries.values():
 		entry.flash *= pow(0.1, dt)
+	var placed := ordered()
+	for index in placed.size():
+		placed[index].position = Spacing.glide(placed[index]._orbit, position_of(index, placed.size(), band), dt)
 
 
 ## The entries with a stack of their own, in order of first appearance.
@@ -228,9 +235,9 @@ static func color_of(index: int) -> Color:
 	return PALETTE[maxi(index, 0) % PALETTE.size()]
 
 
-## The source's slot: the near half of the cache band, the stacks spread evenly along it.
-static func position_of(index: int, count: int) -> Vector3:
-	return Bodies.band_slot(index, maxi(count, 1), false)
+## The source's slot: the sources' side of the cache band, from the far point outwards.
+static func position_of(index: int, count: int, radius: float = Bodies.CACHE_BAND_RADIUS) -> Vector3:
+	return Bodies.band_slot(index, maxi(count, 1), false, radius)
 
 
 ## The legend's text: every source with its session count (and the feed's total when it is
@@ -276,7 +283,10 @@ static func kind_text(kind: String) -> String:
 			return "source unresolved"
 
 
+## A new stack appears in its slot; the ones already there ease to theirs (update), never jump.
 func _place() -> void:
 	var placed := ordered()
 	for index in placed.size():
-		placed[index].position = position_of(index, placed.size())
+		if not placed[index].placed:
+			placed[index].placed = true
+			placed[index].position = position_of(index, placed.size(), band)

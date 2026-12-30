@@ -9,21 +9,23 @@ const TERMINAL_PHASES := ["completed", "failed", "aborted"]
 const MAX_NAME_LENGTH := 48
 ## The most a body's whole name keeps (where a name shows uncut: the detection's pill).
 const WHOLE_NAME_LENGTH := 160
-## The band above the server where the caches sit: the instance's caches (satellites) on its far
-## half, the binary caches substituted from (stacks) on its near half, on the same circle, which
-## widens as either half fills so neighbours stay CACHE_BAND_SPACING apart.
-const CACHE_BAND_CENTER := Vector3(0.0, 17.0, 0.0)
-const CACHE_BAND_RADIUS := 18.0
+## The band the caches sit on: a ring of their own in the workers' plane, outside the workers'
+## ring and everything that orbits a worker (CACHE_BAND_RADIUS at least; the world widens it with
+## the ring), so no tilt of the camera lays a cache over a worker. Both kinds take the far side:
+## the instance's caches (satellites) to the right of the far point, the binary caches
+## substituted from (stacks) to its left, neighbours CACHE_BAND_SPACING apart along the arc
+## (closer only when a side's quarter of the ring is full).
+const CACHE_BAND_CENTER := Vector3.ZERO
+const CACHE_BAND_RADIUS := 54.0
 const CACHE_BAND_SPACING := 14.0
 
 
-## The slot of the index-th of `count` bodies on one half of the cache band: evenly spread over
-## the half-circle, the far half (behind the server from the default view) or the near one.
-static func band_slot(index: int, count: int, far: bool) -> Vector3:
-	var radius := maxf(CACHE_BAND_RADIUS, CACHE_BAND_SPACING * (count + 1) / PI)
-	var angle := PI * (index + 1) / (count + 1)
-	var side := -1.0 if far else 1.0
-	return CACHE_BAND_CENTER + Vector3(cos(angle), 0.0, sin(angle)) * radius * side
+## The slot of the index-th of `count` bodies on one side of the cache band of `radius`: from the
+## far point outwards, the instance's caches (`own`) to the right, the sources to the left.
+static func band_slot(index: int, count: int, own: bool, radius: float = CACHE_BAND_RADIUS) -> Vector3:
+	var step := minf(CACHE_BAND_SPACING / maxf(radius, 1.0), PI / 2.0 / maxi(count, 1))
+	var angle := (index + 0.5) * step * (1.0 if own else -1.0)
+	return CACHE_BAND_CENTER + Vector3(sin(angle), 0.0, -cos(angle)) * radius
 
 
 static func repository_label(repository: String) -> String:
@@ -72,6 +74,12 @@ class Worker:
 	var worker_absent_list_count := 0
 	var offline_seconds := 0.0
 	var link := 1.0
+	## How much of the body is there (0..1): it grows in when the worker appears and shrinks out
+	## before it leaves (Spacing.GROW).
+	var presence := 0.0
+	## Whether the worker has taken its slot on the ring (a newcomer is seated in its slot on the
+	## next frame, once every worker that came with it is known; from then on it eases).
+	var seated := false
 	var born: float
 	## What the worker list says the worker offers: the systems it builds for, the jobs assigned
 	## to it and how many it takes at once (-1 while the list has not said).
@@ -98,6 +106,8 @@ class Cache:
 		set(value):
 			_orbit = value
 	var flash := 1.0
+	## Whether the cache has taken its slot of the band (from then on it eases to a new one).
+	var placed := false
 	## Builds whose dot landed here this session.
 	var landed := 0
 	var born: float
@@ -178,6 +188,10 @@ class Vm:
 	var alpha := 1.0
 	var fading := false
 	var linger := -1.0
+	## Its place among its worker's moons: the order it came in, and its eased turn along their
+	## shared orbit (VmMoons spaces them evenly).
+	var seq := 0
+	var offset := 0.0
 
 	var position: Vector3:
 		get:
@@ -217,6 +231,12 @@ class Evaluation:
 	var idle := 0.0
 	var alpha := 1.0
 	var born: float
+	## Its place around the server: the lane it flies in, the order it came in, and its eased turn
+	## along the lane (the world spaces a lane's evaluations evenly); around a worker, its shell.
+	var lane := 0
+	var seq := 0
+	var offset := 0.0
+	var shell := -1
 	## What the API says the evaluation builds (EvaluationDescribed, once `described`): its task's
 	## name and display name, the attributes it was asked for (shortened), and its source
 	## (repository and commit, EvaluationNaming.source_of). The label is made from them.

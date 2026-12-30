@@ -408,7 +408,7 @@ func test_the_gate_shrinks_to_one_glyph_among_the_rows_in_the_tree() -> void:
 
 
 func test_the_whole_gate_is_the_pick_target_its_pylons_portal_and_labels() -> void:
-	var at := Vector3(0.0, 17.0, -27.0)
+	var at := QueueBodies.slot(0, 1)
 	var frame := WarpGate.frame_at(at, WarpGate.SIZE)
 	var gate := WarpGate.new()
 	gate.place(at, 0.0, [], WarpGate.SIZE, Color.WHITE)

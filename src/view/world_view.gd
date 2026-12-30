@@ -87,6 +87,10 @@ const CACHE_GAP := 0.4
 const LABEL := Color("e6e6f5")
 const CACHE_TEXT := 1.1
 const EVALUATION_TEXT := 1.0
+## The most characters of an evaluation's and of an exec job's name beside its body (the middle
+## gives way, LabelPool.brief; the whole name is on its card and in the list).
+const EVALUATION_NAME := 28
+const JOB_NAME := 20
 const WORKER_TEXT := 1.1
 ## The building indicator: sparks circling the body, their spin and ring, and the substituter beacon.
 const BUILDING_SPARKS := 3
@@ -683,7 +687,8 @@ func _caches(world: World) -> void:
 		ribbons.dashed(World.server_position(), cache.position, link, 0.025, CACHE_DASH, CACHE_GAP)
 		_satellite(cache.id).place(cache.position, world.time, 0.0 if flat else cache.flash, Satellite.SIZE * TreeLayout.radius("cache", CACHE_RADIUS) / CACHE_RADIUS)
 		var age: float = world.time - cache.born
-		labels.show_text(Detection.decoded(world.cache_label(cache), age, hash(cache.id)), cache.position + Vector3.DOWN * 2.0, Palette.CACHE.lightened(0.3), CACHE_TEXT)
+		labels.shield(cache.id, cache.position, CACHE_RADIUS)
+		labels.show_text(Detection.decoded(world.cache_label(cache), age, hash(cache.id)), cache.position + Vector3.UP * (CACHE_RADIUS + 0.9), Palette.CACHE.lightened(0.3), CACHE_TEXT, LabelPool.RANK_BODY, cache.id, "name:" + cache.id)
 
 
 func _satellite(cache_id: String) -> Satellite:
@@ -714,14 +719,15 @@ func _workers(world: World) -> void:
 		label = garbled(Detection.decoded(label, world.time - worker.born, hash(worker.id)), OFFLINE_GARBLE * offline)
 		if worker.is_proxy_worker and not flat:
 			draw_proxy_rock(worker, at, heat, world.time)
-			labels.show_text(label, at + Vector3.DOWN * (PROXY_ASTEROID_RADIUS + 0.9), color, WORKER_TEXT)
+			labels.show_text(label, at + Vector3.DOWN * (PROXY_ASTEROID_RADIUS + 0.9), color, WORKER_TEXT, LabelPool.RANK_BODY, worker.id, "name:" + worker.id)
 			continue
-		var radius: float = TreeLayout.radius("worker", WORKER_RADIUS) * (1.0 if flat else worker.attach_amount)
+		var radius: float = TreeLayout.radius("worker", WORKER_RADIUS) * (1.0 if flat else worker.attach_amount * Electron.ease_in_out(worker.presence))
 		if flat:
 			bodies.add(at, radius, tint(color), Color(0.3, 0, 0, 0))
 		else:
 			_draw_worker_planet_with_glow(worker, at, color, heat, radius, world.time)
-		labels.show_text(label, at + Vector3.UP * (radius + 0.9), Color(color, 1.0 if flat else worker.attach_amount), WORKER_TEXT)
+		labels.shield(worker.id, at, radius)
+		labels.show_text(label, at + Vector3.UP * (radius + 0.9), Color(color, 1.0 if flat else worker.attach_amount * worker.presence), WORKER_TEXT, LabelPool.RANK_BODY, worker.id, "name:" + worker.id)
 
 
 func _draw_worker_planet_with_glow(worker: Bodies.Worker, at: Vector3, color: Color, heat: float, radius: float, time: float) -> void:
@@ -776,10 +782,12 @@ func _evaluations(world: World) -> void:
 
 
 func _evaluation_text(evaluation: Bodies.Evaluation, at: Vector3, color: Color, alpha: float, age: float, time: float) -> void:
-	labels.show_text(Detection.decoded(evaluation.label, age, hash(evaluation.label)), at + Vector3.UP * 1.05, Color(LABEL, alpha), EVALUATION_TEXT)
+	var owner := "%s@%d" % [evaluation.id, roundi(at.x * 7.0 + at.z * 13.0)] if at != Vector3(evaluation.position) else evaluation.id
+	labels.shield(evaluation.id, at, EVALUATION_RADIUS)
+	labels.show_text(Detection.decoded(LabelPool.brief(evaluation.label, EVALUATION_NAME), age, hash(evaluation.label)), at + Vector3.UP * 1.05, Color(LABEL, alpha), EVALUATION_TEXT, LabelPool.RANK_EVALUATION, evaluation.id, "name:" + owner)
 	var status := evaluation.status_text()
 	if status:
-		labels.show_text(Detection.decoded(status, age - 0.15, hash(evaluation.phase)), at + Vector3.DOWN * 0.95, Color(color, alpha), EVALUATION_TEXT * 0.8)
+		labels.show_text(Detection.decoded(status, age - 0.15, hash(evaluation.phase)), at + Vector3.DOWN * 0.95, Color(color, alpha), EVALUATION_TEXT * 0.8, LabelPool.RANK_DETAIL, evaluation.id, "state:" + owner)
 	if evaluation.animated():
 		_building_indicator(at, color, alpha, time)
 
@@ -815,7 +823,8 @@ func _substituters(world: World) -> void:
 		var color: Color = entry.color
 		glows.add(at, 1.2 + flash * 1.8, Palette.shade(color, 0.25 + flash * 0.7))
 		_stack(entry.id).place(at, world.time, 0.0 if flat else flash, tint(color), CacheStack.SIZE * TreeLayout.radius("beacon", SUBSTITUTER_RADIUS) / SUBSTITUTER_RADIUS)
-		labels.show_text(entry.display, at + Vector3.DOWN * 1.7, Color(color, 0.45 + flash * 0.55), SUBSTITUTER_TEXT)
+		labels.shield(entry.id, at, SUBSTITUTER_RADIUS)
+		labels.show_text(entry.display, at + Vector3.UP * (SUBSTITUTER_RADIUS + 1.4), Color(color, 0.45 + flash * 0.55), SUBSTITUTER_TEXT, LabelPool.RANK_BODY, entry.id, "name:" + entry.id)
 		shown[entry.id] = true
 	for id in stacks:
 		stacks[id].visible = shown.has(id)
@@ -945,8 +954,9 @@ func _vms(world: World) -> void:
 		if moon.lit:
 			glows.add(moon.position, 0.45 + moon.flash * 0.6, Palette.shade(color, alpha * (0.6 + moon.flash * 0.8)))
 		bodies.add(moon.position, TreeLayout.radius("vm", MOON_RADIUS), Color(tint(color), alpha), Color(0.3, 0, 0, 0))
+		labels.shield(moon.id, moon.position, MOON_RADIUS)
 		if moon.lit and world.names.has(moon.job_id):
-			labels.show_text(world.names[moon.job_id], moon.position + Vector3.UP * 0.8, Color(LABEL, alpha), EVALUATION_TEXT * 0.8)
+			labels.show_text(LabelPool.brief(world.names[moon.job_id], JOB_NAME), moon.position + Vector3.UP * 0.8, Color(LABEL, alpha), EVALUATION_TEXT * 0.8, LabelPool.RANK_JOB, moon.id, "name:" + moon.id)
 
 
 ## What a moon's activity ring shows (its row in the ring shader's facts): the host's shares by
@@ -1001,7 +1011,7 @@ func _fleet_moons(moons: FleetMoons) -> void:
 		activity.add_ring(moon.position, moon_ring_radius(moon), Color(tint(color), alpha), activity_of(moon))
 		if detailed:
 			var label := Color(color if moon.lit > FleetMoons.BUSY_LIT else LABEL, alpha * (0.45 + 0.55 * moon.lit))
-			labels.show_text(moon.name, moon.position + Vector3.DOWN * (size + 0.7), label, FLEET_MOON_TEXT * lerpf(CROWD_TEXT, 1.0, moon.scale))
+			labels.show_text(moon.name, moon.position + Vector3.DOWN * (size + 0.7), label, FLEET_MOON_TEXT * lerpf(CROWD_TEXT, 1.0, moon.scale), LabelPool.RANK_JOB, moon.name, "moon:" + moon.name)
 
 
 func _build(build: Bodies.Build, alpha: float, trail: bool = true) -> void:

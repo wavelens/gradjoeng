@@ -93,6 +93,8 @@ class Body:
 		set(value):
 			_orbit = value
 	var flash := 1.0
+	## Whether the gate has taken its slot (from then on it eases to a new one, its line with it).
+	var placed := false
 	var head := 0
 	var count := 0
 	var born: float
@@ -122,11 +124,13 @@ class Body:
 
 var bodies := {}
 var order: Array[String] = []
+## The cache band's radius now (the world's, widening with the workers' ring).
+var band := Bodies.CACHE_BAND_RADIUS
 
 
-## The slot of the index-th of `count` queues: the caches' far-band slot pushed out by QUEUE_STEP.
-static func slot(index: int, count: int) -> Vector3:
-	var base := Bodies.band_slot(index, maxi(count, 1), true)
+## The slot of the index-th of `count` queues: the caches' slot of the band pushed out by QUEUE_STEP.
+static func slot(index: int, count: int, radius: float = Bodies.CACHE_BAND_RADIUS) -> Vector3:
+	var base := Bodies.band_slot(index, maxi(count, 1), true, radius)
 	return base + (base - Bodies.CACHE_BAND_CENTER).normalized() * QUEUE_STEP
 
 
@@ -207,7 +211,10 @@ func place(queues: Array, time: float) -> void:
 	ids.sort_custom(func(a: String, b: String) -> bool: return bodies[a].label.naturalnocasecmp_to(bodies[b].label) < 0)
 	order = ids
 	for index in order.size():
-		bodies[order[index]].position = slot(index, order.size())
+		var body: Body = bodies[order[index]]
+		if not body.placed:
+			body.placed = true
+			body.position = slot(index, order.size(), band)
 	for queue in queues:
 		var body: Body = bodies.get(queue.repo)
 		if body:
@@ -272,6 +279,14 @@ func _place_ships(body: Body, queue: Fleet.Queue, time: float) -> void:
 ## The flashes and the gate's pulse fade; a queued ship eases to its place, a leaving one goes
 ## its way and is gone at the end of it.
 func tick(delta: float) -> void:
+	for index in order.size():
+		var gate: Body = bodies[order[index]]
+		var moved: Vector3 = Spacing.glide(gate._orbit, slot(index, order.size(), band), delta) - gate._orbit
+		gate._orbit += moved
+		for ship in gate.ships.values():
+			ship.home += moved
+			ship.at += moved
+			ship.from += moved
 	for body in bodies.values():
 		body.flash = maxf(0.0, body.flash - delta / FLASH_FADE)
 		body.pulse = maxf(0.0, body.pulse - delta / PULSE_FADE)
