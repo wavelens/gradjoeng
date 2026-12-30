@@ -47,6 +47,11 @@ func set_shift(shift: Vector3) -> void:
 	_overlay.shift = shift
 
 
+## The tree view's rows, so a pill is laid beside its row's column, off the rows' text.
+func set_rows(rows: TreeOverlay) -> void:
+	_overlay.rows = rows
+
+
 func track(world: World, camera: Camera3D) -> void:
 	_fit()
 	_overlay.track(world, camera)

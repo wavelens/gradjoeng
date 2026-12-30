@@ -25,18 +25,24 @@ func connect_workers(world: World, count: int) -> void:
 			worker.offline_seconds = World.OFFLINE_VISIBLE_SECONDS - 1.0
 
 
+## Jobs `from`..`to`: each an evaluation that is building with an exec job on a guest of one of
+## the exec workers (the workers after the first three).
 func start_jobs(world: World, from: int, to: int, workers: int) -> void:
 	for job in range(from, to):
 		var evaluation := "e%02d" % job
 		var label := "%s-%02d" % [APPS[job % APPS.size()], job / APPS.size() + 1]
-		if job % 10 < 7:
-			world.apply(Effects.EvaluationChanged.new(evaluation, "building", label))
-			world.apply(Effects.ExecJobChanged.new("exec:j%02d" % job, evaluation, "running", label))
-			world.apply(Effects.VmChanged.new("w%02d" % (3 + job % maxi(workers - 3, 1)), "vm%02d" % job, "running", "exec:j%02d" % job))
-		else:
-			world.apply(Effects.EvaluationChanged.new(evaluation, "queued", "tests.x86_64-linux.%s" % label))
-			world.apply(Effects.JobDispatched.new("w%02d" % (job % 3), evaluation, "", 0.0, 0))
-			world.apply(Effects.EvaluationChanged.new(evaluation, "evaluating"))
+		world.apply(Effects.EvaluationChanged.new(evaluation, "building", label, "task-1"))
+		world.apply(Effects.ExecJobChanged.new("exec:j%02d" % job, evaluation, "running", label))
+		world.apply(Effects.VmChanged.new("w%02d" % (3 + job % maxi(workers - 3, 1)), "vm%02d" % job, "running", "exec:j%02d" % job))
+
+
+## `count` more evaluations that the first three workers are evaluating.
+func start_evaluating(world: World, count: int) -> void:
+	for index in count:
+		var evaluation := "q%02d" % index
+		world.apply(Effects.EvaluationChanged.new(evaluation, "queued", "checks.x86_64-linux.%s-%02d" % [APPS[index % APPS.size()], index], "task-1"))
+		world.apply(Effects.JobDispatched.new("w%02d" % (index % 3), evaluation, "", 0.0, 0))
+		world.apply(Effects.EvaluationChanged.new(evaluation, "evaluating"))
 
 
 func end_jobs(world: World, from: int, to: int) -> void:
@@ -53,6 +59,7 @@ func crowd() -> World:
 	world.substituters.observe("cache.example.org", "", 0.0)
 	world.substituters.observe("mirror.example.net", "", 0.0)
 	start_jobs(world, 0, 40, 16)
+	start_evaluating(world, 6)
 	return world
 
 
@@ -90,12 +97,12 @@ func settle(world: World, seconds: float) -> void:
 func test_sixteen_workers_three_caches_and_forty_jobs_share_no_place() -> void:
 	seed(7)
 	var world := crowd()
-	equal([world.workers.size(), world.caches.size(), world.evaluations.size(), world.vms.size()], [16, 3, 40, 28])
+	equal([world.workers.size(), world.caches.size(), world.evaluations.size(), world.vms.size()], [16, 3, 46, 40])
 	for checkpoint in 6:
 		settle(world, 4.0)
 		var found := overlaps(bodies_of(world))
 		check(found.is_empty(), "after %d s: %s" % [(checkpoint + 1) * 4, ", ".join(found.slice(0, 6))])
-	var reach := world.worker_ring + VmMoons.orbit_for(3) + WorldView.MOON_RADIUS
+	var reach := world.worker_ring + VmMoons.orbit_for(4) + WorldView.MOON_RADIUS
 	for cache in world.caches.values():
 		check(Vector3(cache.position).length() - WorldView.CACHE_RADIUS > reach, "a cache is clear of the workers' ring and their moons: %.1f against %.1f" % [Vector3(cache.position).length(), reach])
 		near(Vector3(cache.position).y, 0.0, 1e-4, "in the ring's plane, so no camera tilt lays it over a worker")
@@ -123,7 +130,7 @@ func lens(reach: float, screen: Vector2) -> Array:
 	return [projector, eye]
 
 
-func test_no_two_labels_overlap_in_the_crowd_and_every_worker_and_cache_keeps_its_name() -> void:
+func test_no_label_lies_on_a_label_a_body_or_the_title_in_the_crowd() -> void:
 	seed(7)
 	var world := crowd()
 	settle(world, 12.0)
@@ -131,28 +138,95 @@ func test_no_two_labels_overlap_in_the_crowd_and_every_worker_and_cache_keeps_it
 	view._ready()
 	var screen := Vector2(1152.0, 720.0)
 	var optics := lens(world.band_goal() + WorldView.CACHE_RADIUS, screen)
-	view.labels.projector = optics[0]
+	var projector: Callable = optics[0]
+	var eye: Vector3 = optics[1]
+	var up := Vector3(0.0, cos(CameraRig.PITCH), -sin(CameraRig.PITCH))
+	var title_at: Vector3 = projector.call(up * StarSystem.title_lift(world.band_radius, up))
+	var title_size: Vector2 = Hud.monospace(true).get_string_size("Gradjöng", HORIZONTAL_ALIGNMENT_LEFT, -1, StarSystem.LABEL_SIZE) * StarSystem.LABEL_PIXEL * title_at.z
+	var title := Rect2(Vector2(title_at.x, title_at.y) - title_size / 2.0, title_size)
+	view.labels.projector = projector
 	view.labels.reference = CameraRig.DISTANCE
+	var blocked: Array[Rect2] = [title]
+	view.labels.keep_out = blocked
 	for frame in 3:
 		world.update(0.05)
-		view.draw(world, optics[1])
+		view.draw(world, eye)
 	var placed: Dictionary = view.labels.placed()
+	var owners := {}
+	for ask in view.labels._asked:
+		owners[ask["key"]] = ask["owner"]
 	var keys := placed.keys()
 	var clashes := PackedStringArray()
 	for a in keys.size():
 		for b in range(a + 1, keys.size()):
 			if Rect2(placed[keys[a]]).intersects(placed[keys[b]]):
 				clashes.append("%s over %s" % [keys[a], keys[b]])
+		for disc in view.labels.discs():
+			if disc["owner"] != owners[keys[a]] and Rect2(placed[keys[a]]).intersects(disc["box"]):
+				clashes.append("%s over the body of %s" % [keys[a], disc["owner"]])  # a worker's own moons too: they keep to the side away from its name
+		if Rect2(placed[keys[a]]).intersects(title):
+			clashes.append("%s under the title" % keys[a])
 	check(clashes.is_empty(), "labels overlap: %s" % ", ".join(clashes.slice(0, 6)))
+	equal(view.labels.discs().size(), 16 + 3 + 2 + 46 + 40, "every worker, cache, source, evaluation and moon is a body the labels keep off")
+	for key in keys:
+		var own := view.labels.discs().filter(func(disc: Dictionary) -> bool: return disc["owner"] == owners[key])
+		if own.size() == 1:
+			var body: Rect2 = own[0]["box"]
+			var core := Rect2(body.get_center() - body.size / 4.0, body.size / 2.0)
+			check(not Rect2(placed[key]).intersects(core), "%s lies on its own body" % key)
 	for worker in world.workers:
 		check(placed.has("name:" + worker), "worker %s keeps its name" % worker)
 	for cache in world.caches:
 		check(placed.has("name:" + cache), "cache %s keeps its name" % cache)
 	var asked := view.labels._asked.size()
 	check(asked > placed.size(), "the crowd asks for more labels than fit (%d): some give way (%d shown)" % [asked, placed.size()])
-	var jobs := keys.filter(func(key: String) -> bool: return key.begins_with("name:vm") or key.begins_with("name:e"))
-	check(jobs.size() >= 12, "and a fair share of the jobs still wear a name: %d" % jobs.size())
+	check(not view.labels.covered(title), "no body of the system is under the sun's name: it stands above the far edge")
+	check(title.end.y < projector.call(Vector3(0, 0, -world.band_radius)).y, "above the cache band's far point on screen")
+	near(StarSystem.title_lift(0.0, up), World.SUN_RADIUS * StarSystem.LABEL_LIFT, 1e-6, "a bare sun keeps its name just over it")
+	near(StarSystem.title_fade(1.0, true, 10.0), StarSystem.TITLE_COVERED, 1e-6, "should a body come under it from another angle, the name steps back")
+	near(StarSystem.title_fade(StarSystem.TITLE_COVERED, false, 10.0), 1.0, 1e-6, "and comes back when the space clears")
 	view.free()
+
+
+func test_a_label_keeps_clear_of_its_body_at_any_zoom_and_is_left_out_without_room() -> void:
+	var pool := LabelPool.new()
+	for distance in [40.0, 82.0, 400.0]:
+		pool.eye = Vector3(0, 0, distance)
+		pool.begin()
+		pool.beside("ci-portal-k3s-shard-02", Vector3.ZERO, 1.0, 1.0, Color.WHITE)
+		pool.beside("under", Vector3.ZERO, -1.0, 1.0, Color.WHITE)
+		var above: Dictionary = pool._asked[0]
+		var height: float = LabelPool.extent(above["text"], above["pixel"]).y
+		check(above["at"].y - height / 2.0 >= 1.0 + height * LabelPool.CLEAR * 0.8, "from %s away the label's near edge is clear of the body: %s" % [distance, above["at"].y - height / 2.0])
+		check(pool._asked[1]["at"].y < -1.0, "and a label under the body hangs under it")
+	pool.begin()
+	pool.beside("ci-portal-k3s-shard-02", Vector3.ZERO, 1.0, 1.0, Color.WHITE, 1.0, LabelPool.RANK_JOB, "", "", 2.0)
+	equal(pool._asked.size(), 0, "a name wider than its body's room is left out: the body is its glyph")
+	pool.beside("ci-portal-k3s-shard-02", Vector3.ZERO, 1.0, 1.0, Color.WHITE, 1.0, LabelPool.RANK_JOB, "", "", 200.0)
+	equal(pool._asked.size(), 1, "with room it shows")
+	pool.free()
+
+
+func test_a_crowd_of_evaluations_spreads_over_more_lanes_and_evenly_round_each() -> void:
+	seed(5)
+	var world := World.new()
+	for index in 40:
+		world.apply(Effects.EvaluationChanged.new("e%02d" % index, "building", "job-%02d" % index, "task-1"))
+	settle(world, 10.0)
+	var counts := {}
+	for evaluation in world.evaluations.values():
+		counts[evaluation.lane] = counts.get(evaluation.lane, 0) + 1
+	equal(counts.size(), World.EVAL_LANES, "40 evaluations of one task use every lane, not only their task's")
+	check(counts.values().max() <= 8, "none crowded: %s" % str(counts))
+	var nearest := INF
+	var all := world.evaluations.values()
+	for a in all.size():
+		for b in range(a + 1, all.size()):
+			nearest = minf(nearest, all[a].position.distance_to(all[b].position))
+	check(nearest > 2.0 * WorldView.EVALUATION_REACH, "every evaluation has its own room, glow and all: nearest %.2f" % nearest)
+	check(World.EVAL_ORBIT + World.EVAL_LANE * (World.EVAL_LANES - 1) < FleetMoons.RING_BASE, "the outermost lane is inside the fleet's pool rings")
+	near(World.lane_gap(2), World.FORMATION_GAP, 1e-6, "a few fly in formation")
+	near(World.lane_gap(8), TAU / 8.0, 1e-6, "a crowd spreads evenly")
 
 
 ## The places of everything that settles, by a key: [place, the most it may move in a frame].
@@ -241,8 +315,11 @@ func test_jobs_come_and_go_without_moving_anything_in_a_jump() -> void:
 
 func test_a_crowded_worker_widens_its_moons_orbit_and_the_ring_makes_room() -> void:
 	equal(VmMoons.orbit_for(1), VmMoons.ORBIT)
-	equal(VmMoons.orbit_for(27), VmMoons.ORBIT, "up to 27 moons fit the resting orbit")
-	near(VmMoons.orbit_for(40), 40.0 * VmMoons.PITCH / TAU, 1e-4, "40 guests on one host: the orbit widens")
+	equal(VmMoons.orbit_for(18), VmMoons.ORBIT, "up to 18 moons fit the arc of the resting orbit")
+	near(VmMoons.orbit_for(40), 40.0 * VmMoons.PITCH / VmMoons.ARC, 1e-4, "40 guests on one host: the orbit widens")
+	for index in 40:
+		var turn := VmMoons.NEAR + VmMoons.place_of(index, 40)
+		check(absf(wrapf(turn - PI / 2.0, -PI, PI)) > PI / 3.0 - 0.01, "no moon stands on the far side, where its worker's name is: %.2f" % turn)
 	var world := World.new()
 	connect_workers(world, 12)
 	var bare := world.ring_goal()
@@ -321,3 +398,26 @@ func test_a_host_joining_a_family_moves_its_siblings_over_without_a_jump() -> vo
 			worst = maxf(worst, Vector3(moons.moons[name].position).distance_to(before[name]))
 			before[name] = moons.moons[name].position
 	check(worst < RING_STEP, "6 -> 14 hosts on one worker: the most a sibling moved in a frame was %.2f" % worst)
+
+
+func test_a_label_taking_anothers_place_waits_for_it_to_fade_out() -> void:
+	var pool := LabelPool.new()
+	pool.projector = func(at: Vector3) -> Vector3: return Vector3(at.x, at.y, 100.0)
+	pool.delta = 0.1
+	var ranks := [LabelPool.RANK_BODY, LabelPool.RANK_DETAIL]
+	var both := 0
+	var shown := {"a": 0.0, "b": 0.0}
+	for frame in 40:
+		if frame == 15:
+			ranks.reverse()
+		pool.begin()
+		pool.show_text("first label", Vector3(100, 100, 0), Color.WHITE, 1.0, ranks[0], "a", "a")
+		pool.show_text("second label", Vector3(100.2, 100, 0), Color.WHITE, 1.0, ranks[1], "b", "b")
+		pool.commit()
+		shown = {"a": pool._shown.get("a", 0.0), "b": pool._shown.get("b", 0.0)}
+		both += int(shown["a"] > 0.0 and shown["b"] > 0.0)
+		if frame == 14:
+			equal([shown["a"], shown["b"]], [1.0, 0.0], "the higher rank shows, the other does not")
+	equal(both, 0, "never both on screen, not even while one fades out and the other in")
+	equal([shown["a"], shown["b"]], [0.0, 1.0], "and the new holder of the place is whole in the end")
+	pool.free()

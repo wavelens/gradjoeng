@@ -23,6 +23,12 @@ const STATUS_DROP := 1.5
 const STATUS_COLOR := Color("ff5d5d")
 ## How dark a system goes while its link is down, and the seconds the dimming takes.
 const DIM_MAX := 0.75
+## How strong the sun's name is while a body is under it, and the seconds it takes to step back.
+const TITLE_COVERED := 0.16
+## The room between the system's far edge and the middle of the sun's name (a cache's name and
+## half the name's own height fit in it).
+const TITLE_CLEAR := 7.0
+const TITLE_FADE := 0.5
 const DIM_SETTLE := 0.6
 
 ## Seconds between two steps of the cost ledger.
@@ -74,6 +80,8 @@ var refused := ""
 var project := ""
 var dim := 0.0
 var name_label := Label3D.new()
+## How strong the sun's name is drawn now (1, or towards TITLE_COVERED over a body).
+var title_strength := 1.0
 var status_label := Label3D.new()
 
 
@@ -195,7 +203,30 @@ func tick(delta: float, step: float, paused: bool, parents_every: int) -> void:
 	name_label.visible = not view.flat
 	dim = move_toward(dim, DIM_MAX if down() else 0.0, delta / DIM_SETTLE * DIM_MAX)
 	view.set_dim(dim)
-	name_label.modulate = Color(LABEL_COLOR, 1.0 - dim * 0.6)
+	name_label.modulate = Color(LABEL_COLOR, (1.0 - dim * 0.6) * title_strength)
+	name_label.outline_modulate = Color(0, 0, 0, 0.85 * title_strength)
+
+
+## How far the system reaches from its sun: its cache band (outside the workers and everything
+## around them), and the merge queues' gates beyond it when there are any.
+func reach() -> float:
+	return world.band_radius + (QueueBodies.QUEUE_STEP + WorldView.QUEUE_RADIUS if not queue_bodies.bodies.is_empty() else 0.0)
+
+
+## How far along the eye's `up` the sun's name stands: above the far edge of the system's
+## outermost ring as the eye sees it (a ring of radius `reach_` in the plane rises reach * the
+## eye's tilt on screen), TITLE_CLEAR beyond, so no body of the system is ever under the name;
+## never lower than just over the sun.
+static func title_lift(reach_: float, up: Vector3) -> float:
+	var tilt := Vector2(up.x, up.z).length()
+	return maxf(World.SUN_RADIUS * LABEL_LIFT, reach_ * tilt + TITLE_CLEAR)
+
+
+## The sun's name steps back while a body is under it on screen: it fades to TITLE_COVERED (the
+## bodies show through and the header box still names the system) and comes back when the
+## space under it is clear.
+static func title_fade(strength: float, covered: bool, delta: float) -> float:
+	return move_toward(strength, TITLE_COVERED if covered else 1.0, delta / TITLE_FADE)
 
 
 ## Where the sun's name and its status line are on screen (no body's label is drawn under them);
@@ -220,10 +251,12 @@ func _title_boxes() -> Array[Rect2]:
 ## they clear the sun on screen from any pitch (lifted along the world's up they would fall onto
 ## the far side of the ring as the eye rises).
 func draw(eye: Vector3, moons_shown: bool, up: Vector3 = Vector3.UP, covered: Array[Rect2] = [], delta: float = 0.016) -> void:
-	name_label.position = up * World.SUN_RADIUS * LABEL_LIFT
+	name_label.position = up * title_lift(reach(), up)
 	status_label.position = -up * World.SUN_RADIUS * STATUS_DROP
 	view.set_origin(global_position)
-	view.labels.keep_out = covered + _title_boxes()
+	var titles := _title_boxes()
+	view.labels.keep_out = covered + titles
 	view.labels.delta = delta
+	title_strength = title_fade(title_strength, not titles.is_empty() and view.labels.covered(titles[0]), delta)
 	view.draw(world, eye - global_position, fleet_moons if moons_shown else null)
 	view.transmit(transmission)

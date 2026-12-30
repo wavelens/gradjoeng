@@ -342,6 +342,9 @@ func tree_room() -> Rect2:
 	var bottom := _window_height() - _inset - FEED_MARGIN
 	if log_over_tree() and _log_top < INF:
 		bottom = minf(bottom, _log_top - LOG_PAD - FEED_MARGIN)
+	for tab in [_feeds_tab, _fleet_tab]:
+		if tab and tab.visible:
+			bottom = minf(bottom, _window_height() - _inset - FEED_MARGIN - tab.size.y - FEED_MARGIN)  # the rows end above a bottom tab, never under it
 	return Rect2(left, top, maxf(width - left - FEED_MARGIN - _right_inset, 1.0), maxf(bottom - top, 1.0))
 
 
@@ -417,6 +420,8 @@ func _place_fleet_tab() -> void:
 func attach_overlay(overlay: Control, backdrop: bool = false) -> void:
 	_sensor.add_child(overlay)
 	_sensor.move_child(overlay, 0 if backdrop else 1)
+	if overlay is TreeOverlay:
+		_detections.set_rows(overlay)
 
 
 ## Whether the detection pills are drawn in front of `overlay` (a later sibling draws on top).

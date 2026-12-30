@@ -555,6 +555,9 @@ func system_radius() -> float:
 		radius = maxf(radius, world.band_goal() + WorldView.CACHE_RADIUS)
 	if not queue_bodies.bodies.is_empty():
 		radius = maxf(radius, world.band_goal() + QueueBodies.QUEUE_STEP + WorldView.QUEUE_RADIUS)
+	var tilt := sin(rig.goal_pitch)
+	var title := StarSystem.title_lift(world.band_goal() + (QueueBodies.QUEUE_STEP + WorldView.QUEUE_RADIUS if not queue_bodies.bodies.is_empty() else 0.0), Vector3(0.0, cos(rig.goal_pitch), -tilt))
+	radius = maxf(radius, (title + StarSystem.LABEL_SIZE * StarSystem.LABEL_PIXEL) / (tilt + CameraRig.FIT_THICKNESS))  # the sun's name over the far edge stays in the frame
 	if fleet_moons and moon_overlay.visible:
 		radius = maxf(radius, fleet_moons.extent_at(ring, world.workers.size()))
 	return radius

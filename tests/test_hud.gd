@@ -372,3 +372,13 @@ func test_a_detection_pill_is_drawn_in_front_of_the_tree_rows() -> void:
 	hud.attach_overlay(late)
 	check(hud.detections_over(rows), "and a later overlay does not push the rows forward")
 	hud.free()
+
+
+func test_the_tree_rows_end_above_a_bottom_tab() -> void:
+	var hud := Hud.new(false, "")
+	(Engine.get_main_loop() as SceneTree).root.add_child(hud)
+	var open := hud.tree_room()
+	hud._feeds_tab.visible = true
+	var tabbed := hud.tree_room()
+	near(open.end.y - tabbed.end.y, hud._feeds_tab.size.y + Hud.FEED_MARGIN, 0.01, "the rows stop a margin above the tab, never under it")
+	hud.free()

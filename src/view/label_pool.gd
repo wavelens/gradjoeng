@@ -8,7 +8,8 @@ extends Node3D
 ## are shown over one another: each frame the labels are laid on the screen (their boxes through
 ## the camera), and where two would overlap, or a label would cover another body (a shield) or a
 ## panel of the HUD (keep_out), the one of lower rank gives way and fades out (FADE); it comes
-## back when there is room. A label that was showing keeps its place against an equal (STICKY),
+## back when there is room (it waits for a label fading out in its place, so two are never seen
+## over one another even mid-fade). A label that was showing keeps its place against an equal (STICKY),
 ## so crowded names do not flicker as their bodies drift.
 
 const FONT_SIZE := 48
@@ -28,6 +29,8 @@ const STICKY := 0.5
 const FADE := 0.35
 ## The room kept around a label's box (pixels).
 const GAP := 8.0
+## The room between a label and its own body, in label heights.
+const CLEAR := 0.35
 
 var eye := Vector3.ZERO
 var reference := CameraRig.DISTANCE
@@ -47,6 +50,7 @@ var _shields: Array[Dictionary] = []
 ## How visible each label is (0..1) by its key, eased towards shown or hidden.
 var _shown := {}
 var _placed := {}
+var _discs: Array[Dictionary] = []
 
 
 ## The pixel-size factor for a label `distance` away from the eye.
@@ -96,9 +100,11 @@ func begin() -> void:
 
 
 ## A body of `radius` at `at` that no other body's label is drawn over; its own labels name it
-## as their `owner`.
-func shield(owner: String, at: Vector3, radius: float) -> void:
-	_shields.append({"owner": owner, "at": at, "radius": radius})
+## as their `owner`. A satellite names the body it orbits as its `family`: that body's name is
+## not taken away when one of its own satellites drifts under it (from far away a name is wider
+## than the orbit it stands in).
+func shield(owner: String, at: Vector3, radius: float, family: String = "") -> void:
+	_shields.append({"owner": owner, "at": at, "radius": radius, "family": family})
 
 
 ## A label for this frame. `rank` decides who gives way in a crowd, `owner` names the body it
@@ -108,6 +114,33 @@ func show_text(text: String, at: Vector3, color: Color, scale_factor: float = 1.
 	if text.is_empty():
 		return
 	_asked.append({"text": text, "at": at, "color": color, "pixel": PIXEL_SIZE * scale_factor * scale_for(at.distance_to(eye), reference), "rank": rank, "owner": owner, "key": key if key else "%s|%s|%d" % [owner, text, rank]})
+
+
+## A label beside its body: `side` 1 above it, -1 under it, its near edge CLEAR of a body of
+## `radius` whatever the zoom (a label keeps its size on screen while its body shrinks with the
+## distance, so a fixed lift would lay the text on the body from afar). A label wider than
+## `room` (world units, the free room its body has) is not shown at all: the body is its own
+## glyph there and its card has the name.
+func beside(text: String, body: Vector3, side: float, radius: float, color: Color, scale_factor: float = 1.0, rank: int = RANK_BODY, owner: String = "", key: String = "", room: float = INF) -> void:
+	if text.is_empty():
+		return
+	var size := extent(text, PIXEL_SIZE * scale_factor * scale_for(body.distance_to(eye), reference))
+	if size.x > room:
+		return
+	show_text(text, body + Vector3.UP * side * (radius + size.y * (0.5 + CLEAR)), color, scale_factor, rank, owner, key)
+
+
+## Whether a body (a shield) lies under `box` on screen this frame (after commit).
+func covered(box: Rect2) -> bool:
+	for disc in _discs:
+		if box.intersects(disc["box"]):
+			return true
+	return false
+
+
+## The bodies' boxes on screen this frame (after commit): [{owner, box}].
+func discs() -> Array[Dictionary]:
+	return _discs
 
 
 ## The size of a label's text in the world (its billboard's width and height).
@@ -139,12 +172,13 @@ func commit() -> void:
 	var placed: Array[int] = []
 	var sighted := projector.is_valid() or (is_inside_tree() and get_viewport().get_camera_3d() != null)
 	var discs: Array[Dictionary] = []
+	_discs = discs
 	if sighted:
 		for body in _shields:
 			var spot := _project(body["at"])
 			if spot.z > 0.0:
 				var reach: float = body["radius"] * spot.z
-				discs.append({"owner": body["owner"], "box": Rect2(spot.x - reach, spot.y - reach, 2.0 * reach, 2.0 * reach)})
+				discs.append({"owner": body["owner"], "family": body["family"], "box": Rect2(spot.x - reach, spot.y - reach, 2.0 * reach, 2.0 * reach)})
 	for index in _asked.size():
 		var ask: Dictionary = _asked[index]
 		ask["on"] = not sighted
@@ -155,9 +189,10 @@ func commit() -> void:
 			continue
 		var size := extent(ask["text"], ask["pixel"]) * spot.z
 		var box := Rect2(spot.x - size.x / 2.0, spot.y - size.y / 2.0, size.x, size.y)
+		ask["box"] = box
 		var free := true
 		for disc in discs:
-			if disc["owner"] != ask["owner"] and box.intersects(disc["box"]):
+			if disc["owner"] != ask["owner"] and disc["family"] != ask["owner"] and box.intersects(disc["box"]):
 				free = false
 				break
 		if not free:
@@ -171,6 +206,10 @@ func commit() -> void:
 		if kept[index]:
 			_asked[placed[index]]["on"] = true
 			_placed[_asked[placed[index]]["key"]] = rects[index]
+	var leaving: Array[Rect2] = []
+	for ask in _asked:
+		if not ask["on"] and ask.has("box") and _shown.get(ask["key"], 0.0) > 0.0:
+			leaving.append(Rect2(ask["box"]).grow(GAP / 2.0))
 	var seen := {}
 	_used = 0
 	for ask in _asked:
@@ -178,7 +217,13 @@ func commit() -> void:
 		if seen.has(key):
 			continue
 		var was: float = _shown.get(key, 0.0 if sighted else 1.0)
-		var now := move_toward(was, 1.0 if ask["on"] else 0.0, delta / FADE)
+		var goal := 1.0 if ask["on"] else 0.0
+		if ask["on"] and was < 1.0 and ask.has("box"):
+			for box in leaving:
+				if box.intersects(ask["box"]):
+					goal = was  # the label that gives way fades out first: two are never seen over one another, not even mid-fade
+					break
+		var now := move_toward(was, goal, delta / FADE)
 		seen[key] = now
 		if now <= 0.0:
 			continue

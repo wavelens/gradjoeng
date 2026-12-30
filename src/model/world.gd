@@ -18,7 +18,7 @@ const BARE_PITCH := 14.0
 ## The room the cache band keeps outside the workers' reach (a cache's body and its name).
 const BAND_CLEAR := 6.0
 ## How many evaluations of one group share its lane before the next ones take the emptiest lane.
-const LANE_ROOM := 10
+const LANE_ROOM := 6
 ## The shells evaluations take around a worker (each its own radius, more than a body apart),
 ## and how many share a shell (evenly round it) before bodies could touch.
 const WORKER_SHELLS := 4
@@ -29,8 +29,10 @@ const WORKER_SPIN := 0.04
 ## The evaluations' orbits around the server: EVAL_ORBIT for the first lane, EVAL_LANE more per
 ## lane, four lanes (inside the fleet's pool rings, see FleetMoons.RING_BASE).
 const EVAL_ORBIT := 14.0
-const EVAL_LANE := 2.4
-const EVAL_LANES := 4
+const EVAL_LANE := 2.2
+const EVAL_LANES := 6
+## The lanes a group calls home (slot by slot); the lanes beyond take the overflow of a crowd.
+const HOME_LANES := 4
 ## A build's orbit around its evaluation: BUILD_ORBIT for the first, wider by the root of its index.
 const BUILD_ORBIT := 0.8
 const WORKER_ORBIT_MAX := 5.5
@@ -89,6 +91,10 @@ const OFFER_MESSAGE_KINDS := ["job_offer", "job_demand"]
 const JOB_OFFER_REPLIES := ["request_job_chunk", "request_job"]
 const GOLDEN_ANGLE := PI * (3.0 - sqrt(5.0))
 const FORMATION_GAP := 0.45
+## From how many evaluations a lane spreads them evenly instead of in formation, and how many
+## times its share of the lane an evaluation's name may be wide before it is left out.
+const FORMATION := 4
+const LABEL_ROOM := 2.5
 const UNSTABLE_SPARK_RATE := 4.0
 const ECHO_TIME := 0.45
 const SHOCK_TIME := 0.8
@@ -1090,7 +1096,7 @@ func _join(evaluation: Bodies.Evaluation, group: String) -> void:
 	var slot := _lane(group)
 	evaluation.group = group
 	evaluation.slot = slot
-	if evaluation.electron.host == SERVER and slot % EVAL_LANES != evaluation.lane:
+	if evaluation.electron.host == SERVER and slot % HOME_LANES != evaluation.lane:
 		var lane := _flight_lane(slot)
 		if lane != evaluation.lane:
 			evaluation.offset = _lane_end(lane)
@@ -1321,7 +1327,7 @@ func _flight_lane(slot: int) -> int:
 	for evaluation in evaluations.values():
 		if evaluation.electron.host == SERVER:
 			counts[evaluation.lane] += 1
-	var home := slot % EVAL_LANES
+	var home := slot % HOME_LANES
 	if counts[home] < LANE_ROOM:
 		return home
 	var best := home
@@ -1358,15 +1364,28 @@ func _lanes() -> Array:
 	return lanes
 
 
-## The gap between neighbours of a lane holding `count`: FORMATION_GAP, closer once they fill it.
+## The gap between neighbours of a lane holding `count`: a few fly in formation FORMATION_GAP
+## apart, a crowd spreads evenly round the whole lane (the most room each can have).
 static func lane_gap(count: int) -> float:
-	return minf(FORMATION_GAP, TAU / maxi(count, 1))
+	return FORMATION_GAP if count < FORMATION else TAU / count
+
+
+## The free room an evaluation has for its name (world units): around the server its share of
+## its lane, around a worker the worker's own orbits.
+func label_room(evaluation: Bodies.Evaluation) -> float:
+	if evaluation.electron.host != SERVER:
+		return 2.0 * WORKER_ORBIT_MAX
+	var count := 0
+	for other in evaluations.values():
+		if other.electron.host == SERVER and other.lane == evaluation.lane:
+			count += 1
+	return LABEL_ROOM * lane_gap(count) * (EVAL_ORBIT + EVAL_LANE * evaluation.lane)
 
 
 ## Where the next evaluation of a lane starts: behind its last.
 func _lane_end(lane: int) -> float:
 	var count: int = _lanes()[lane].size()
-	return -signf(lane_speed(lane)) * count * lane_gap(count + 1)
+	return -signf(lane_speed(lane)) * count * lane_gap(count + 1)  # behind the last, as the lane will space them
 
 
 ## Every evaluation around the server eases to its place in its lane's line (the line trails

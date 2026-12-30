@@ -29,11 +29,24 @@ const NAME_PITCH := 12.0
 const MARGIN := 16.0
 ## The room between two pills.
 const PILL_GAP := 6.0
+## Over the tree: a reticle's half size (pixels), the pills shown at once, the gap a pill keeps
+## to its column's text.
+const TREE_RETICLE := 9.0
+const TREE_PILLS := 3
+const TREE_GUTTER := 14.0
 
 var _targets: Array[Dictionary] = []
 var _pill := StyleBoxFlat.new()
 ## Where this frame's pills are, so the next one is laid clear of them.
 var _homes: Array[Rect2] = []
+## The tree view's rows (set by the HUD): over the tree a reticle is the size of its row's glyph,
+## the full-screen sweep, the stray fragments and the side column stay off the list, a pill sits
+## in the gutter right of its row's column (off every row's text), and past TREE_PILLS new
+## bodies at once the rest are counted on one line (`+3 more`) instead of covering the list.
+var rows: TreeOverlay = null
+var _tree_pills := 0
+var _tree_more := 0
+var _tree_last := Rect2()
 
 
 func _ready() -> void:
@@ -73,7 +86,7 @@ func _add(camera: Camera3D, world: World, body: Variant, radius: float, kind: St
 		return
 	var center := camera.unproject_position(at)
 	var edge := camera.unproject_position(at + camera.global_basis.x * radius)
-	_targets.append({"center": center, "radius": maxf(center.distance_to(edge) * 1.8, 12.0), "age": age, "kind": kind, "name": name, "seed": hash(name),
+	_targets.append({"center": center, "radius": reticle_radius(maxf(center.distance_to(edge) * 1.8, 12.0), TreeLayout.eased()), "age": age, "kind": kind, "name": name, "seed": hash(name),
 		"state": DetectionFacts.state_of(world, body), "tone": DetectionFacts.tone_of(body, INK), "facts": DetectionFacts.facts(world, body)})
 
 
@@ -92,8 +105,42 @@ func glitches() -> Array[Vector4]:
 
 func _draw() -> void:
 	_homes.clear()
+	_tree_pills = 0
+	_tree_more = 0
+	_tree_last = Rect2()
 	for target in _targets:
 		_reticle(target)
+	if _tree_more > 0 and _tree_last.has_area():
+		var text := more_text(_tree_more)
+		var tag := Rect2(_tree_last.position.x, _tree_last.end.y + 3.0, Hud.monospace().get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x + 2.0 * PILL_PADDING, 14.0)
+		draw_rect(tag, Color(PANEL, backdrop(TreeLayout.blend)))
+		draw_string(Hud.monospace(), Vector2(tag.position.x + PILL_PADDING, tag.position.y + 10.5), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(ACCENT, 0.9))
+
+
+## Whether the pills are laid over the tree's rows now.
+func _over_tree() -> bool:
+	return rows != null and TreeLayout.blend > 0.5
+
+
+## The line under the last pill for the new bodies that got none.
+static func more_text(count: int) -> String:
+	return "+%d more" % count
+
+
+## Where a pill of `width` starts beside a tree column: TREE_GUTTER right of the column's text
+## (`text_end`), but pulled left to end before the next column (`next_left`, INF for none) when
+## the gutter is narrower than the pill (it then covers the tail of its own column's facts, never
+## the next column's names), and never left of its own row's glyph (`glyph_right`).
+static func gutter_x(glyph_right: float, text_end: float, next_left: float, width: float) -> float:
+	var x := maxf(text_end, glyph_right) + TREE_GUTTER
+	if next_left < INF:
+		x = minf(x, next_left - width - PILL_GAP)
+	return maxf(x, glyph_right + TREE_GUTTER)
+
+
+## A reticle's radius: the body's on screen, or the row glyph's over the tree (`tree` 0..1).
+static func reticle_radius(projected: float, tree: float) -> float:
+	return lerpf(projected, minf(projected, TREE_RETICLE), clampf(tree, 0.0, 1.0))
 
 
 func _reticle(target: Dictionary) -> void:
@@ -118,8 +165,9 @@ func _reticle(target: Dictionary) -> void:
 	draw_line(center - Vector2(3, 0), center + Vector2(3, 0), Color(INK, 0.8 * fade), 1.0)
 	draw_line(center - Vector2(0, 3), center + Vector2(0, 3), Color(INK, 0.8 * fade), 1.0)
 
+	var listed := _over_tree()
 	var sweep := Detection.beat(age, "sweep")
-	if sweep > 0.0 and sweep < 1.0:
+	if sweep > 0.0 and sweep < 1.0 and not listed:
 		var screen := get_viewport_rect().size
 		var sweep_color := Color(ACCENT, 0.5 * (1.0 - sweep))
 		draw_line(Vector2(0, center.y), Vector2(screen.x, center.y), sweep_color, 1.0)
@@ -130,17 +178,32 @@ func _reticle(target: Dictionary) -> void:
 		var start := center + Vector2(-half, -half - 4.0)
 		draw_line(start, start + Vector2(half * 2.0 * _expo(rail), 0), Color(ACCENT, 0.9 * fade), 1.0)
 
-	_fragments(target, center, target.radius, fade)
+	if not listed:
+		_fragments(target, center, target.radius, fade)
 	var leader := Detection.beat(age, "leader")
 	if leader <= 0.0:
+		return
+	if listed and _tree_pills >= TREE_PILLS:
+		_tree_more += 1
 		return
 	var screen_size := get_viewport_rect().size
 	var plan := layout(target.kind, target.state, target.name, target.facts, screen_size.x)
 	var full: Vector2 = plan["size"]
 	var side := -1.0 if center.x + half + LEADER.x + full.x > screen_size.x - MARGIN else 1.0
 	var anchor := center + Vector2(side, -1.0) * half
-	var home := clear_of(place(anchor + LEADER * Vector2(side, 1.0), side, full, screen_size), _homes, screen_size)
+	var elbow_at := anchor + LEADER * Vector2(side, 1.0)
+	if listed:
+		side = 1.0
+		anchor = center + Vector2(half, 0.0)
+		var column := rows.column_at(center)
+		var span := TREE_PILLS * (full.y + PILL_GAP)
+		var text_end := rows.column_right(column, center.y - full.y, center.y + span)
+		elbow_at = Vector2(gutter_x(anchor.x, text_end, rows.column_left(column + 1), full.x), center.y)
+	var home := clear_of(place(elbow_at, side, full, screen_size), _homes, screen_size)
 	_homes.append(home)
+	if listed:
+		_tree_pills += 1
+		_tree_last = home
 	var elbow := Vector2(home.position.x if side > 0.0 else home.end.x, home.get_center().y)
 	draw_line(anchor, anchor.lerp(elbow, _expo(leader)), Color(INK, 0.5 * fade), 1.0)
 	var width := full.x * _expo(Detection.beat(age, "pill")) * (1.0 - _expo(leaving))
@@ -165,7 +228,7 @@ func _reticle(target: Dictionary) -> void:
 	if plan["facts"]:
 		draw_string(Hud.monospace(), Vector2(text_left, rect.position.y + 36.0 + (names.size() - 1) * NAME_PITCH), Detection.decoded(plan["facts"], age - FACT_DELAY, target.seed + 1), HORIZONTAL_ALIGNMENT_LEFT, room, plan["facts_size"], Color(INK, 0.8 * fade))
 	var column_x := rect.end.x + 6.0 if side > 0.0 else rect.position.x - 38.0
-	for row in COLUMN_ROWS:
+	for row in (0 if listed else COLUMN_ROWS):
 		var line := Detection.stream(target.seed * 31 + row, age, 8, Detection.IDENTIFY + row * 0.04)
 		draw_string(Hud.monospace(), Vector2(column_x, rect.position.y + 8.0 + row * 8.0), line, HORIZONTAL_ALIGNMENT_LEFT, -1, 6, Color(ACCENT, 0.45))
 

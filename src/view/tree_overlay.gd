@@ -168,6 +168,48 @@ func row_at(point: Vector2) -> Dictionary:
 	return {}
 
 
+## Where the text of `column` ends between the heights `from` and `to`: the right edge of the
+## longest row drawn there (0 without rows), so a box beside those rows is off their text.
+func column_right(column: int, from: float = -INF, to: float = INF) -> float:
+	var slots := TreeLayout.slots
+	var glyph := maxf(Fonts.regular().get_string_size("M", HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_PX).x, 1.0)
+	var right := 0.0
+	for row in rows:
+		if int(row.get("column", 0)) != column or not slots.has(row["key"]):
+			continue
+		if slots[row["key"]].y < from - pitch or slots[row["key"]].y > to + pitch:
+			continue
+		var text := fit(str(row["name"]), str(row["facts"]), floori(float(row["room"]) / glyph))
+		var length: int = text["name"].length() + (2 + text["facts"].length() if text["facts"] else 0)
+		right = maxf(right, slots[row["key"]].x + float(row["radius"]) + TreeLayout.LABEL_GAP + glyph * length)
+	return right
+
+
+## Where `column` starts: the left edge of its rails (INF when the tree has no such column).
+func column_left(column: int) -> float:
+	var slots := TreeLayout.slots
+	var left := INF
+	for row in rows:
+		if int(row.get("column", 0)) == column and slots.has(row["key"]):
+			left = minf(left, slots[row["key"]].x - float(row["radius"]) - float(row["depth"]) * TreeLayout.INDENT - TreeLayout.LEFT)
+	return left
+
+
+## The column of the row at `point` (-1 for none), by the rows' lines alone.
+func column_at(point: Vector2) -> int:
+	var slots := TreeLayout.slots
+	var best := -1
+	var nearest := INF
+	for row in rows:
+		if not slots.has(row["key"]):
+			continue
+		var apart: float = Vector2(slots[row["key"]]).distance_to(point)
+		if apart < nearest:
+			nearest = apart
+			best = int(row.get("column", 0))
+	return best if nearest <= maxf(pitch, 24.0) else -1
+
+
 ## The name and the facts cut to `room` glyphs: the facts give way first (cut with an ellipsis,
 ## dropped when fewer than four glyphs would remain), then the name.
 static func fit(name: String, facts: String, room: int) -> Dictionary:

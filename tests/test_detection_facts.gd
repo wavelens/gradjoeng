@@ -174,3 +174,15 @@ func test_pills_of_bodies_that_appear_together_never_stack_and_cover_the_tree_ro
 	equal(DetectionOverlay.clear_of(Rect2(700.0, 300.0, 180.0, 42.0), taken, screen), Rect2(700.0, 300.0, 180.0, 42.0), "a pill elsewhere is left alone")
 	near(DetectionOverlay.backdrop(0.0), DetectionOverlay.PANEL.a, 1e-6, "see-through over the solar system")
 	check(DetectionOverlay.backdrop(1.0) > 0.95, "solid over the tree's rows: no row shows through")
+
+
+func test_over_the_tree_a_reticle_is_a_row_glyph_and_the_fourth_new_body_is_counted() -> void:
+	near(DetectionOverlay.reticle_radius(60.0, 0.0), 60.0, 1e-6, "in the solar system the body's own size")
+	near(DetectionOverlay.reticle_radius(60.0, 1.0), DetectionOverlay.TREE_RETICLE, 1e-6, "over the tree the row glyph's: no box across the neighbouring rows")
+	near(DetectionOverlay.reticle_radius(6.0, 1.0), 6.0, 1e-6, "never larger than the body")
+	equal(DetectionOverlay.more_text(4), "+4 more")
+	check(DetectionOverlay.TREE_PILLS * (DetectionOverlay.PILL_HEIGHT + DetectionOverlay.PILL_GAP) < 200.0, "the pills shown at once take a small part of the list's height")
+	near(DetectionOverlay.gutter_x(100.0, 300.0, 700.0, 180.0), 300.0 + DetectionOverlay.TREE_GUTTER, 1e-6, "a wide gutter: right of the column's text")
+	near(DetectionOverlay.gutter_x(100.0, 600.0, 700.0, 180.0), 700.0 - 180.0 - DetectionOverlay.PILL_GAP, 1e-6, "a narrow one: it ends before the next column")
+	near(DetectionOverlay.gutter_x(100.0, 600.0, INF, 180.0), 600.0 + DetectionOverlay.TREE_GUTTER, 1e-6, "the last column: right of the text")
+	near(DetectionOverlay.gutter_x(100.0, 120.0, 200.0, 180.0), 100.0 + DetectionOverlay.TREE_GUTTER, 1e-6, "never left of its own row's glyph")
