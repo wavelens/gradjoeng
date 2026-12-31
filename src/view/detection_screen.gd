@@ -48,6 +48,11 @@ func set_shift(shift: Vector3) -> void:
 
 
 ## The tree view's rows, so a pill is laid beside its row's column, off the rows' text.
+## The rectangles the pills keep clear of (a panel that stands in the view).
+func set_shields(rects: Array[Rect2]) -> void:
+	_overlay.shields = rects
+
+
 func set_rows(rows: TreeOverlay) -> void:
 	_overlay.rows = rows
 

@@ -115,7 +115,7 @@ func test_the_nodes_screen_is_the_types_the_pools_and_the_single_nodes() -> void
 	var types := page(console, "NOD", "TYPES")
 	equal([cells(types), types["rows"][0]["type"], types["chips"]], [[["big.2xl", "2", "+0", "-1"], ["mid.xl", "0", "+2", "-0"]], "big.2xlarge", true])
 	equal(types["head"], ["", "KEP", "ADD", "REL"])
-	equal(page(console, "NOD", "NODES KEEP REL ADD")["rows"], [{"name": "WOR", "keep": 2, "release": 1, "add": 2, "text": "3"}, {"name": "X86", "keep": 5, "release": 1, "add": 0, "text": "6"}])
+	equal(page(console, "NOD", "NODES KEEP REL ADD")["rows"].map(func(row: Dictionary) -> Array: return [row["name"], row["keep"], row["release"], row["add"], row["text"]]), [["WOR", 2, 1, 2, "3"], ["X86", 5, 1, 0, "6"]])
 	equal(page(console, "NOD", "NODES 3")["cells"].map(func(cell: Dictionary) -> Array: return [cell["state"], cell["held"]]), [["keep", true], ["release", false], ["ahead", false]])
 	check(page(seen([plan("a", {"nodes": [], "types": []})]), "NOD", "TYPES").is_empty(), "no types in the plan: no such page")
 
@@ -126,9 +126,10 @@ func test_the_method_screen_says_how_each_pool_was_solved_and_what_the_objective
 	var table := page(console, "MTH", "SOLVE")
 	equal([table["head"], cells(table), table["rows"][1]["tone"]], [["", "FOR", "BY", "MS"], [["WOR", "COST", "EXACT", "12"], ["X86", "TIME", "GREEDY", "--"]], "warn"], "a fallback is amber")
 	var trade := page(console, "MTH", "WOR $/H BY SECS")
-	equal(trade["points"], [{"x": 600.0, "y": 10.0, "kind": "plan"}, {"x": 60.0, "y": 30.0, "kind": "other"}, {"x": 300.0, "y": 25.0, "kind": "refused"}, {"x": 600.0, "y": 10.0, "kind": "tried"}])
+	var spots := func(sheet: Dictionary) -> Array: return sheet["points"].map(func(point: Dictionary) -> Array: return [point["x"], point["y"], point["kind"]])
+	equal(spots.call(trade), [[600.0, 10.0, "plan"], [60.0, 30.0, "other"], [300.0, 25.0, "refused"], [600.0, 10.0, "tried"]])
 	equal([trade["x"], trade["y"]], ["600S", "$30.00"])
-	equal(page(console, "MTH", "X86 $/H BY SECS")["points"], [{"x": 200.0, "y": 10.0, "kind": "plan"}, {"x": 400.0, "y": 8.0, "kind": "other"}])
+	equal(spots.call(page(console, "MTH", "X86 $/H BY SECS")), [[200.0, 10.0, "plan"], [400.0, 8.0, "other"]])
 	var bare := seen([plan("a", {}, {"solve_millis": null})])
 	equal([page(bare, "MTH", "SOLVE")["head"], cells(page(bare, "MTH", "SOLVE"))[0]], [["", "FOR", "BY", ""], ["WOR", "COST", "EXACT", "TIME"]], "without the solve's time: the bound that holds the plan")
 
@@ -147,7 +148,7 @@ func test_the_acting_screen_is_the_writes_and_remembers_the_last_one() -> void:
 	var console := seen([plan()])
 	equal(screen(console, "ACT")["pages"][0]["figure"], "ACT", "the card: the planner's mode")
 	var lamps := page(console, "ACT", "SCALERS")
-	equal([lamps["head"], lamps["rows"]], [["ACT", "WRT", "NODES"], [{"cells": ["X86", "6>5"], "lamps": [true, true], "tone": ""}]], "the workers' row says nothing of an autoscaler")
+	equal([lamps["head"], lamps["rows"].map(func(row: Dictionary) -> Array: return [row["cells"], row["lamps"]])], [["ACT", "WRT", "NODES"], [[["X86", "6>5"], [true, true]]]], "the workers' row says nothing of an autoscaler")
 	equal(cells(page(console, "ACT", "LAST WRITE")), [["X86", "00:00:30", "6>5"]])
 	console.observe(plan("2026-01-01T00:01:00Z", {}, {}, {"wrote": false, "nodes_now": 5, "release": 0}), 60.0)
 	equal([page(console, "ACT", "SCALERS")["rows"][0]["lamps"], cells(page(console, "ACT", "LAST WRITE"))], [[true, false], [["X86", "00:00:30", "6>5"]]], "the last write stays")
@@ -188,15 +189,66 @@ func test_a_bound_screen_is_amber_and_a_plan_for_the_better_flashes() -> void:
 
 
 func test_a_screen_cuts_to_its_next_page_on_every_plan_and_stands_still_between() -> void:
-	equal([SolverConsole.page_at(0, 4, 1, 0.0), SolverConsole.page_at(0, 4, 2, 0.0), SolverConsole.page_at(0, 4, 4, 0.0)], [1, 2, 0], "the next page on each plan")
-	var pages := {}
-	for second in 600:
-		pages[SolverConsole.page_at(0, 4, 1, float(second))] = true
-		pages[SolverConsole.page_at(7, 4, 1, 3.0 + second)] = true
-	equal(pages.keys(), [1, 0], "nothing moves between plans, however long")
+	var console := seen([plan("a")])
+	equal([console.before["MNY"], console.shown["MNY"], console.shown["TRC"]], [0, 1, 0], "the first plan: from the card to the first readout; a dark screen has no page")
+	console.observe(plan("a"), 31.0)
+	console.observe(plan("b"), 60.0)
+	equal([console.before["MNY"], console.shown["MNY"]], [1, 2], "the next page on each plan, and only then")
 	var step := SolverConsole.STAGGER
-	equal([SolverConsole.page_at(2, 4, 5, 0.0), SolverConsole.page_at(2, 4, 5, 2.0 * step - 0.01), SolverConsole.page_at(2, 4, 5, 2.0 * step)], [2, 2, 3], "the screens cut one after the other as a plan lands")
-	equal([SolverConsole.page_at(2, 4, 5, 0.0, true), SolverConsole.page_at(1, 0, 3, 1.0), SolverConsole.page_at(3, 4, 0, 0.0)], [3, 0, 2], "still: all at once; no pages: none; before any plan: a page all the same")
+	equal([console.page_of(0, "MNY", 3, 0.0), console.page_of(2, "MNY", 3, 2.0 * step - 0.01), console.page_of(2, "MNY", 3, 2.0 * step), console.page_of(2, "MNY", 3, 500.0)], [2, 1, 2, 2],
+		"the screens cut one after the other as a plan lands, and nothing moves after, however long")
+	equal([console.page_of(2, "MNY", 3, 0.0, true), console.page_of(1, "MNY", 0, 1.0), console.page_of(0, "MNY", 2, 9.0)], [2, 0, 0], "still: all at once; no pages: none; fewer pages than before: one of them")
+
+
+func test_a_plan_is_told_from_the_one_before_number_by_number() -> void:
+	var console := seen([plan("a")])
+	equal(console.changed, {}, "the first plan changes nothing")
+	console.observe(plan("b", {}, {"planned_per_hour": 15.0}, {"wrote": false, "queued": 9}), 30.0)
+	equal(console.changed.keys(), ["MNY/workers/planned", "DMD/hosts/x86_64-linux/queued"], "the numbers that differ, and nothing else")
+	console.observe(plan("c", {}, {"planned_per_hour": 15.0}, {"queued": 9}), 60.0)
+	equal(console.changed.keys(), ["ACT/hosts/x86_64-linux/wrote"], "a plan that wrote an autoscaler says so each time")
+	console.observe(plan("d", {"types": [{"instance_type": "big.2xlarge", "existing": 3, "keep": 3, "add": 0, "release": 0, "held": 2, "jobs": 2.0, "price_per_hour": 4.0}],
+		"trace": {"incumbents": [{"millis": 0, "per_hour": 9.0}], "gap": 0.1}}, {"planned_per_hour": 15.0, "ceiling_binds": true}, {"queued": 9, "wrote": false}), 90.0)
+	equal(console.changed.keys(), ["MNY/workers/binds", "NOD/type:big.2xlarge/keep", "NOD/type:big.2xlarge/release"], "a ceiling that starts to bind, a type's counts; a trace seen for the first time is no change")
+	equal(SolverConsole.differing({"a": 1, "b": 2.0, "c": "x"}, {"a": 1, "b": 2.5, "c": "y", "d": 4}).keys(), ["b", "c"], "a key only one plan has is no change")
+	console.say("solver  spend ceiling binds the plan", "warn")
+	console.say("solver  plan  keep 3", "info")
+	check(console.changed.has("MSG/0") and console.changed.has("MSG/1") and not console.changed.has("MSG/2"), "the lines said since the plan")
+	console.observe(plan("e", {}, {"planned_per_hour": 15.0, "ceiling_binds": true}, {"queued": 9, "wrote": false}), 120.0)
+	check(not console.changed.has("MSG/0"), "a new plan: those lines are no longer new")
+
+
+func test_a_screen_cuts_to_the_page_with_what_changed_and_names_the_changed_things() -> void:
+	var console := seen([plan("a"), plan("b", {}, {"horizon_secs": 300.0, "planned_per_hour": 15.0}, {"wrote": false})])
+	var money: Array = screen(console, "MNY")["pages"]
+	equal(money.map(func(sheet: Dictionary) -> Array: return SolverConsole.highlights(sheet, console.changed)), [[], ["r0"], ["pt"], ["r0c2"]], "the card nothing, the pool's bar, the plot's newest point, the planned figure")
+	equal(SolverConsole.highlights(page(console, "TIM", "SECONDS"), console.changed), ["r0c1", "r0c2"], "the horizon and, the plan being for the least cost, its target")
+	equal(SolverConsole.highlights(page(console, "MTH", "WOR $/H BY SECS"), console.changed), ["p0"], "the plan's point")
+	equal([console.before["DMD"], console.shown["DMD"], console.shown["MNY"]], [1, 2, 2], "nothing changed: the next page; something changed: the next page that shows it")
+	console.observe(plan("c", {}, {"horizon_secs": 300.0, "planned_per_hour": 15.0}, {"wrote": false, "replicas": 7}), 60.0)
+	equal([console.before["DMD"], console.shown["DMD"], screen(console, "DMD")["pages"][2]["title"]], [2, 2, "SCALERS"], "the page with the change, even when it is the one that stands")
+	equal(SolverConsole.next_page([], 3, {"x": true}), 0)
+	var nodes := seen([plan("a"), plan("b", {"nodes": [{"worker_id": "a", "instance_type": "big.2xlarge", "release": true, "ahead": false, "holds_work": true, "ready": true}]})])
+	equal(SolverConsole.highlights(page(nodes, "NOD", "NODES 1"), nodes.changed), ["g0"], "a node whose word changed")
+	nodes.say("solver  plan  keep 2", "info")
+	equal(SolverConsole.highlights(page(nodes, "MSG", "NEWEST FIRST"), nodes.changed), ["l0"], "the newest line")
+
+
+func test_a_page_builds_in_steps_then_the_changes_are_pointed_at_one_after_the_other() -> void:
+	var step := SolverConsole.BUILD_STEP
+	equal([SolverConsole.build_share(-1.0), SolverConsole.build_share(0.0), SolverConsole.build_share(step), SolverConsole.build_share(3.0 * step), SolverConsole.build_share(99.0)], [1.0, 0.25, 0.5, 1.0, 1.0],
+		"the page that stands is whole; a new one comes in four steps")
+	var built := SolverConsole.BUILD_STEPS * step
+	var turn := SolverConsole.POINT_SECS
+	equal([SolverConsole.pointer_at(built - 0.01, 3), SolverConsole.pointer_at(built, 3), SolverConsole.pointer_at(built + turn, 3), SolverConsole.pointer_at(built + 2.5 * turn, 3), SolverConsole.pointer_at(built + 3.0 * turn, 3),
+		SolverConsole.pointer_at(built, 0), SolverConsole.pointer_at(built + SolverConsole.POINTS * turn, 9)], [-1, 0, 1, 2, -1, -1, -1], "one thing at a time, in order, POINTS at most, then nothing")
+	var blink := SolverConsole.BLINK
+	equal([SolverConsole.blink_on(built), SolverConsole.blink_on(built + 1.5 * blink), SolverConsole.blink_on(built + 2.5 * blink), SolverConsole.blink_on(built + 3.5 * blink), SolverConsole.blink_on(built + turn + 0.01), SolverConsole.blink_on(0.0)],
+		[true, false, true, false, true, false], "two blinks at the start of each turn, none while the page builds")
+	check(3.0 * blink < turn, "a thing shows plain for most of its turn: the figure is never hidden for more than a blink")
+	check(7 * SolverConsole.STAGGER + built + SolverConsole.POINTS * turn < 4.0, "everything is over within four seconds of the plan")
+	equal([SolverConsole.counted("$12.00", 0.5), SolverConsole.counted("126>131", 0.5), SolverConsole.counted("+12", 0.25), SolverConsole.counted("EXACT", 0.5), SolverConsole.counted("600S", 0.75), SolverConsole.counted("20.0%", 1.0), SolverConsole.counted("--", 0.5)],
+		["$6.00", "63>131", "+3", "EXACT", "450S", "20.0%", "--"], "a figure counts up in the page's steps, in its own form")
 
 
 func test_the_names_and_the_figures() -> void:
@@ -233,11 +285,11 @@ func test_the_panel_places_itself_under_the_tab_and_follows_the_console() -> voi
 	panel.console = seen([plan()])
 	panel.place(Vector2(1152.0, 720.0), 1.0, 34.0, 0.0, 300.0)
 	equal([panel.visible, panel.mode(), panel.position, panel.size], [true, SolverConsolePanel.FULL, Vector2(1152.0 - 10.0 - SolverConsolePanel.full_size().x, 34.0), SolverConsolePanel.full_size()])
-	check(panel.debug_line().begins_with("mode=2 MNY:1 TIM:1 NOD:2 MTH:3 DMD:0 ACT:2 MSG:- TRC:-"), panel.debug_line())
+	equal(panel.debug_line(), "mode=2 MNY:1b1 TIM:0 NOD:0 MTH:0 DMD:0 ACT:0 MSG:- TRC:-", "as the plan lands: the first screen builds its page, the others wait their turn")
 	panel.place(Vector2(1152.0, 720.0), 0.7, 34.0, 0.0, 200.0)
 	equal([panel.mode(), panel.size], [SolverConsolePanel.STRIP, SolverConsolePanel.strip_size()])
 	Calm.on = true
-	check(panel.debug_line().begins_with("mode=1 MNY:1 TIM:2 NOD:3 MTH:0 DMD:1 ACT:0"), "a still screen: every screen is on the plan's page at once: %s" % panel.debug_line())
+	equal(panel.debug_line(), "mode=1 MNY:1 TIM:1 NOD:1 MTH:1 DMD:1 ACT:1 MSG:- TRC:-", "a still screen: every screen is on the plan's page at once, whole")
 	Calm.on = false
 	panel.wanted = false
 	panel.place(Vector2(1152.0, 720.0), 1.0, 34.0, 0.0, 300.0)
@@ -297,3 +349,32 @@ func test_a_tables_figures_never_touch_and_a_long_name_is_cut_before_them() -> v
 	equal([Array(layout["rights"]), layout["name"], SolverConsolePanel.clip("c7i.metal-24xl", layout["name"], letters)], [[23.0, 39.0, 59.0, 79.0], 23.0, "c7i.…"], "the figures keep their columns, the name gives way")
 	equal([SolverConsolePanel.clip("abc", 12.0, letters), SolverConsolePanel.clip("abcdef", 4.0, letters), SolverConsolePanel.clip("abcdef", 100.0, letters)], ["abc", "", "abcdef"])
 	equal(page(console, "ACT", "SCALERS")["rows"][0]["cells"], ["X86", "126>131"])
+
+
+func test_the_panel_steps_through_a_plans_changes_and_a_still_screen_marks_them_at_once() -> void:
+	var panel := SolverConsolePanel.new()
+	panel.console = seen([plan("a"), plan("b", {}, {"horizon_secs": 300.0, "planned_per_hour": 15.0}, {"wrote": false})])
+	var built := SolverConsole.BUILD_STEPS * SolverConsole.BUILD_STEP
+	var lines := []
+	for at in [0.0, SolverConsole.BUILD_STEP + 0.01, built, built + 1.5 * SolverConsole.BLINK, built + SolverConsole.POINT_SECS, 3.9, 500.0]:
+		panel.clock = 30.0 + at
+		panel.place(Vector2(1152.0, 720.0), 1.0, 34.0, 0.0, 300.0)
+		lines.append(panel.debug_line().get_slice(" ", 1) + " " + panel.debug_line().get_slice(" ", 2))
+	equal(lines, ["MNY:2b1 TIM:1", "MNY:2b2 TIM:2b1", "MNY:2>pt* TIM:2", "MNY:2>pt TIM:2>pt*", "MNY:2+1 TIM:2>pt", "MNY:2+1 TIM:2+1", "MNY:2+1 TIM:2+1"],
+		"the page builds, the reticle goes to the change and it blinks, the next screen follows; then the corner marks alone, for good")
+	Calm.on = true
+	panel.clock = 30.0
+	equal([panel.state(0)["build"], panel.state(0)["pointer"], panel.state(0)["lit"], panel.state(1)["marked"], panel.state(4)["pointer"]], [1.0, 0, false, 1, -1], "still: whole at once, one reticle that does not blink, every mark, none where nothing changed")
+	Calm.on = false
+	panel.clock = 30.0 + SolverConsole.BLINK
+	panel.place(Vector2(1152.0, 720.0), 0.7, 34.0, 0.0, 200.0)
+	check(panel.debug_line().begins_with("mode=1 MNY:2b1* TIM:1 "), "the strip: the label of a screen with a change blinks once: %s" % panel.debug_line())
+	panel.free()
+
+
+func test_a_detection_pill_keeps_clear_of_the_console() -> void:
+	var screen_size := Vector2(1152.0, 720.0)
+	var console_box := Rect2(Vector2(700.0, 34.0), SolverConsolePanel.full_size())
+	var home := DetectionOverlay.place(Vector2(660.0, 80.0), 1.0, Vector2(180.0, 40.0), screen_size)
+	check(home.intersects(console_box), "the pill's own place is under the console")
+	check(not DetectionOverlay.clear_of(home, [console_box], screen_size).intersects(console_box), "it is moved clear of it")

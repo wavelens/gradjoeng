@@ -44,6 +44,8 @@ var _targets: Array[Dictionary] = []
 var _pill := StyleBoxFlat.new()
 ## Where this frame's pills are, so the next one is laid clear of them.
 var _homes: Array[Rect2] = []
+## Rectangles a pill keeps clear of as of another pill (a panel that stands in the view).
+var shields: Array[Rect2] = []
 ## The tree view's rows (set by the HUD): over the tree a reticle is the size of its row's glyph,
 ## the full-screen sweep, the stray fragments and the side column stay off the list, a pill sits
 ## in the gutter right of its row's column (off every row's text), and past TREE_PILLS new
@@ -112,6 +114,7 @@ func glitches() -> Array[Vector4]:
 
 func _draw() -> void:
 	_homes.clear()
+	_homes.append_array(shields)
 	_tree_pills = 0
 	_tree_more = 0
 	_tree_last = Rect2()

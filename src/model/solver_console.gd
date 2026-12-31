@@ -6,7 +6,9 @@ class_name SolverConsole
 extends RefCounted
 ## The node planner's console: what the newest plan says, sorted onto a few small data screens,
 ## each with a three-letter label and a loop of pages (a label card, then readouts: bars, plots,
-## tables, a grid of nodes), one page further on every plan and still between plans. observe() takes every plan of the feed and keeps a short history of
+## tables, a grid of nodes): on every plan it cuts to its next page, to the one with what the
+## plan changed when there is one, builds it in a few steps, points at each changed thing in
+## turn, and then stands still until the next plan. observe() takes every plan of the feed and keeps a short history of
 ## the plans seen this session; say() takes the planner's lines for the message screen; screens()
 ## answers the screens as plain data for the panel to draw (SolverConsolePanel). Nothing on a
 ## page is made up: every figure is a number of the feed's `solver` object (each page names its
@@ -24,7 +26,16 @@ const ROWS := 4
 ## Seconds after a plan lands at which each screen cuts to its next page after the one before
 ## it, so the screens cut one after the other instead of all at once. Between plans nothing
 ## moves: the console works when the planner does.
-const STAGGER := 0.4
+const STAGGER := 0.15
+## A page builds in BUILD_STEPS steps of BUILD_STEP seconds after its screen cuts to it; then
+## the screen points at what the plan changed, one thing after the other in the page's
+## order, POINT_SECS each and POINTS at most, the thing blinking twice (BLINK seconds on, off,
+## on); after that nothing moves until the next plan.
+const BUILD_STEPS := 4
+const BUILD_STEP := 0.15
+const POINT_SECS := 0.45
+const BLINK := 0.1
+const POINTS := 4
 ## Seconds a screen shows in inverse after a plan that changed it for the better.
 const FLASH_SECS := 0.3
 ## The least change between two plans that counts (a share of the larger number).
@@ -47,6 +58,14 @@ var writes := {}
 var flashes := {}
 ## Counts up whenever what the screens show may have changed (a feed answer, a line).
 var revision := 0
+## What the newest plan changed against the plan before, by key (`MNY/<pool>/planned`, see
+## values_of): a number that differs, an autoscaler written, a line said since.
+var changed := {}
+## The page each screen shows since the newest plan, and showed before it, by label.
+var shown := {}
+var before := {}
+var _values := {}
+var _fresh := 0
 var _planned_at := ""
 
 
@@ -77,10 +96,189 @@ func observe(plan: Solver, now: float) -> bool:
 	if not history.is_empty():
 		for label in improved(history.back(), row, plan):
 			flashes[label] = now
+	var values := values_of(plan, readings)
+	changed = differing(_values, values) if not history.is_empty() else {}
+	for pool in plan.pools:
+		if pool.wrote and not history.is_empty():
+			changed["ACT/%s/wrote" % pool.name] = true
+	_values = values
+	_fresh = 0
 	history.append(row)
 	if history.size() > HISTORY:
 		history.pop_front()
+	for screen in screens():
+		var label: String = screen["label"]
+		before[label] = shown.get(label, 0)
+		shown[label] = next_page(screen["pages"], before[label], changed)
 	return true
+
+
+## What a plan says, as one flat table of its numbers by key, for telling two plans apart:
+## `<screen>/<pool, type:<name>, node:<id> or work:<class>>/<field>`, and `TRC/<field>`.
+static func values_of(plan: Solver, pools: Array[Solver.Reading]) -> Dictionary:
+	var values := {}
+	for index in pools.size():
+		var reading := pools[index]
+		var name := reading.pool
+		values["MNY/%s/planned" % name] = reading.planned_per_hour
+		values["MNY/%s/actual" % name] = reading.actual_per_hour
+		values["MNY/%s/ceiling" % name] = reading.ceiling_per_hour
+		values["MNY/%s/binds" % name] = reading.ceiling_binds
+		values["MNY/%s/other" % name] = reading.other_per_hour
+		values["TIM/%s/horizon" % name] = reading.horizon_secs
+		values["TIM/%s/target" % name] = reading.target_secs
+		values["TIM/%s/boot" % name] = reading.boot_secs
+		values["NOD/%s/now" % name] = reading.nodes_now
+		values["NOD/%s/add" % name] = reading.add
+		values["NOD/%s/release" % name] = reading.release
+		values["MTH/%s/objective" % name] = reading.objective
+		values["MTH/%s/method" % name] = reading.method
+		values["MTH/%s/binding" % name] = reading.binding
+		values["DMD/%s/jobs" % name] = reading.jobs
+		values["DMD/%s/unplaced" % name] = reading.unplaced
+	for pool in plan.pools:
+		values["MTH/%s/millis" % pool.name] = pool.solve_millis
+		values["MTH/%s/other" % pool.name] = pool.other_horizon_secs
+		values["DMD/%s/running" % pool.name] = pool.running
+		values["DMD/%s/queued" % pool.name] = pool.queued
+		values["DMD/%s/demand" % pool.name] = pool.demand
+		values["DMD/%s/replicas" % pool.name] = pool.replicas
+		values["ACT/%s/acting" % pool.name] = pool.acting
+		values["ACT/%s/nodes" % pool.name] = "%d>%d" % [pool.nodes_now, pool.nodes_planned]
+	for type in plan.types:
+		values["NOD/type:%s/keep" % type.instance_type] = type.keep
+		values["NOD/type:%s/add" % type.instance_type] = type.add
+		values["NOD/type:%s/release" % type.instance_type] = type.release
+	for node in plan.nodes:
+		values["NOD/node:%s/state" % node.worker_id] = "%s %s %s" % [node.release, node.ahead, node.holds_work]
+	for work in plan.work:
+		values["DMD/%s/secs" % work_key(work)] = work.secs
+		values["DMD/%s/jobs" % work_key(work)] = work.jobs
+	if not plan.trace.is_empty():
+		var trace := trace_of(plan.trace)
+		var incumbents: Array = trace["incumbents"]
+		values["TRC/best"] = incumbents.back()["per_hour"] if not incumbents.is_empty() else -1.0
+		values["TRC/count"] = incumbents.size()
+		values["TRC/bound"] = trace["bound"]
+		values["TRC/gap"] = trace["gap"]
+		values["TRC/nodes"] = trace["nodes"]
+	return values
+
+
+## A class of work by what it asks for (its seconds and jobs change from plan to plan).
+static func work_key(work: Solver.Work) -> String:
+	return "work:%s:%d:%d:%s" % [work.architecture, work.cpus_milli, work.memory_mb, work.placed]
+
+
+## The keys both tables have whose values differ (a key only one of them has is no change:
+## there is nothing to compare).
+static func differing(old: Dictionary, new: Dictionary) -> Dictionary:
+	var result := {}
+	for key in new:
+		if old.has(key) and (typeof(old[key]) != typeof(new[key]) or old[key] != new[key]):
+			result[key] = true
+	return result
+
+
+## The page a screen cuts to on a plan: from the one after `from` on, the first with something
+## the plan changed on it; the one after `from` when none has.
+static func next_page(pages: Array, from: int, marks: Dictionary) -> int:
+	if pages.is_empty():
+		return 0
+	for step in pages.size():
+		var index := (from + 1 + step) % pages.size()
+		if not highlights(pages[index], marks).is_empty():
+			return index
+	return (from + 1) % pages.size()
+
+
+## Whether any of `keys` is among `marks`.
+static func any_of(keys: Variant, marks: Dictionary) -> bool:
+	if keys is Array:
+		for key in keys:
+			if key is String and marks.has(key):
+				return true
+	return false
+
+
+## The things on `page` the plan changed (`marks`), in the page's order, each by its place:
+## `r<row>` a row of bars, of nodes or of lamps, `r<row>c<column>` a figure of a table,
+## `pt` the newest point of a plot, `p<index>` a point, `g<index>` a node's cell, `l<index>` a line.
+static func highlights(page: Dictionary, marks: Dictionary) -> Array[String]:
+	var found: Array[String] = []
+	if marks.is_empty():
+		return found
+	match page["kind"]:
+		"bars", "stack", "lamps":
+			for index in page["rows"].size():
+				if any_of(page["rows"][index].get("keys"), marks):
+					found.append("r%d" % index)
+		"table":
+			for index in page["rows"].size():
+				var keys: Variant = page["rows"][index].get("keys")
+				if keys is Array:
+					for column in keys.size():
+						if marks.has(keys[column]):
+							found.append("r%dc%d" % [index, column])
+		"plot":
+			if any_of(page.get("keys"), marks):
+				found.append("pt")
+		"scatter":
+			for index in page["points"].size():
+				if any_of(page["points"][index].get("keys"), marks):
+					found.append("p%d" % index)
+		"grid":
+			for index in page["cells"].size():
+				if marks.has(page["cells"][index].get("key", "")):
+					found.append("g%d" % index)
+		"lines":
+			for index in page["lines"].size():
+				if marks.has("MSG/%d" % index):
+					found.append("l%d" % index)
+	return found
+
+
+## How much of a page is built `local` seconds after its screen cut to it: a share in
+## BUILD_STEPS steps, whole from the last step on (and before the cut, for the page that stands).
+static func build_share(local: float) -> float:
+	if local < 0.0:
+		return 1.0
+	return clampf(floorf(local / BUILD_STEP + 1.0e-4) + 1.0, 1.0, BUILD_STEPS) / BUILD_STEPS
+
+
+## Which of `count` changed things the screen points at `local` seconds after its cut (-1:
+## none, while the page builds and after the last was pointed at), and whether that thing
+## shows in inverse at that moment (two blinks at the start of its turn).
+static func pointer_at(local: float, count: int) -> int:
+	var slot := int(floorf((local - BUILD_STEPS * BUILD_STEP) / POINT_SECS + 1.0e-4))
+	return slot if slot >= 0 and slot < mini(count, POINTS) else -1
+
+
+static func blink_on(local: float) -> bool:
+	var into := fposmod(local - BUILD_STEPS * BUILD_STEP + 1.0e-4, POINT_SECS)
+	return local >= BUILD_STEPS * BUILD_STEP - 1.0e-4 and (into < BLINK or (into >= 2.0 * BLINK and into < 3.0 * BLINK))
+
+
+## A figure in `text` at `share` of its value, for a figure that counts up as its page builds
+## (`$12.00` at a half: `$6.00`; the text itself at 1 and for a text without a figure).
+static func counted(text: String, share: float) -> String:
+	if share >= 1.0:
+		return text
+	var from := -1
+	var to := -1
+	for index in text.length():
+		var digit := (text[index] >= "0" and text[index] <= "9") or (text[index] == "." and from >= 0)
+		if digit and from < 0:
+			from = index
+		if from >= 0 and not digit:
+			break
+		if digit:
+			to = index
+	if from < 0:
+		return text
+	var figure := text.substr(from, to - from + 1)
+	var decimals := figure.length() - figure.find(".") - 1 if "." in figure else 0
+	return text.substr(0, from) + ("%.*f" % [decimals, figure.to_float() * share]) + text.substr(to + 1)
 
 
 ## The screens a plan (`after`, its history row) changed for the better against the plan
@@ -113,6 +311,11 @@ static func improved(before: Dictionary, after: Dictionary, plan: Solver) -> Arr
 ## A line of the planner's for the message screen, as it is.
 func say(text: String, tone: String) -> void:
 	revision += 1
+	_fresh = mini(_fresh + 1, MESSAGES)
+	for index in MESSAGES:
+		changed.erase("MSG/%d" % index)
+	for index in _fresh:
+		changed["MSG/%d" % index] = true
 	messages.push_front({"text": text, "tone": tone})
 	if messages.size() > MESSAGES:
 		messages.resize(MESSAGES)
@@ -147,14 +350,13 @@ func flashing(label: String, now: float) -> bool:
 	return flashes.has(label) and now - float(flashes[label]) < FLASH_SECS and now >= float(flashes[label])
 
 
-## The page (0..count-1) the screen at `index` shows `since` seconds after the `plans`-th plan
-## landed: the next page on every plan and none between plans; the screens cut one after the
-## other, STAGGER seconds apart from the first on (`still`: all at once as the plan lands).
-static func page_at(index: int, count: int, plans_seen: int, since: float, still: bool = false) -> int:
+## The page (0..count-1) the screen `label` at `index` shows `since` seconds after the newest
+## plan landed: the page that plan cut it to (next_page), and until its turn, STAGGER seconds
+## after the screen before it, the page it showed before (`still`: all at once).
+func page_of(index: int, label: String, count: int, since: float, still: bool = false) -> int:
 	if count <= 0:
 		return 0
-	var shown := plans_seen if still or since >= index * STAGGER else plans_seen - 1
-	return posmod(shown + index, count)
+	return posmod(int(shown.get(label, 0)) if still or since >= index * STAGGER else int(before.get(label, 0)), count)
 
 
 ## The screens as data, in LABELS' order: {label, state, pages}, `state` `warn` while the
@@ -214,9 +416,11 @@ func money_pages() -> Array:
 	var bars := []
 	var rows := []
 	for reading in readings.slice(0, ROWS):
-		bars.append({"name": tag(reading.pool), "share": reading.spend_share(), "mark": reading.actual_share(), "text": money(reading.planned_per_hour), "tone": "warn" if reading.ceiling_binds else ""})
+		bars.append({"name": tag(reading.pool), "share": reading.spend_share(), "mark": reading.actual_share(), "text": money(reading.planned_per_hour), "tone": "warn" if reading.ceiling_binds else "",
+			"keys": ["MNY/%s/planned" % reading.pool, "MNY/%s/ceiling" % reading.pool, "MNY/%s/actual" % reading.pool, "MNY/%s/binds" % reading.pool]})
 		rows.append({"cells": [tag(reading.pool), money(reading.actual_per_hour).trim_prefix("$"), money(reading.planned_per_hour).trim_prefix("$"),
-			money(reading.ceiling_per_hour).trim_prefix("$") if reading.ceiling_per_hour > 0.0 else "--"], "tone": "warn" if reading.ceiling_binds else ""})
+			money(reading.ceiling_per_hour).trim_prefix("$") if reading.ceiling_per_hour > 0.0 else "--"], "tone": "warn" if reading.ceiling_binds else "",
+			"keys": ["", "MNY/%s/actual" % reading.pool, "MNY/%s/planned" % reading.pool, "MNY/%s/ceiling" % reading.pool]})
 	pages.append({"kind": "bars", "title": "$/H OF CEILING", "rows": bars, "from": ["pools[].planned_per_hour", "pools[].ceiling_per_hour", "pools[].actual_per_hour", "pools[].ceiling_binds"]})
 	if history.size() >= 2:
 		var plan_line := []
@@ -226,7 +430,8 @@ func money_pages() -> Array:
 			now_line.append(float(row["actual"]))
 		var ceiling: float = history.back()["ceiling"]
 		pages.append({"kind": "plot", "title": "$/H PLAN %d" % plans, "series": [{"values": now_line, "tone": "dim"}, {"values": plan_line, "tone": ""}], "level": ceiling if ceiling > 0.0 else -1.0,
-			"low": "0", "high": money(_top([plan_line, now_line], ceiling)), "last": money(plan_line.back()), "from": ["pools[].planned_per_hour", "pools[].actual_per_hour", "ceiling_per_hour", "planned_at"]})
+			"low": "0", "high": money(_top([plan_line, now_line], ceiling)), "last": money(plan_line.back()),
+			"keys": readings.map(func(reading: Solver.Reading) -> String: return "MNY/%s/planned" % reading.pool), "from": ["pools[].planned_per_hour", "pools[].actual_per_hour", "ceiling_per_hour", "planned_at"]})
 	pages.append({"kind": "table", "title": "$/H", "head": ["", "NOW", "PLAN", "CEIL"], "rows": rows, "from": ["pools[].actual_per_hour", "pools[].planned_per_hour", "pools[].ceiling_per_hour"]})
 	return pages
 
@@ -244,9 +449,10 @@ func time_pages() -> Array:
 		if reading.horizon_secs < 0.0:
 			continue
 		longest = maxf(longest, reading.horizon_secs)
-		bars.append({"name": tag(reading.pool), "share": reading.time_share(), "mark": -1.0, "text": secs(reading.horizon_secs), "tone": ""})
+		bars.append({"name": tag(reading.pool), "share": reading.time_share(), "mark": -1.0, "text": secs(reading.horizon_secs), "tone": "", "keys": ["TIM/%s/horizon" % reading.pool, "TIM/%s/target" % reading.pool]})
 		rows.append({"cells": [tag(reading.pool), "%d" % roundi(reading.horizon_secs), "%d" % roundi(reading.target_secs) if reading.target_secs > 0.0 else "--",
-			"%d" % roundi(reading.boot_secs) if reading.boot_secs >= 0.0 else "--"], "tone": ""})
+			"%d" % roundi(reading.boot_secs) if reading.boot_secs >= 0.0 else "--"], "tone": "",
+			"keys": ["", "TIM/%s/horizon" % reading.pool, "TIM/%s/target" % reading.pool, "TIM/%s/boot" % reading.pool]})
 	if bars.is_empty():
 		return pages
 	pages.append(_card("TIM", secs(longest), ["pools[].horizon_secs"]))
@@ -263,7 +469,8 @@ func time_pages() -> Array:
 				series.append({"values": values, "tone": ""})
 				top = maxf(top, _top([values], -1.0))
 		if not series.is_empty():
-			pages.append({"kind": "plot", "title": "HORIZON PLAN %d" % plans, "series": series, "level": -1.0, "low": "0", "high": secs(top), "from": ["pools[].horizon_secs", "planned_at"]})
+			pages.append({"kind": "plot", "title": "HORIZON PLAN %d" % plans, "series": series, "level": -1.0, "low": "0", "high": secs(top),
+				"keys": readings.map(func(reading: Solver.Reading) -> String: return "TIM/%s/horizon" % reading.pool), "from": ["pools[].horizon_secs", "planned_at"]})
 	pages.append({"kind": "table", "title": "SECONDS", "head": ["", "HRZ", "TGT", "BOOT"], "rows": rows, "from": ["pools[].horizon_secs", "pools[].other_horizon_secs", "pools[].boot_secs"]})
 	return pages
 
@@ -284,16 +491,18 @@ func node_pages() -> Array:
 	if not solver.types.is_empty():
 		var rows := []
 		for type in solver.types.slice(0, ROWS):
-			rows.append({"cells": [WorkerFacts.short_type(type.instance_type), "%d" % type.keep, "+%d" % type.add, "-%d" % type.release], "tone": "", "type": type.instance_type})
+			rows.append({"cells": [WorkerFacts.short_type(type.instance_type), "%d" % type.keep, "+%d" % type.add, "-%d" % type.release], "tone": "", "type": type.instance_type,
+				"keys": ["", "NOD/type:%s/keep" % type.instance_type, "NOD/type:%s/add" % type.instance_type, "NOD/type:%s/release" % type.instance_type]})
 		pages.append({"kind": "table", "title": "TYPES", "head": ["", "KEP", "ADD", "REL"], "rows": rows, "chips": true, "from": ["types[].instance_type", "types[].keep", "types[].add", "types[].release"]})
 	var stacks := []
 	for reading in readings.slice(0, ROWS):
-		stacks.append({"name": tag(reading.pool), "keep": maxi(reading.nodes_now - reading.release, 0), "release": reading.release, "add": reading.add, "text": "%d" % reading.nodes_now})
+		stacks.append({"name": tag(reading.pool), "keep": maxi(reading.nodes_now - reading.release, 0), "release": reading.release, "add": reading.add, "text": "%d" % reading.nodes_now,
+			"keys": ["NOD/%s/now" % reading.pool, "NOD/%s/add" % reading.pool, "NOD/%s/release" % reading.pool]})
 	pages.append({"kind": "stack", "title": "NODES KEEP REL ADD", "rows": stacks, "from": ["pools[].nodes_now", "pools[].release", "pools[].add"]})
 	if not solver.nodes.is_empty():
 		var cells := []
 		for node in solver.nodes:
-			cells.append({"state": "release" if node.release else "ahead" if node.ahead else "keep", "held": node.holds_work, "type": node.instance_type})
+			cells.append({"state": "release" if node.release else "ahead" if node.ahead else "keep", "held": node.holds_work, "type": node.instance_type, "key": "NOD/node:%s/state" % node.worker_id})
 		pages.append({"kind": "grid", "title": "NODES %d" % cells.size(), "cells": cells, "from": ["nodes[].release", "nodes[].ahead", "nodes[].holds_work", "nodes[].instance_type"]})
 	return pages
 
@@ -314,7 +523,8 @@ func method_pages() -> Array:
 		var last := "%d" % roundi(pool.solve_millis) if pool != null and pool.solve_millis >= 0.0 else reading.binding.to_upper() if not reading.binding.is_empty() else "--"
 		named = named or not reading.method.is_empty() or not reading.objective.is_empty()
 		rows.append({"cells": [tag(reading.pool), reading.objective.to_upper() if not reading.objective.is_empty() else "--", reading.method.to_upper() if not reading.method.is_empty() else "--", last],
-			"tone": "" if reading.method in ["exact", ""] else "warn"})
+			"tone": "" if reading.method in ["exact", ""] else "warn",
+			"keys": ["", "MTH/%s/objective" % reading.pool, "MTH/%s/method" % reading.pool, "MTH/%s/millis" % reading.pool if pool != null and pool.solve_millis >= 0.0 else "MTH/%s/binding" % reading.pool]})
 	if not named:
 		return pages
 	var head := ["", "FOR", "BY", "MS" if solver.pools.any(func(pool: Solver.Pool) -> bool: return pool.solve_millis >= 0.0) else ""]
@@ -331,7 +541,8 @@ func method_pages() -> Array:
 		var other_secs := pool.other_horizon_secs if pool != null and pool.other_horizon_secs >= 0.0 else solver.other_horizon_secs
 		if other_secs < 0.0:
 			continue
-		var points := [{"x": reading.horizon_secs, "y": reading.planned_per_hour, "kind": "plan"}, {"x": other_secs, "y": reading.other_per_hour, "kind": "other"}]
+		var points := [{"x": reading.horizon_secs, "y": reading.planned_per_hour, "kind": "plan", "keys": ["TIM/%s/horizon" % reading.pool, "MNY/%s/planned" % reading.pool]},
+			{"x": other_secs, "y": reading.other_per_hour, "kind": "other", "keys": ["MTH/%s/other" % reading.pool, "MNY/%s/other" % reading.pool]}]
 		for step in reading.horizons:
 			if (step.get("secs") is float or step.get("secs") is int) and (step.get("per_hour") is float or step.get("per_hour") is int):
 				points.append({"x": float(step["secs"]), "y": float(step["per_hour"]), "kind": "tried" if step.get("feasible") is bool and step["feasible"] else "refused"})
@@ -361,14 +572,17 @@ func demand_pages() -> Array:
 			total += reading.jobs
 	for reading in readings.slice(0, ROWS):
 		if reading.jobs >= 0:
-			bars.append({"name": tag(reading.pool), "share": float(reading.jobs) / most if most > 0 else 0.0, "mark": -1.0, "text": "%d" % reading.jobs, "tone": "warn" if reading.unplaced > 0 else ""})
+			bars.append({"name": tag(reading.pool), "share": float(reading.jobs) / most if most > 0 else 0.0, "mark": -1.0, "text": "%d" % reading.jobs, "tone": "warn" if reading.unplaced > 0 else "",
+				"keys": ["DMD/%s/jobs" % reading.pool, "DMD/%s/unplaced" % reading.pool]})
 	var rows := []
 	for pool in solver.pools.slice(0, ROWS):
 		if pool.demand >= 0 or pool.replicas >= 0:
-			rows.append({"cells": [tag(pool.name), "%d" % pool.running, "%d" % pool.queued, "%d" % pool.demand if pool.demand >= 0 else "--", "%d" % pool.replicas if pool.replicas >= 0 else "--"], "tone": ""})
+			rows.append({"cells": [tag(pool.name), "%d" % pool.running, "%d" % pool.queued, "%d" % pool.demand if pool.demand >= 0 else "--", "%d" % pool.replicas if pool.replicas >= 0 else "--"], "tone": "",
+				"keys": ["", "DMD/%s/running" % pool.name, "DMD/%s/queued" % pool.name, "DMD/%s/demand" % pool.name, "DMD/%s/replicas" % pool.name]})
 	var classes := []
 	for work in solver.work.slice(0, ROWS):
-		classes.append({"cells": ["%.1f" % (work.cpus_milli / 1000.0), "%.0fG" % (work.memory_mb / 1024.0), "%d" % roundi(work.secs), "%d" % work.jobs], "tone": "" if work.placed else "warn"})
+		classes.append({"cells": ["%.1f" % (work.cpus_milli / 1000.0), "%.0fG" % (work.memory_mb / 1024.0), "%d" % roundi(work.secs), "%d" % work.jobs], "tone": "" if work.placed else "warn",
+			"keys": ["", "", "DMD/%s/secs" % work_key(work), "DMD/%s/jobs" % work_key(work)]})
 	if bars.is_empty() and rows.is_empty() and classes.is_empty():
 		return pages
 	pages.append(_card("DMD", "%d JOBS" % total if not bars.is_empty() else "", ["pools[].jobs"]))
@@ -393,7 +607,8 @@ func acting_pages() -> Array:
 	for pool in solver.pools.slice(0, ROWS):
 		if pool.acting_said:
 			acting += 1 if pool.acting else 0
-			rows.append({"cells": [tag(pool.name), "%d>%d" % [pool.nodes_now, pool.nodes_planned]], "lamps": [pool.acting, pool.wrote], "tone": ""})
+			rows.append({"cells": [tag(pool.name), "%d>%d" % [pool.nodes_now, pool.nodes_planned]], "lamps": [pool.acting, pool.wrote], "tone": "",
+				"keys": ["ACT/%s/wrote" % pool.name, "ACT/%s/acting" % pool.name, "ACT/%s/nodes" % pool.name]})
 	if rows.is_empty():
 		return pages
 	pages.append(_card("ACT", solver.mode.to_upper(), ["mode"]))
@@ -402,7 +617,7 @@ func acting_pages() -> Array:
 		var last := []
 		for name in writes:
 			var write: Dictionary = writes[name]
-			last.append({"cells": [tag(name), clock(str(write["at"])), "%d>%d" % [write["nodes_now"], write["nodes_planned"]]], "tone": ""})
+			last.append({"cells": [tag(name), clock(str(write["at"])), "%d>%d" % [write["nodes_now"], write["nodes_planned"]]], "tone": "", "keys": ["", "ACT/%s/wrote" % name, ""]})
 		pages.append({"kind": "table", "title": "LAST WRITE", "head": ["", "AT", "NODES"], "rows": last.slice(maxi(last.size() - ROWS, 0)), "from": ["pools[].wrote", "planned_at", "pools[].nodes_now", "pools[].nodes_planned"]})
 	return pages
 
@@ -451,16 +666,17 @@ func trace_pages() -> Array:
 		for row in incumbents:
 			values.append(float(row["per_hour"]))
 		pages.append({"kind": "plot", "title": "INCUMBENTS %d" % incumbents.size(), "series": [{"values": values, "tone": ""}], "steps": true, "level": trace["bound"], "low": "0", "high": money(_top([values], trace["bound"])),
+			"last": money(values.back()), "keys": ["TRC/best", "TRC/count"],
 			"from": ["trace.incumbents[]", "trace.bound"]})
 	var rows := []
 	if not incumbents.is_empty():
-		rows.append({"cells": ["BEST", money(incumbents.back()["per_hour"])], "tone": ""})
+		rows.append({"cells": ["BEST", money(incumbents.back()["per_hour"])], "tone": "", "keys": ["", "TRC/best"]})
 	if trace["bound"] >= 0.0:
-		rows.append({"cells": ["BOUND", money(trace["bound"])], "tone": ""})
+		rows.append({"cells": ["BOUND", money(trace["bound"])], "tone": "", "keys": ["", "TRC/bound"]})
 	if trace["gap"] >= 0.0:
-		rows.append({"cells": ["GAP", "%.1f%%" % (trace["gap"] * 100.0)], "tone": ""})
+		rows.append({"cells": ["GAP", "%.1f%%" % (trace["gap"] * 100.0)], "tone": "", "keys": ["", "TRC/gap"]})
 	if trace["nodes"] >= 0:
-		rows.append({"cells": ["NODES", "%d" % trace["nodes"]], "tone": ""})
+		rows.append({"cells": ["NODES", "%d" % trace["nodes"]], "tone": "", "keys": ["", "TRC/nodes"]})
 	pages.append({"kind": "table", "title": tag(trace["pool"]) if not str(trace["pool"]).is_empty() else "SOLVE", "head": [], "rows": rows, "from": ["trace.incumbents[]", "trace.bound", "trace.gap", "trace.nodes"]})
 	return pages
 

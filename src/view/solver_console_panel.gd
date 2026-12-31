@@ -5,14 +5,19 @@
 class_name SolverConsolePanel
 extends Control
 ## The node planner's console at the top right, under the controls' tab: a block of small
-## data screens in two rows of four, each one flat colour with a three-letter label, cutting
-## to its next page when a plan lands, one screen after the other, and standing still until
-## the next plan (SolverConsole says which page and what is on it). The
-## three screens of the quantities a plan trades wear their rings' colours. Nothing eases: a
-## page is there or the next one is, a flash is one inverse frame span, and a bound screen is
+## data screens in two rows of four, each one flat colour with a three-letter label. When a
+## plan lands every screen cuts to its next page, one screen after the other, builds the page
+## in a few hard steps (rows from the top, bars filling, a plot from the left, figures
+## counting up), then points at what the plan changed on it: a reticle of hairlines and
+## brackets jumps from one changed thing to the next and holds, the thing itself blinking in
+## inverse twice, and a small corner mark stays on each. Then the screen stands still until
+## the next plan (SolverConsole says which page, what is on it and what changed). The three
+## screens of the quantities a plan trades wear their rings' colours. Nothing eases: a page
+## is there or the next one is, a flash is one inverse frame span, and a bound screen is
 ## amber. In a window too small for the block it is a strip of the eight labels in their
-## colours (amber and inverse as the screens would be); with still screens (`--calm`) all
-## screens cut at once as a plan lands and nothing flashes.
+## colours (amber and inverse as the screens would be, a label blinking once when its screen
+## has a change); on a still screen (`--calm`) the pages show whole at once with the corner
+## marks and one reticle, and nothing blinks or steps.
 
 const MARGIN := 10.0
 ## A screen's size, the gap between two and the bezel round them.
@@ -39,6 +44,8 @@ const NAME := 17.0
 ## it narrowed; a face cut narrow would take its place here at 1.
 const NARROW := 0.85
 static var narrow := NARROW
+## How long the reticle's marks at a screen's edges are on a page of rows and figures.
+const EDGE_MARK := 4.0
 ## The least room between two columns of a table.
 const COLUMN_GAP := 4.0
 const INK := Color("d0f0f9")
@@ -66,6 +73,14 @@ var _mode := HIDDEN
 var _screens: Array[Dictionary] = []
 var _shown := ""
 var _revision := ""
+## The screen being drawn: its field, how much of its page is built, the changed thing the
+## reticle is on (by its place on the page) and whether it shows in inverse, and where the
+## changed things were drawn.
+var _field := DARK
+var _build := 1.0
+var _active := ""
+var _lit := false
+var _spots := {}
 
 
 func _init() -> void:
@@ -123,16 +138,56 @@ func place(window: Vector2, scale: float, top: float, right_inset: float, left_i
 		queue_redraw()
 
 
-## One line for a test or a shot: the mode and each screen's page.
+## The seconds since the screen at `index` cut to its page of the newest plan (negative
+## before its turn; long past on a still screen).
+func local(index: int) -> float:
+	return 1.0e6 if Calm.on else clock - console.landed - index * SolverConsole.STAGGER
+
+
+## What the screen at `index` shows now: {page (-1 without one), build, changed (the changed
+## things on the page by their places), pointer (which of them the reticle is on, -1 none),
+## lit (whether that one shows in inverse), marked (how many of them wear their corner mark)}.
+func state(index: int) -> Dictionary:
+	var screen := _screens[index]
+	var pages: Array = screen["pages"]
+	var none: Array[String] = []
+	if pages.is_empty():
+		return {"page": -1, "build": 1.0, "changed": none, "pointer": -1, "lit": false, "marked": 0}
+	var at := local(index)
+	var page := console.page_of(index, screen["label"], pages.size(), clock - console.landed, Calm.on)
+	var changed: Array[String] = SolverConsole.highlights(pages[page], console.changed) if at >= 0.0 else none
+	var count := mini(changed.size(), SolverConsole.POINTS)
+	if Calm.on:
+		return {"page": page, "build": 1.0, "changed": changed, "pointer": 0 if count > 0 else -1, "lit": false, "marked": changed.size()}
+	var pointer := SolverConsole.pointer_at(at, count)
+	var over := at >= SolverConsole.BUILD_STEPS * SolverConsole.BUILD_STEP + count * SolverConsole.POINT_SECS
+	return {"page": page, "build": SolverConsole.build_share(at), "changed": changed, "pointer": pointer, "lit": pointer >= 0 and SolverConsole.blink_on(at),
+		"marked": changed.size() if over else maxi(pointer, 0)}
+
+
+## One line for a test or a shot: the mode and each screen's page, with what moves on it
+## (`b<quarters built>` while it builds, `><thing>` the reticle's, `*` in inverse).
 func debug_line() -> String:
 	var out := "mode=%d" % _mode
 	if console == null:
 		return out
-	var since := clock - console.landed
 	for index in _screens.size():
-		var screen := _screens[index]
-		out += " %s:%s" % [screen["label"], "-" if screen["pages"].is_empty() else str(SolverConsole.page_at(index, screen["pages"].size(), console.plans, since, Calm.on))]
+		var now := state(index)
+		out += " %s:%s" % [_screens[index]["label"], "-" if now["page"] < 0 else str(now["page"])]
+		if now["build"] < 1.0:
+			out += "b%d" % roundi(now["build"] * SolverConsole.BUILD_STEPS)
+		if now["pointer"] >= 0:
+			out += ">%s%s" % [now["changed"][now["pointer"]], "*" if now["lit"] else ""]
+		elif _mode == STRIP and not now["changed"].is_empty() and _chip_blinks(index):
+			out += "*"
+		elif now["marked"] > 0:
+			out += "+%d" % now["marked"]
 	return out
+
+
+## Whether the strip's label of the screen at `index` is in its one blink.
+func _chip_blinks(index: int) -> bool:
+	return not Calm.on and local(index) >= 0.0 and local(index) < SolverConsole.BLINK * 2.0
 
 
 func _draw() -> void:
@@ -140,29 +195,91 @@ func _draw() -> void:
 		return
 	draw_rect(Rect2(Vector2.ZERO, size), BEZEL_FILL)
 	draw_rect(Rect2(Vector2(0.5, 0.5), size - Vector2.ONE), BEZEL_EDGE, false, 1.0)
-	var since := clock - console.landed
 	for index in _screens.size():
 		var screen := _screens[index]
 		var label: String = screen["label"]
+		var now := state(index)
 		var flash := not Calm.on and console.flashing(label, clock)
 		var field: Color = DARK if screen["state"] == "dark" else WARN if screen["state"] == "warn" else FIELDS[label]
 		var ink := INK
+		if _mode == STRIP:
+			if flash or (not now["changed"].is_empty() and _chip_blinks(index)):
+				ink = field
+				field = INK
+			var chip := Rect2(Vector2(3.0 + index * (CHIP.x + 2.0), 3.0), CHIP)
+			draw_rect(chip, field)
+			_text(label, chip.position + Vector2(0.0, 9.5), chip.size.x, Color(ink, 0.35 if screen["state"] == "dark" else 1.0), LABEL, true, HORIZONTAL_ALIGNMENT_CENTER)
+			if not now["changed"].is_empty():
+				_mark(chip.grow(-2.0), Color.WHITE)
+			continue
 		if flash:
 			ink = field
 			field = INK
-		if _mode == STRIP:
-			var chip := Rect2(Vector2(3.0 + index * (CHIP.x + 2.0), 3.0), CHIP)
-			draw_rect(chip, field)
-			_text(label, chip.position + Vector2(0.0, 9.0), chip.size.x, Color(ink, 0.35 if screen["state"] == "dark" else 1.0), LABEL, true, HORIZONTAL_ALIGNMENT_CENTER)
-			continue
 		var rect := Rect2(Vector2(BEZEL + (index % COLUMNS) * (SCREEN.x + GAP), BEZEL + (index / COLUMNS) * (SCREEN.y + GAP)), SCREEN)
 		draw_rect(rect, field)
 		if screen["state"] == "dark":
 			_text(label, rect.position + Vector2(3.0, ROW), rect.size.x, Color(INK, 0.22), LABEL, true)
 			continue
-		var pages: Array = screen["pages"]
-		var page: Dictionary = pages[SolverConsole.page_at(index, pages.size(), console.plans, since, Calm.on)]
-		_page(rect, label, page, ink, field, screen["state"] == "warn" and not flash)
+		_field = field
+		_build = now["build"]
+		_active = now["changed"][now["pointer"]] if now["pointer"] >= 0 else ""
+		_lit = now["lit"]
+		_spots = {}
+		_page(rect, label, screen["pages"][now["page"]], ink, field, screen["state"] == "warn" and not flash)
+		var pointer := Color.WHITE if not flash else ink
+		for place_index in mini(now["marked"], now["changed"].size()):
+			if _spots.has(now["changed"][place_index]):
+				_mark(_spots[now["changed"][place_index]], pointer)
+		if _spots.has(_active):
+			_reticle(rect, _spots[_active], pointer, screen["pages"][now["page"]]["kind"] in ["plot", "scatter", "grid"])
+
+
+## Notes where the thing at `place` of the page was drawn, and answers the colour to draw it
+## in: `color`, or, while the reticle is on it and it blinks, the screen's field over a block
+## of `color` (the thing in inverse).
+func _spot(place: String, box: Rect2, color: Color) -> Color:
+	_spots[place] = box
+	if place == _active and _lit:
+		draw_rect(box.grow(1.0), color)
+		return _field
+	return color
+
+
+## The corner mark of a changed thing: a small solid corner at its top right.
+func _mark(box: Rect2, color: Color) -> void:
+	var corner := Vector2(box.end.x + 1.0, box.position.y - 1.0)
+	draw_colored_polygon(PackedVector2Array([corner, corner + Vector2(-4.0, 0.0), corner + Vector2(0.0, 4.0)]), color)
+
+
+## The reticle on `box` inside the screen `rect`: a bracket at each of the box's corners and
+## hairlines that cross at the box, open round it: across the whole screen under its title
+## on a drawing (`full`), and as short marks at the screen's four edges on a page of rows and
+## figures, where a line across would strike the figures out.
+func _reticle(rect: Rect2, box: Rect2, color: Color, full: bool) -> void:
+	var around := box.grow(2.0)
+	var middle := Vector2(roundf(box.get_center().x) + 0.5, roundf(box.get_center().y) + 0.5)
+	var top := rect.position.y + ROW + 5.0
+	var hair := Color(color, 0.75)
+	var reach := 1.0e6 if full else EDGE_MARK
+	if around.position.x > rect.position.x + 2.0:
+		draw_line(Vector2(rect.position.x, middle.y), Vector2(minf(around.position.x - 1.0, rect.position.x + reach), middle.y), hair if full else color, 1.0)
+	if around.end.x < rect.end.x - 2.0:
+		draw_line(Vector2(maxf(around.end.x + 1.0, rect.end.x - reach), middle.y), Vector2(rect.end.x, middle.y), hair if full else color, 1.0)
+	if around.position.y > top + 1.0:
+		draw_line(Vector2(middle.x, top), Vector2(middle.x, minf(around.position.y - 1.0, top + reach)), hair if full else color, 1.0)
+	if around.end.y < rect.end.y - 2.0:
+		draw_line(Vector2(middle.x, maxf(around.end.y + 1.0, rect.end.y - reach)), Vector2(middle.x, rect.end.y), hair if full else color, 1.0)
+	var arm := clampf(minf(around.size.x, around.size.y) * 0.35, 2.0, 4.0)
+	for corner in [[around.position, Vector2(1, 1)], [Vector2(around.end.x, around.position.y), Vector2(-1, 1)], [around.end, Vector2(-1, -1)], [Vector2(around.position.x, around.end.y), Vector2(1, -1)]]:
+		var at: Vector2 = corner[0]
+		var way: Vector2 = corner[1]
+		draw_line(at, at + Vector2(arm * way.x, 0.0), color, 1.0)
+		draw_line(at, at + Vector2(0.0, arm * way.y), color, 1.0)
+
+
+## How many of `count` things show while the page is built to its share: at least one.
+func _built(count: int) -> int:
+	return count if _build >= 1.0 else clampi(ceili(count * _build), mini(count, 1), count)
 
 
 ## The ink of a row in `tone` on a screen whose field is amber (`bound`) or not.
@@ -226,7 +343,7 @@ func _page(rect: Rect2, label: String, page: Dictionary, ink: Color, field: Colo
 		"scatter":
 			_scatter(body, page, ink, bound)
 		"lamps":
-			_lamps(body, page, ink, field)
+			_lamps(body, page, ink)
 		"lines":
 			_lines(body, page, ink, bound)
 
@@ -237,10 +354,10 @@ func _card(rect: Rect2, label: String, page: Dictionary, ink: Color) -> void:
 	var glyph := wide("M", CARD, true)
 	var step := (rect.size.x - 16.0 - glyph) / maxf(label.length() - 1, 1.0)
 	var base := rect.position.y + rect.size.y * 0.5 + CARD * 0.55
-	for index in label.length():
+	for index in _built(label.length()):
 		_text(label[index], Vector2(rect.position.x + 8.0 + index * step, base), -1.0, ink, CARD, true)
 	if not str(page["figure"]).is_empty():
-		_text(page["figure"], Vector2(rect.position.x + 5.0, base - CARD - 1.0), rect.size.x - 8.0, ink, TEXT)
+		_text(SolverConsole.counted(page["figure"], _build), Vector2(rect.position.x + 5.0, base - CARD - 1.0), rect.size.x - 8.0, ink, TEXT)
 
 
 static func _row_height(body: Rect2, rows: int) -> float:
@@ -258,14 +375,14 @@ func _bars(body: Rect2, page: Dictionary, ink: Color, bound: bool) -> void:
 	for index in rows.size():
 		var row: Dictionary = rows[index]
 		var top := body.position.y + index * height
-		var color := tone_ink(row["tone"], ink, bound)
+		var color := _spot("r%d" % index, Rect2(body.position.x, top + 1.0, body.size.x, height - 3.0), tone_ink(row["tone"], ink, bound))
 		_text(row["name"], Vector2(body.position.x, top + height - 3.0), NAME, color, TEXT, true)
-		_text(row["text"], Vector2(body.position.x, top + height - 3.0), body.size.x, color, TEXT, false, HORIZONTAL_ALIGNMENT_RIGHT)
+		_text(SolverConsole.counted(row["text"], _build), Vector2(body.position.x, top + height - 3.0), body.size.x, color, TEXT, false, HORIZONTAL_ALIGNMENT_RIGHT)
 		var track := Rect2(body.position.x + NAME, top + 2.0, body.size.x - NAME - figure - 3.0, height - 5.0)
-		_gauge(track, row["share"], row["mark"], color)
+		_gauge(track, row["share"] * _build if row["share"] >= 0.0 else -1.0, row["mark"] if _build >= 1.0 else -1.0, color, color == _field)
 
 
-func _gauge(track: Rect2, share: float, mark: float, color: Color) -> void:
+func _gauge(track: Rect2, share: float, mark: float, color: Color, inverse: bool = false) -> void:
 	if share < 0.0:
 		var x := track.position.x
 		while x < track.end.x - 2.0:
@@ -276,7 +393,7 @@ func _gauge(track: Rect2, share: float, mark: float, color: Color) -> void:
 	draw_rect(Rect2(track.position, Vector2(roundf(track.size.x * clampf(share, 0.0, 1.0)), track.size.y)), color)
 	if mark >= 0.0:
 		var x := roundf(track.position.x + track.size.x * clampf(mark, 0.0, 1.0)) + 0.5
-		draw_line(Vector2(x, track.position.y - 2.0), Vector2(x, track.end.y + 2.0), Color.WHITE, 1.0)
+		draw_line(Vector2(x, track.position.y - 2.0), Vector2(x, track.end.y + 2.0), color if inverse else Color.WHITE, 1.0)
 
 
 ## Rows of a name and a pool's nodes: a cell per node while they fit (kept solid, released an
@@ -292,27 +409,31 @@ func _stack(body: Rect2, page: Dictionary, ink: Color, bound: bool) -> void:
 	for index in rows.size():
 		var row: Dictionary = rows[index]
 		var top := body.position.y + index * height
-		_text(row["name"], Vector2(body.position.x, top + height - 3.0), NAME, ink, TEXT, true)
-		_text(row["text"], Vector2(body.position.x, top + height - 3.0), body.size.x, ink, TEXT, false, HORIZONTAL_ALIGNMENT_RIGHT)
+		var color := _spot("r%d" % index, Rect2(body.position.x, top + 1.0, body.size.x, height - 3.0), ink)
+		var inverse := color != ink
+		_text(row["name"], Vector2(body.position.x, top + height - 3.0), NAME, color, TEXT, true)
+		_text(row["text"], Vector2(body.position.x, top + height - 3.0), body.size.x, color, TEXT, false, HORIZONTAL_ALIGNMENT_RIGHT)
 		var x := body.position.x + NAME
-		var parts := [[int(row["keep"]), ink, true], [int(row["release"]), tone_ink("warn", ink, bound), false], [int(row["add"]), GOOD_INK, true]]
+		var parts := [[int(row["keep"]), color, true], [int(row["release"]), color if inverse else tone_ink("warn", ink, bound), false], [int(row["add"]), Color("0a7a3c") if inverse else GOOD_INK, true]]
+		var left := _built(int(row["keep"]) + int(row["release"]) + int(row["add"]))
 		for part in parts:
+			var count := mini(part[0], left)
+			left -= count
 			if cell >= 3.0:
-				for _node in part[0]:
-					var box := Rect2(x, top + 2.0, cell - 1.0, height - 5.0)
-					if part[2]:
-						draw_rect(box, part[1])
-					else:
-						draw_rect(Rect2(box.position + Vector2(0.5, 0.5), box.size - Vector2.ONE), part[1], false, 1.0)
+				for _node in count:
+					_box(Rect2(x, top + 2.0, cell - 1.0, height - 5.0), part[1], part[2])
 					x += cell
-			elif part[0] > 0:
-				var length := maxf(roundf(room * part[0] / most), 1.0)
-				var box := Rect2(x, top + 2.0, length, height - 5.0)
-				if part[2]:
-					draw_rect(box, part[1])
-				else:
-					draw_rect(Rect2(box.position + Vector2(0.5, 0.5), box.size - Vector2.ONE), part[1], false, 1.0)
+			elif count > 0:
+				var length := maxf(roundf(room * count / most), 1.0)
+				_box(Rect2(x, top + 2.0, length, height - 5.0), part[1], part[2])
 				x += length
+
+
+func _box(box: Rect2, color: Color, solid: bool) -> void:
+	if solid:
+		draw_rect(box, color)
+	else:
+		draw_rect(Rect2(box.position + Vector2(0.5, 0.5), box.size - Vector2.ONE), color, false, 1.0)
 
 
 ## Lines over the plans seen (or steps, for values that hold until the next), from nothing at
@@ -330,19 +451,20 @@ func _plot(body: Rect2, page: Dictionary, ink: Color) -> void:
 		top = 1.0
 	draw_line(frame.position, Vector2(frame.position.x, frame.end.y), Color(ink, 0.6), 1.0)
 	draw_line(Vector2(frame.position.x, frame.end.y), frame.end, Color(ink, 0.6), 1.0)
-	for tick in longest:
+	for tick in _built(longest):
 		var x := frame.position.x + frame.size.x * tick / (longest - 1)
 		draw_line(Vector2(x, frame.end.y), Vector2(x, frame.end.y - 2.0), Color(ink, 0.6), 1.0)
 	if float(page["level"]) > 0.0:
 		var y := roundf(frame.end.y - frame.size.y * float(page["level"]) / top) + 0.5
 		var x := frame.position.x
-		while x < frame.end.x:
+		while x < frame.position.x + frame.size.x * _build:
 			draw_line(Vector2(x, y), Vector2(minf(x + 3.0, frame.end.x), y), Color.WHITE, 1.0)
 			x += 6.0
+	var newest := Vector2.ZERO
 	for series in page["series"]:
 		var values: Array = series["values"]
 		var points := PackedVector2Array()
-		for index in values.size():
+		for index in _built(values.size()):
 			var at := Vector2(frame.position.x + frame.size.x * index / (longest - 1), frame.end.y - frame.size.y * float(values[index]) / top)
 			if page.get("steps", false) and index > 0:
 				points.append(Vector2(at.x, points[points.size() - 1].y))
@@ -352,10 +474,15 @@ func _plot(body: Rect2, page: Dictionary, ink: Color) -> void:
 			draw_polyline(points, color, 1.0)
 		if not points.is_empty():
 			draw_rect(Rect2(points[points.size() - 1] - Vector2(1.5, 1.5), Vector2(3.0, 3.0)), color)
+			newest = points[points.size() - 1]
+	if _build >= 1.0:
+		var dot := _spot("pt", Rect2(newest - Vector2(2.5, 2.5), Vector2(5.0, 5.0)), ink)
+		if dot != ink:
+			draw_rect(Rect2(newest - Vector2(1.5, 1.5), Vector2(3.0, 3.0)), dot)
 	draw_line(frame.position, frame.position + Vector2(3.0, 0.0), Color(ink, 0.6), 1.0)
 	_text(page["high"], Vector2(body.position.x, body.position.y + TEXT - 3.0), body.size.x, ink, TEXT - 1)
 	if page.has("last"):
-		_text(page["last"], Vector2(body.position.x, body.position.y + TEXT - 3.0), body.size.x, ink, TEXT - 1, false, HORIZONTAL_ALIGNMENT_RIGHT)
+		_text(SolverConsole.counted(page["last"], _build), Vector2(body.position.x, body.position.y + TEXT - 3.0), body.size.x, ink, TEXT - 1, false, HORIZONTAL_ALIGNMENT_RIGHT)
 
 
 ## Columns of figures under a dim head: the columns after the first stand at the right, each
@@ -375,14 +502,15 @@ func _table(body: Rect2, page: Dictionary, ink: Color, bound: bool) -> void:
 	var layout := column_places(texts, body.size.x - lead, func(text: String) -> float: return wide(text), COLUMN_GAP, func(text: String) -> float: return wide(text, TEXT, true))
 	var y := body.position.y
 	if not head.is_empty():
-		_cells(head, layout, body.position.x + lead, y + height - 2.0, Color(ink, 0.75), true)
+		_cells(head, layout, body.position.x + lead, y, height, Color(ink, 0.75), -1)
 		y += height
-	for row in rows:
+	for index in _built(rows.size()):
+		var row: Dictionary = rows[index]
 		if lead > 0.0:
 			var box := Rect2(body.position.x, y + height - 8.0, 5.0, 5.0)
 			draw_rect(box, MachineTypes.tone(row.get("type", "")))
 			draw_rect(Rect2(box.position + Vector2(0.5, 0.5), box.size - Vector2.ONE), ink, false, 1.0)
-		_cells(row["cells"], layout, body.position.x + lead, y + height - 2.0, tone_ink(row["tone"], ink, bound), true)
+		_cells(row["cells"], layout, body.position.x + lead, y, height, tone_ink(row["tone"], ink, bound), index)
 		y += height
 
 
@@ -416,33 +544,42 @@ static func column_places(rows: Array, width: float, measure: Callable, gap: flo
 	return {"rights": rights, "name": rights[0]}
 
 
-func _cells(cells: Array, layout: Dictionary, left: float, base: float, color: Color, bold: bool) -> void:
+## A table's row at `top` (`row` its place among the rows, -1 for the head): a figure counts
+## up while the page builds and is a thing the reticle may be on.
+func _cells(cells: Array, layout: Dictionary, left: float, top: float, height: float, color: Color, row: int) -> void:
 	var rights: PackedFloat32Array = layout["rights"]
+	var base := top + height - 2.0
 	for column in cells.size():
 		if column == 0:
-			_text(clip(cells[0], layout["name"], func(text: String) -> float: return wide(text, TEXT, bold)), Vector2(left, base), -1.0, color, TEXT, bold)
-		else:
-			_text(cells[column], Vector2(left + rights[column] - wide(cells[column]), base), -1.0, color, TEXT)
+			_text(clip(cells[0], layout["name"], func(text: String) -> float: return wide(text, TEXT, true)), Vector2(left, base), -1.0, color, TEXT, true)
+			continue
+		var text: String = SolverConsole.counted(cells[column], _build) if row >= 0 else str(cells[column])
+		var ink := color
+		if row >= 0:
+			var full := wide(cells[column])
+			ink = _spot("r%dc%d" % [row, column], Rect2(left + rights[column] - full, top + 1.0, full, height - 2.0), color)
+		_text(text, Vector2(left + rights[column] - wide(text), base), -1.0, ink, TEXT)
 
 
 ## A cell per node of the plan: an outline, solid where the node holds work, amber and crossed
 ## where the plan releases it, green where it was started ahead.
 func _grid(body: Rect2, page: Dictionary, ink: Color, bound: bool) -> void:
 	var cells: Array = page["cells"]
-	var side := 9.0
-	while side > 3.0 and floorf(body.size.x / side) * floorf(body.size.y / side) < cells.size():
+	var side := 11.0
+	while side > 4.0 and floorf(body.size.x / side) * floorf(body.size.y / side) < cells.size():
 		side -= 1.0
 	var per_row := maxi(int(floorf(body.size.x / side)), 1)
-	for index in cells.size():
+	for index in _built(cells.size()):
 		var cell: Dictionary = cells[index]
-		var box := Rect2(body.position + Vector2((index % per_row) * side, (index / per_row) * side), Vector2(side - 2.0, side - 2.0))
+		var box := Rect2(body.position + Vector2(1.0, 1.0) + Vector2((index % per_row) * side, (index / per_row) * side), Vector2(side - 3.0, side - 3.0))
 		if box.end.y > body.end.y + 0.5:
 			break
 		var color := tone_ink("warn", ink, bound) if cell["state"] == "release" else GOOD_INK if cell["state"] == "ahead" else ink
-		if cell["held"]:
-			draw_rect(box, color)
-		else:
-			draw_rect(Rect2(box.position + Vector2(0.5, 0.5), box.size - Vector2.ONE), color, false, 1.0)
+		_spots["g%d" % index] = box
+		if "g%d" % index == _active and _lit:
+			draw_rect(box.grow(1.5), ink)
+			color = _field
+		_box(box, color, cell["held"])
 		if cell["state"] == "release":
 			draw_line(box.position, box.end, color if not cell["held"] else Color.BLACK, 1.0)
 
@@ -456,14 +593,22 @@ func _scatter(body: Rect2, page: Dictionary, ink: Color, bound: bool) -> void:
 	var far := maxf(float(page["far"]), 0.001)
 	var dear := maxf(float(page["dear"]), 0.001)
 	var placed := {}
-	for point in page["points"]:
+	var points: Array = page["points"]
+	for index in _built(points.size()):
+		var point: Dictionary = points[index]
 		var at := Vector2(roundf(frame.position.x + (frame.size.x - 3.0) * float(point["x"]) / far), roundf(frame.end.y - (frame.size.y - 3.0) * float(point["y"]) / dear))
 		placed[point["kind"]] = at
+		_spots["p%d" % index] = Rect2(at - Vector2(3.0, 3.0), Vector2(7.0, 7.0))
+		var lit := "p%d" % index == _active and _lit
 		match point["kind"]:
 			"plan":
 				draw_rect(Rect2(at - Vector2(2.5, 2.5), Vector2(5.0, 5.0)), ink)
+				if lit:
+					draw_rect(Rect2(at - Vector2(1.5, 1.5), Vector2(3.0, 3.0)), _field)
 			"other":
 				draw_rect(Rect2(at - Vector2(2.0, 2.0), Vector2(5.0, 5.0)), ink, false, 1.0)
+				if lit:
+					draw_rect(Rect2(at - Vector2(2.5, 2.5), Vector2(5.0, 5.0)), ink)
 			_:
 				var color := ink if point["kind"] == "tried" else tone_ink("warn", ink, bound)
 				draw_line(at - Vector2(2.0, 0.0), at + Vector2(3.0, 0.0), color, 1.0)
@@ -475,7 +620,7 @@ func _scatter(body: Rect2, page: Dictionary, ink: Color, bound: bool) -> void:
 
 
 ## Rows of a name, a lamp per head (lit: solid; out: an outline) and a figure, under the heads.
-func _lamps(body: Rect2, page: Dictionary, ink: Color, _field: Color) -> void:
+func _lamps(body: Rect2, page: Dictionary, ink: Color) -> void:
 	var rows: Array = page["rows"]
 	var height := minf(floorf(body.size.y / maxi(rows.size() + 1, 4)), 11.0)
 	var head: Array = page["head"]
@@ -484,34 +629,45 @@ func _lamps(body: Rect2, page: Dictionary, ink: Color, _field: Color) -> void:
 			_text(head[index], Vector2(body.position.x, body.position.y + height - 2.0), body.size.x, Color(ink, 0.75), TEXT, false, HORIZONTAL_ALIGNMENT_RIGHT)
 		else:
 			_text(head[index], Vector2(body.position.x + NAME + 3.0 + index * 22.0, body.position.y + height - 2.0), 22.0, Color(ink, 0.75), TEXT)
-	for index in rows.size():
+	for index in _built(rows.size()):
 		var row: Dictionary = rows[index]
 		var top := body.position.y + (index + 1) * height
-		_text(row["cells"][0], Vector2(body.position.x, top + height - 2.0), NAME, ink, TEXT, true)
+		var color := _spot("r%d" % index, Rect2(body.position.x, top + 1.0, body.size.x, height - 2.0), ink)
+		_text(row["cells"][0], Vector2(body.position.x, top + height - 2.0), NAME, color, TEXT, true)
 		for lamp in row["lamps"].size():
-			var box := Rect2(body.position.x + NAME + 3.0 + lamp * 22.0, top + 2.0, 13.0, height - 4.0)
-			if row["lamps"][lamp]:
-				draw_rect(box, ink)
-			else:
-				draw_rect(Rect2(box.position + Vector2(0.5, 0.5), box.size - Vector2.ONE), Color(ink, 0.6), false, 1.0)
-		_text(row["cells"][1], Vector2(body.position.x, top + height - 2.0), body.size.x, ink, TEXT, false, HORIZONTAL_ALIGNMENT_RIGHT)
+			_box(Rect2(body.position.x + NAME + 3.0 + lamp * 22.0, top + 2.0, 13.0, height - 4.0), color if row["lamps"][lamp] else Color(color, 0.6), row["lamps"][lamp])
+		_text(row["cells"][1], Vector2(body.position.x, top + height - 2.0), body.size.x, color, TEXT, false, HORIZONTAL_ALIGNMENT_RIGHT)
 
 
-## The lines as they are, newest first, each wrapped to the screen and in its tone, as many as fit.
+## The lines as they are, newest first, each wrapped to the screen and in its tone, as many as
+## fit; a line said since the last plan has a bar in the margin (out for the blinks of its turn).
 func _lines(body: Rect2, page: Dictionary, ink: Color, bound: bool) -> void:
 	var size_px := TEXT - 1
-	var columns := maxi(int(floorf(body.size.x / wide("M", size_px))), 8)
+	var left := body.position.x + 4.0
+	var columns := maxi(int(floorf((body.end.x - left) / wide("M", size_px))), 8)
 	var y := body.position.y + size_px
-	for line in page["lines"]:
+	var lines: Array = page["lines"]
+	for index in _built(lines.size()):
+		var line: Dictionary = lines[index]
 		var color := tone_ink(line["tone"] if line["tone"] in ["warn", "bad", "good"] else "", ink, bound)
 		var first := true
+		var from := y - size_px + 1.0
 		for part in fold(str(line["text"]), columns):
 			if y > body.end.y + 0.5:
-				return
-			_text(part, Vector2(body.position.x, y), body.size.x, Color(color, 1.0 if first else 0.8), size_px)
+				break
+			_text(part, Vector2(left, y), body.end.x - left, Color(color, 1.0 if first else 0.8), size_px)
 			y += size_px + 1.0
 			first = false
+		if first:
+			return
+		var bar := Rect2(body.position.x, from, 2.0, maxf(y - size_px - from, 2.0))
+		if console.changed.has("MSG/%d" % index):
+			_spots["l%d" % index] = bar
+			if not ("l%d" % index == _active and _lit):
+				draw_rect(bar, Color.WHITE)
 		y += 2.0
+		if y > body.end.y + 0.5:
+			return
 
 
 ## `text` in lines of `columns` letters at most, cut at spaces where there are any; runs of

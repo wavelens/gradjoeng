@@ -700,6 +700,7 @@ func draw(world: World, transmission: Transmission, camera: Camera3D, fleet: Fle
 		_queue.set_inset(bottom)
 	if _lever:
 		_lever.set_inset(bottom)
+	_detections.set_shields(_rects([_console]))
 	if _console:
 		_console.place(Vector2(_window_width(), _window_height()), get_window().size.x / _window_width() if get_window() else 1.0, CONSOLE_TOP, _right_inset, maxf(_left_inset, _header.size.x + HEADER_AT.x if _header else 0.0))
 	if _flash.visible:
