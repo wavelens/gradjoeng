@@ -36,6 +36,22 @@ nix run . -- --demo
 nix run .#gradjoeng -- --file events/1.log
 ```
 
+## App picker
+
+On Linux the package ships a desktop entry and its icon (`share/applications/gradjoeng.desktop`,
+`share/icons/hicolor`), so after `nix profile install .` the desktop's app picker lists Gradjöng.
+The entry starts the program with no arguments; a launcher with your own `--url` and
+`--token-file` is a desktop entry of your own whose `Exec` names them (`Icon=gradjoeng` finds
+the same icon).
+
+On macOS the `release` package holds `Applications/gradjoeng.app` with the same icon, but a Nix
+profile is not a place Launchpad or Spotlight look: copy or alias the bundle into `~/Applications`
+to have it listed. `icons/gradjoeng.icns` is there for a bundle of your own.
+
+The icon's source is `icons/gradjoeng.svg` (`icon.svg` is the same drawing for Godot); the sized
+PNGs, the `.icns` and the `.ico` under `icons/` are rendered from it. The 16 and 32 pixel sizes
+come from `icons/gradjoeng-small.svg`, the same drawing with heavier rings.
+
 ## Options
 
 | Flag | Default | Description |

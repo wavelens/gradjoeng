@@ -48,6 +48,7 @@ stdenvNoCC.mkDerivation {
       ../../export_presets.cfg
       ../../main.tscn
       ../../icon.svg
+      ../../icons
       ../../src
       ../../tests
       ../../events/1.log
@@ -69,6 +70,8 @@ stdenvNoCC.mkDerivation {
       exec = "gradjoeng";
       icon = "gradjoeng";
       categories = [ "Development" ];
+      keywords = [ "gradient" "ci" "nix" "builds" ];
+      terminal = false;
     })
   ];
 
@@ -106,7 +109,11 @@ stdenvNoCC.mkDerivation {
   installPhase =
     ''
       runHook preInstall
-      install -Dm644 icon.svg $out/share/icons/hicolor/scalable/apps/gradjoeng.svg
+      install -Dm644 icons/gradjoeng.svg $out/share/icons/hicolor/scalable/apps/gradjoeng.svg
+      for size in 16 32 48 64 128 256 512 1024; do
+        install -Dm644 icons/hicolor/"$size"x"$size"/apps/gradjoeng.png \
+          $out/share/icons/hicolor/"$size"x"$size"/apps/gradjoeng.png
+      done
     ''
     + (
       if release then
