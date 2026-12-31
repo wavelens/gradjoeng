@@ -214,6 +214,9 @@ var considered := {}
 ## have): the plans it held one after the other and how close the last one is to the best
 ## there can be; see SolverConsole.trace_of. Empty without one.
 var trace := {}
+## How well the planner does its job, as the feed measures it (the feed's `performance`, a
+## section a server may not have): see SolverConsole.performance_pages. Empty without one.
+var performance := {}
 
 
 static func parse(document: Variant) -> Solver:
@@ -252,6 +255,8 @@ static func parse(document: Variant) -> Solver:
 				solver.considered[str(name)] = document["considered"][name]
 	if document.get("trace") is Dictionary:
 		solver.trace = document["trace"]
+	if document.get("performance") is Dictionary:
+		solver.performance = document["performance"]
 	var other: Variant = document.get("other")
 	if other is Dictionary and other.has("horizon_secs"):
 		solver.other_horizon_secs = maxf(_number(other.get("horizon_secs")), 0.0)

@@ -18,8 +18,9 @@ extends RefCounted
 ## The screens, in the panel's order (two rows of four): the three quantities a plan trades
 ## (the money, the time, the nodes: the rings' own), how it was solved, the demand, what the
 ## server wrote to the pools' autoscalers, the planner's lines, and the node under the reticle
-## (the solve's trace, when the feed carries one, is on the method's screen).
-const LABELS := ["MNY", "TIM", "NOD", "MTH", "DMD", "ACT", "MSG", "TGT"]
+## (the solve's trace, when the feed carries one, is on the method's screen, and what the
+## server wrote to the pools' autoscalers on the demand's), and how well the planner does.
+const LABELS := ["MNY", "TIM", "NOD", "MTH", "DMD", "PRF", "MSG", "TGT"]
 ## Plans kept for the plots, lines kept for the message screen, and rows a table shows.
 const HISTORY := 24
 const MESSAGES := 6
@@ -309,7 +310,7 @@ static func improved(before: Dictionary, after: Dictionary, plan: Solver) -> Arr
 		labels.append("MTH")
 	for pool in plan.pools:
 		if pool.wrote:
-			labels.append("ACT")
+			labels.append("DMD")
 			break
 	return labels
 
@@ -373,7 +374,7 @@ func page_of(index: int, label: String, count: int, since: float, still: bool = 
 ## builders below); the first page of a lit screen is its label card.
 func screens() -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
-	var built := {"MNY": money_pages(), "TIM": time_pages(), "NOD": node_pages(), "MTH": method_pages() + trace_pages(), "DMD": demand_pages(), "ACT": acting_pages(),
+	var built := {"MNY": money_pages(), "TIM": time_pages(), "NOD": node_pages(), "MTH": method_pages() + trace_pages(), "DMD": demand_pages() + acting_pages(), "PRF": performance_pages(),
 		"MSG": message_pages(), "TGT": target_pages()}
 	var bound := {"MNY": ceiling_binds(), "NOD": unplaced() > 0}
 	for label in LABELS:
@@ -619,8 +620,7 @@ func acting_pages() -> Array:
 				"keys": ["ACT/%s/wrote" % pool.name, "ACT/%s/acting" % pool.name, "ACT/%s/nodes" % pool.name]})
 	if rows.is_empty():
 		return pages
-	pages.append(_card("ACT", solver.mode.to_upper(), ["mode"]))
-	pages.append({"kind": "lamps", "title": "SCALERS", "head": ["ACT", "WRT", "NODES"], "rows": rows, "from": ["pools[].acting", "pools[].wrote", "pools[].nodes_now", "pools[].nodes_planned"]})
+	pages.append({"kind": "lamps", "title": "WRITES", "head": ["ACT", "WRT", "NODES"], "rows": rows, "from": ["pools[].acting", "pools[].wrote", "pools[].nodes_now", "pools[].nodes_planned"]})
 	if not writes.is_empty():
 		var last := []
 		for name in writes:
@@ -684,6 +684,144 @@ func target_pages() -> Array:
 	pages.append(_card("TGT", "%d" % solver.nodes.size() if not solver.nodes.is_empty() else "", ["nodes[]"]))
 	if not targets.is_empty():
 		pages.append({"kind": "target", "title": "RETICLE", "rows": targets.duplicate(true), "from": ["nodes[]", "pools[]", "the reticles' own state"]})
+	return pages
+
+
+## The share of the spend that bought nothing: what was spent an hour over the least that
+## would have done the same work (-1 without both).
+static func waste(money: Dictionary) -> float:
+	var actual := _first(money, ["actual_per_hour"])
+	var oracle := _first(money, ["oracle_per_hour"])
+	return clampf((actual - oracle) / actual, 0.0, 1.0) if actual > 0.0 and oracle >= 0.0 else -1.0
+
+
+## Seconds waited above which the wait is bad, as a multiple of the target, and the share of
+## waste above which the spend is.
+const WAIT_BAD := 2.0
+const WASTE_WARN := 0.25
+const WASTE_BAD := 0.5
+
+
+## One verdict on the planner from what the feed measures (`performance`): {word, driver, tone}.
+## `SLOW` when jobs waited longer than the target for a node (their 95th percentile; driver
+## `WAIT`) or a pool was short of nodes for queued work (`FIT`); else `COSTLY` when the spend
+## is over its ceiling or more than WASTE_BAD of it bought nothing (`MNY`), or more nodes
+## stood idle than held work (`FIT`); else `WELL`; `NO DATA` when the feed measures none of
+## the three. The tone is `bad` for slow, `warn` for costly, `good` for well.
+static func verdict(performance: Dictionary) -> Dictionary:
+	var wait: Dictionary = performance.get("wait") if performance.get("wait") is Dictionary else {}
+	var spend: Dictionary = performance.get("money") if performance.get("money") is Dictionary else {}
+	var fit: Dictionary = performance.get("fit") if performance.get("fit") is Dictionary else {}
+	var p95 := _first(wait, ["p95_secs"])
+	var target := _first(wait, ["target_secs"])
+	var idle := 0.0
+	var short := 0.0
+	var busy := 0.0
+	for pool in _rows(fit.get("pools")):
+		idle += maxf(_first(pool, ["idle"]), 0.0)
+		short += maxf(_first(pool, ["short"]), 0.0)
+		busy += maxf(_first(pool, ["busy"]), 0.0)
+	var measured := p95 >= 0.0 or waste(spend) >= 0.0 or not _rows(fit.get("pools")).is_empty()
+	if not measured:
+		return {"word": "NO DATA", "driver": "", "tone": "dim"}
+	if p95 >= 0.0 and target > 0.0 and p95 > target:
+		return {"word": "SLOW", "driver": "WAIT", "tone": "bad"}
+	if short > 0.0:
+		return {"word": "SLOW", "driver": "FIT", "tone": "bad"}
+	var ceiling := _first(spend, ["ceiling_per_hour"])
+	if waste(spend) > WASTE_BAD or (ceiling > 0.0 and _first(spend, ["actual_per_hour"]) > ceiling):
+		return {"word": "COSTLY", "driver": "MNY", "tone": "warn"}
+	if idle > busy and idle > 0.0:
+		return {"word": "COSTLY", "driver": "FIT", "tone": "warn"}
+	return {"word": "WELL", "driver": "", "tone": "good"}
+
+
+## How well the planner does its job, from the feed's `performance` (nothing without it): the
+## verdict on its card; the four measures as bands (the wait jobs had for a node against the
+## target with a stroke at the median, the spend of its ceiling with a stroke at the least
+## that would have done the work, the nodes that stood idle or were short, the solve's time
+## of its limit), each in the tone of how it stands and `--` where the feed does not measure
+## it; the wait over the last hours with the target's line; the money's figures; per pool
+## the nodes idle (to the right) and short (to the left) of what the work needed; and the
+## solver's own health: the shares of its plans that were proven best, stopped at the time
+## limit, greedy or made without it, with the time, the gap and the plan's age.
+func performance_pages() -> Array:
+	var pages := []
+	if solver == null or solver.performance.is_empty():
+		return pages
+	var performance := solver.performance
+	var wait: Dictionary = performance.get("wait") if performance.get("wait") is Dictionary else {}
+	var spend: Dictionary = performance.get("money") if performance.get("money") is Dictionary else {}
+	var fit: Dictionary = performance.get("fit") if performance.get("fit") is Dictionary else {}
+	var solve: Dictionary = performance.get("solve") if performance.get("solve") is Dictionary else {}
+	var said := verdict(performance)
+	pages.append({"kind": "card", "title": "PRF", "figure": "%s%s" % [said["word"], " " + said["driver"] if not str(said["driver"]).is_empty() else ""], "tone": said["tone"], "from": ["performance"]})
+	var bands := []
+	var p95 := _first(wait, ["p95_secs"])
+	var target := _first(wait, ["target_secs"])
+	var p50 := _first(wait, ["p50_secs"])
+	var scale := maxf(target * WAIT_BAD, 1.0)
+	bands.append({"name": "WAIT", "share": clampf(p95 / scale, 0.0, 1.0) if p95 >= 0.0 and target > 0.0 else -1.0, "mark": clampf(p50 / scale, 0.0, 1.0) if p50 >= 0.0 and target > 0.0 else -1.0,
+		"limit": 1.0 / WAIT_BAD if target > 0.0 else -1.0, "text": secs(p95) if p95 >= 0.0 else "--", "tone": "dim" if p95 < 0.0 else "good" if target <= 0.0 or p95 <= target else "warn" if p95 <= target * WAIT_BAD else "bad"})
+	var actual := _first(spend, ["actual_per_hour"])
+	var ceiling := _first(spend, ["ceiling_per_hour"])
+	var oracle := _first(spend, ["oracle_per_hour"])
+	var wasted := waste(spend)
+	var top := maxf(ceiling, actual)
+	bands.append({"name": "MNY", "share": clampf(actual / top, 0.0, 1.0) if actual >= 0.0 and top > 0.0 else -1.0, "mark": clampf(oracle / top, 0.0, 1.0) if oracle >= 0.0 and top > 0.0 else -1.0, "limit": -1.0,
+		"text": "%d%%" % roundi(wasted * 100.0) if wasted >= 0.0 else money(actual) if actual >= 0.0 else "--",
+		"tone": "dim" if actual < 0.0 else "bad" if ceiling > 0.0 and actual > ceiling else "good" if wasted < 0.0 or wasted <= WASTE_WARN else "warn" if wasted <= WASTE_BAD else "bad"})
+	var idle := 0
+	var short := 0
+	var busy := 0
+	var pools := _rows(fit.get("pools"))
+	for pool in pools:
+		idle += maxi(int(_first(pool, ["idle"])), 0)
+		short += maxi(int(_first(pool, ["short"])), 0)
+		busy += maxi(int(_first(pool, ["busy"])), 0)
+	bands.append({"name": "FIT", "share": clampf(float(busy) / (busy + idle + short), 0.0, 1.0) if busy + idle + short > 0 else (-1.0 if pools.is_empty() else 1.0), "mark": -1.0, "limit": -1.0,
+		"text": "+%d -%d" % [idle, short] if not pools.is_empty() else "--", "tone": "dim" if pools.is_empty() else "bad" if short > 0 else "warn" if idle > busy else "good"})
+	var millis := _first(solve, ["millis"])
+	var limit := _first(solve, ["limit_millis"])
+	var shares: Dictionary = solve.get("shares") if solve.get("shares") is Dictionary else {}
+	var poor := maxf(_first(shares, ["fallback"]), 0.0) + maxf(_first(shares, ["greedy"]), 0.0)
+	bands.append({"name": "SLV", "share": clampf(millis / limit, 0.0, 1.0) if millis >= 0.0 and limit > 0.0 else -1.0, "mark": -1.0, "limit": -1.0, "text": "%dMS" % roundi(millis) if millis >= 0.0 else "--",
+		"tone": "dim" if millis < 0.0 else "bad" if limit > 0.0 and millis >= limit else "warn" if poor > 0.5 else "good"})
+	pages.append({"kind": "bars", "title": said["word"], "rows": bands, "from": ["performance.wait", "performance.money", "performance.fit", "performance.solve"]})
+	var seen := []
+	for row in _rows(wait.get("history")):
+		if _first(row, ["p95_secs"]) >= 0.0:
+			seen.append(_first(row, ["p95_secs"]))
+	if seen.size() >= 2:
+		pages.append({"kind": "plot", "title": "WAIT P95 %dH" % maxi(roundi(_first(wait, ["history_secs"]) / 3600.0), 1) if _first(wait, ["history_secs"]) > 0.0 else "WAIT P95", "series": [{"values": seen, "tone": ""}], "level": target,
+			"low": "0", "high": secs(_top([seen], target)), "last": secs(seen.back()), "from": ["performance.wait.history[]", "performance.wait.target_secs"]})
+	if actual >= 0.0:
+		var rows := [{"cells": ["SPENT", money(actual)], "tone": ""}]
+		if oracle >= 0.0:
+			rows.append({"cells": ["NEEDED", money(oracle)], "tone": ""})
+		if ceiling > 0.0:
+			rows.append({"cells": ["CEILING", money(ceiling)], "tone": "bad" if actual > ceiling else ""})
+		if wasted >= 0.0:
+			rows.append({"cells": ["WASTE", "%d%%" % roundi(wasted * 100.0)], "tone": "" if wasted <= WASTE_WARN else "warn" if wasted <= WASTE_BAD else "bad"})
+		pages.append({"kind": "table", "title": "$/H", "head": [], "rows": rows, "from": ["performance.money"]})
+	if not pools.is_empty():
+		var signed := []
+		for pool in pools.slice(0, ROWS):
+			signed.append({"name": tag(str(pool.get("name", ""))), "over": maxi(int(_first(pool, ["idle"])), 0), "under": maxi(int(_first(pool, ["short"])), 0)})
+		var overruled := _first(fit, ["overruled"])
+		pages.append({"kind": "signed", "title": "SHORT IDLE" if overruled < 0.0 else "OVERRULED %d" % roundi(overruled), "rows": signed, "from": ["performance.fit.pools[]", "performance.fit.overruled"]})
+	if not shares.is_empty() or millis >= 0.0:
+		var parts := []
+		for key in ["optimal", "limit", "greedy", "fallback"]:
+			parts.append({"name": key, "share": maxf(_first(shares, [key]), 0.0)})
+		var rows := []
+		if millis >= 0.0:
+			rows.append({"cells": ["MS", "%d" % roundi(millis) + ("/%d" % roundi(limit) if limit > 0.0 else "")], "tone": ""})
+		if _first(solve, ["gap"]) >= 0.0:
+			rows.append({"cells": ["GAP", "%.1f%%" % (_first(solve, ["gap"]) * 100.0)], "tone": ""})
+		if _first(solve, ["age_secs"]) >= 0.0:
+			rows.append({"cells": ["AGE", secs(_first(solve, ["age_secs"]))], "tone": ""})
+		pages.append({"kind": "shares", "title": "SOLVES", "parts": parts if not shares.is_empty() else [], "rows": rows, "from": ["performance.solve"]})
 	return pages
 
 
@@ -765,6 +903,15 @@ static func _top(lists: Array, level: float) -> float:
 		for value in list:
 			top = maxf(top, float(value))
 	return top
+
+
+static func _rows(list: Variant) -> Array:
+	var rows := []
+	if list is Array:
+		for row in list:
+			if row is Dictionary:
+				rows.append(row)
+	return rows
 
 
 ## The number of `row` under the first of `keys` it has, -1 without one.

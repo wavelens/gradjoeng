@@ -69,7 +69,7 @@ const GOOD_INK := Color("7dffb0")
 const BAD_INK := Color("ff7a85")
 ## The screens' fields: the money's, the time's and the nodes' in their rings' hues (deeper,
 ## so the pale ink reads on them), the rest in flat colours of their own; the lines on black.
-const FIELDS := {"MNY": Color("5f2fc4"), "TIM": Color("0a6f99"), "NOD": Color("ab2376"), "MTH": Color("1a2a78"), "DMD": Color("1c6e3c"), "ACT": Color("96202a"),
+const FIELDS := {"MNY": Color("5f2fc4"), "TIM": Color("0a6f99"), "NOD": Color("ab2376"), "MTH": Color("1a2a78"), "DMD": Color("1c6e3c"), "PRF": Color("0d4f5c"),
 	"MSG": Color("06070c"), "TGT": Color("6a1a3c")}
 
 enum {HIDDEN, STRIP, FULL}
@@ -372,6 +372,10 @@ func _page(rect: Rect2, label: String, page: Dictionary, ink: Color, field: Colo
 			_lines(body, page, ink, bound)
 		"target":
 			_target(body, page, ink, bound)
+		"signed":
+			_signed(body, page, ink, bound)
+		"shares":
+			_shares(body, page, ink, bound)
 
 
 ## The label card: the label large, spaced to the screen's width, just under the middle, and
@@ -383,7 +387,7 @@ func _card(rect: Rect2, label: String, page: Dictionary, ink: Color) -> void:
 	for index in _built(label.length()):
 		_text(label[index], Vector2(rect.position.x + 8.0 + index * step, base), -1.0, ink, CARD, true)
 	if not str(page["figure"]).is_empty():
-		_text(SolverConsole.counted(page["figure"], _build), Vector2(rect.position.x + 5.0, base - CARD - 1.0), rect.size.x - 8.0, ink, TEXT)
+		_text(SolverConsole.counted(page["figure"], _build), Vector2(rect.position.x + 5.0, base - CARD - 1.0), rect.size.x - 8.0, tone_ink(page.get("tone", ""), ink, false), TEXT, page.has("tone"))
 
 
 static func _row_height(body: Rect2, rows: int) -> float:
@@ -406,6 +410,10 @@ func _bars(body: Rect2, page: Dictionary, ink: Color, bound: bool) -> void:
 		_text(SolverConsole.counted(row["text"], _build), Vector2(body.position.x, top + height - 3.0), body.size.x, color, TEXT, false, HORIZONTAL_ALIGNMENT_RIGHT)
 		var track := Rect2(body.position.x + NAME, top + 2.0, body.size.x - NAME - figure - 3.0, height - 5.0)
 		_gauge(track, row["share"] * _build if row["share"] >= 0.0 else -1.0, row["mark"] if _build >= 1.0 else -1.0, color, color == _field)
+		if float(row.get("limit", -1.0)) >= 0.0:  # where the measure's limit is on the band: a stroke under and over it
+			var at := _px(Vector2(track.position.x + track.size.x * float(row["limit"]), track.position.y - 2.0))
+			draw_rect(Rect2(at, Vector2(stroke(), 2.0)), ink)
+			draw_rect(Rect2(Vector2(at.x, _px(Vector2(0.0, track.end.y)).y), Vector2(stroke(), 2.0)), ink)
 
 
 func _gauge(track: Rect2, share: float, mark: float, color: Color, inverse: bool = false) -> void:
@@ -663,6 +671,61 @@ func _lamps(body: Rect2, page: Dictionary, ink: Color) -> void:
 		for lamp in row["lamps"].size():
 			_box(Rect2(body.position.x + NAME + 3.0 + lamp * 22.0, top + 2.0, 13.0, height - 4.0), color if row["lamps"][lamp] else Color(color, 0.6), row["lamps"][lamp])
 		_text(row["cells"][1], Vector2(body.position.x, top + height - 2.0), body.size.x, color, TEXT, false, HORIZONTAL_ALIGNMENT_RIGHT)
+
+
+## Rows of a name and a bar from a middle line: to the right what a pool had too many of
+## (amber), to the left what it was short of (red), with the two counts at the row's ends;
+## both of the most any row has.
+func _signed(body: Rect2, page: Dictionary, ink: Color, bound: bool) -> void:
+	var rows: Array = page["rows"]
+	var height := _row_height(body, rows.size())
+	var most := 1
+	for row in rows:
+		most = maxi(most, maxi(int(row["over"]), int(row["under"])))
+	var figure := wide("000")
+	var left := body.position.x + NAME + figure + 2.0
+	var right := body.end.x - figure - 2.0
+	var middle := _px(Vector2((left + right) * 0.5, 0.0)).x
+	var half := (right - left) * 0.5 - 1.0
+	draw_rect(Rect2(middle, body.position.y, stroke(), height * rows.size() - 2.0), ink)
+	for index in _built(rows.size()):
+		var row: Dictionary = rows[index]
+		var top := body.position.y + index * height
+		_text(row["name"], Vector2(body.position.x, top + height - 3.0), NAME, ink, TEXT, true)
+		var under := int(row["under"])
+		var over := int(row["over"])
+		if under > 0:
+			var length := maxf(roundf(half * under / most * _build), 1.0)
+			draw_rect(Rect2(middle - length, top + 2.0, length, height - 5.0), tone_ink("bad", ink, bound))
+		if over > 0:
+			var length := maxf(roundf(half * over / most * _build), 1.0)
+			draw_rect(Rect2(middle + stroke(), top + 2.0, length, height - 5.0), tone_ink("warn", ink, bound))
+		_text("%d" % under, Vector2(body.position.x + NAME, top + height - 3.0), figure, tone_ink("bad", ink, bound) if under > 0 else Color(ink, 0.75), TEXT)
+		_text("%d" % over, Vector2(body.end.x - figure, top + height - 3.0), figure, tone_ink("warn", ink, bound) if over > 0 else Color(ink, 0.75), TEXT, false, HORIZONTAL_ALIGNMENT_RIGHT)
+
+
+## One bar shared out among the parts by their shares (the first solid, the next ones in
+## amber, hatched and red, in the page's order), and rows of figures under it.
+func _shares(body: Rect2, page: Dictionary, ink: Color, bound: bool) -> void:
+	var parts: Array = page["parts"]
+	var total := 0.0
+	for part in parts:
+		total += float(part["share"])
+	var y := body.position.y
+	if total > 0.0:
+		var x := body.position.x
+		var tones := [ink, tone_ink("warn", ink, bound), Color(ink, 0.5), tone_ink("bad", ink, bound)]
+		for index in parts.size():
+			var length := roundf(body.size.x * float(parts[index]["share"]) / total * _build)
+			if length >= 1.0:
+				draw_rect(Rect2(x, y + 1.0, maxf(length - 1.0, 1.0), 7.0), tones[index % tones.size()])
+			x += length
+		y += 11.0
+	var rows: Array = page["rows"]
+	var height := minf(floorf((body.end.y - y) / maxi(rows.size(), 3)), 12.0)
+	var layout := column_places(rows.map(func(row: Dictionary) -> Array: return row["cells"]), body.size.x, func(text: String) -> float: return wide(text), COLUMN_GAP, func(text: String) -> float: return wide(text, TEXT, true))
+	for index in _built(rows.size()) if not rows.is_empty() else 0:
+		_cells(rows[index]["cells"], layout, body.position.x, y + index * height, height, tone_ink(rows[index]["tone"], ink, bound), index)
 
 
 ## The node under each reticle of the scene, a block each, in flat strokes of the screen's one

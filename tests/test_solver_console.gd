@@ -65,13 +65,13 @@ func test_there_are_eight_screens_and_a_feed_without_a_plan_lights_none() -> voi
 	check(console.screens().all(func(row: Dictionary) -> bool: return row["state"] == "dark" and row["pages"].is_empty()), "every screen is dark")
 	check(console.observe(plan(), 1.0) and not console.observe(plan(), 2.0), "a plan is new once")
 	equal(console.plans, 1)
-	equal(console.screens().map(func(row: Dictionary) -> String: return row["state"]), ["", "", "", "", "", "", "dark", ""], "no lines: that screen stays dark; no reticle: the target's keeps its card")
+	equal(console.screens().map(func(row: Dictionary) -> String: return row["state"]), ["", "", "", "", "", "dark", "dark", ""], "no lines: that screen stays dark; no reticle: the target's keeps its card")
 	console.observe(null, 3.0)
 	check(console.screens().slice(0, 6).all(func(row: Dictionary) -> bool: return row["state"] == "dark"), "the planner gone from the feed: dark again")
 
 
 func test_every_lit_screen_opens_with_its_label_card_and_every_page_names_its_fields() -> void:
-	var console := seen([plan("a"), plan("b", {"trace": {"gap": 0.5}})])
+	var console := seen([plan("a"), plan("b", {"trace": {"gap": 0.5}, "performance": measured()})])
 	console.say("solver  plan  keep 2", "info")
 	for row in console.screens():
 		equal([row["pages"][0]["kind"], row["pages"][0]["title"]], ["card", row["label"]])
@@ -146,13 +146,12 @@ func test_the_demand_screen_is_the_jobs_the_scalers_and_the_work() -> void:
 
 func test_the_acting_screen_is_the_writes_and_remembers_the_last_one() -> void:
 	var console := seen([plan()])
-	equal(screen(console, "ACT")["pages"][0]["figure"], "ACT", "the card: the planner's mode")
-	var lamps := page(console, "ACT", "SCALERS")
+	var lamps := page(console, "DMD", "WRITES")
 	equal([lamps["head"], lamps["rows"].map(func(row: Dictionary) -> Array: return [row["cells"], row["lamps"]])], [["ACT", "WRT", "NODES"], [[["X86", "6>5"], [true, true]]]], "the workers' row says nothing of an autoscaler")
-	equal(cells(page(console, "ACT", "LAST WRITE")), [["X86", "00:00:30", "6>5"]])
+	equal(cells(page(console, "DMD", "LAST WRITE")), [["X86", "00:00:30", "6>5"]])
 	console.observe(plan("2026-01-01T00:01:00Z", {}, {}, {"wrote": false, "nodes_now": 5, "release": 0}), 60.0)
-	equal([page(console, "ACT", "SCALERS")["rows"][0]["lamps"], cells(page(console, "ACT", "LAST WRITE"))], [[true, false], [["X86", "00:00:30", "6>5"]]], "the last write stays")
-	equal(screen(seen([plan("a", {}, {}, {"acting": null})]), "ACT")["state"], "dark", "no pool says acting: dark")
+	equal([page(console, "DMD", "WRITES")["rows"][0]["lamps"], cells(page(console, "DMD", "LAST WRITE"))], [[true, false], [["X86", "00:00:30", "6>5"]]], "the last write stays")
+	check(page(seen([plan("a", {}, {}, {"acting": null})]), "DMD", "WRITES").is_empty(), "no pool says acting: no such page")
 
 
 func test_the_message_screen_carries_the_lines_as_they_are_newest_first() -> void:
@@ -185,7 +184,7 @@ func test_a_bound_screen_is_amber_and_a_plan_for_the_better_flashes() -> void:
 	console.observe(plan("c", {}, {"planned_per_hour": 5.0, "horizon_secs": 300.0}, {"wrote": false}), 60.0)
 	equal(console.flashes, {}, "the same numbers again: nothing")
 	console.observe(plan("d", {"method": "greedy", "unplaced_work": [{"architecture": "x", "cpus_milli": 1, "memory_mb": 1, "secs": 1.0, "jobs": 3}]}, {"planned_per_hour": 9.0, "horizon_secs": 400.0}), 90.0)
-	equal(console.flashes.keys(), ["ACT"], "a dearer, slower plan flashes only for its write")
+	equal(console.flashes.keys(), ["DMD"], "a dearer, slower plan flashes only for its write")
 	console.observe(plan("e", {}, {"planned_per_hour": 9.0, "horizon_secs": 400.0}, {"wrote": false}), 120.0)
 	equal(console.flashes.keys(), ["NOD", "MTH"], "the work placed again, the exact method again")
 
@@ -262,7 +261,7 @@ func test_a_plan_without_pools_is_one_row_of_its_own_numbers() -> void:
 	var console := seen([plan("a", {"pools": []})])
 	equal(cells(page(console, "MNY", "$/H")), [["PLA", "20.00", "10.00", "100"]])
 	equal(cells(page(console, "TIM", "SECONDS")), [["PLA", "600", "600", "--"]])
-	equal(screen(console, "ACT")["state"], "dark")
+	equal(screen(console, "PRF")["state"], "dark", "no performance in the feed: that screen is dark")
 
 
 func test_the_block_gives_way_to_a_strip_and_the_strip_to_nothing() -> void:
@@ -287,11 +286,11 @@ func test_the_panel_places_itself_under_the_tab_and_follows_the_console() -> voi
 	panel.console = seen([plan()])
 	panel.place(Vector2(1152.0, 720.0), 1.0, 34.0, 0.0, 300.0)
 	equal([panel.visible, panel.mode(), panel.position, panel.size], [true, SolverConsolePanel.FULL, Vector2(1152.0 - 10.0 - SolverConsolePanel.full_size().x, 34.0), SolverConsolePanel.full_size()])
-	equal(panel.debug_line(), "mode=2 MNY:1b1 TIM:0 NOD:0 MTH:0 DMD:0 ACT:0 MSG:- TGT:0", "as the plan lands: the first screen builds its page, the others wait their turn")
+	equal(panel.debug_line(), "mode=2 MNY:1b1 TIM:0 NOD:0 MTH:0 DMD:0 PRF:- MSG:- TGT:0", "as the plan lands: the first screen builds its page, the others wait their turn")
 	panel.place(Vector2(1152.0, 720.0), 0.7, 34.0, 0.0, 200.0)
 	check(panel.mode() == SolverConsolePanel.STRIP and panel.size.is_equal_approx(SolverConsolePanel.strip_size()), "the strip: %s" % panel.size)
 	Calm.on = true
-	equal(panel.debug_line(), "mode=1 MNY:1 TIM:1 NOD:1 MTH:1 DMD:1 ACT:1 MSG:- TGT:0", "a still screen: every screen is on the plan's page at once, whole")
+	equal(panel.debug_line(), "mode=1 MNY:1 TIM:1 NOD:1 MTH:1 DMD:1 PRF:- MSG:- TGT:0", "a still screen: every screen is on the plan's page at once, whole")
 	Calm.on = false
 	panel.wanted = false
 	panel.place(Vector2(1152.0, 720.0), 1.0, 34.0, 0.0, 300.0)
@@ -350,7 +349,7 @@ func test_a_tables_figures_never_touch_and_a_long_name_is_cut_before_them() -> v
 	var layout: Dictionary = SolverConsolePanel.column_places([types["head"]] + cells(types), 79.0, letters, 4.0)
 	equal([Array(layout["rights"]), layout["name"], SolverConsolePanel.clip("c7i.metal-24xl", layout["name"], letters)], [[23.0, 39.0, 59.0, 79.0], 23.0, "c7i.…"], "the figures keep their columns, the name gives way")
 	equal([SolverConsolePanel.clip("abc", 12.0, letters), SolverConsolePanel.clip("abcdef", 4.0, letters), SolverConsolePanel.clip("abcdef", 100.0, letters)], ["abc", "", "abcdef"])
-	equal(page(console, "ACT", "SCALERS")["rows"][0]["cells"], ["X86", "126>131"])
+	equal(page(console, "DMD", "WRITES")["rows"][0]["cells"], ["X86", "126>131"])
 
 
 func test_the_panel_steps_through_a_plans_changes_and_a_still_screen_marks_them_at_once() -> void:
@@ -518,3 +517,57 @@ func test_a_changed_things_mark_stands_clear_of_its_letters_and_of_the_next_colu
 	for column in range(1, 3):
 		check(rights[column + 1] - letters.call(["", "ACT", "WRT", "NODES"][column + 1]) - rights[column] >= SolverConsolePanel.COLUMN_GAP - 0.001, "the gap is kept between two columns")
 	check(SolverConsolePanel.GUTTER >= SolverConsolePanel.MARK_CLEAR + SolverConsolePanel.MARK.x + 2.0, "the gutter holds a mark with room to spare")
+
+
+## What a feed measures of a planner that does well, in round numbers.
+static func measured(change: Dictionary = {}) -> Dictionary:
+	var performance := {"window_secs": 3600,
+		"wait": {"target_secs": 600.0, "p50_secs": 60.0, "p95_secs": 300.0, "jobs": 180, "history_secs": 21600, "history": [{"at": "a", "p95_secs": 200.0}, {"at": "b", "p95_secs": 400.0}, {"at": "c", "p95_secs": 300.0}]},
+		"money": {"actual_per_hour": 40.0, "ceiling_per_hour": 100.0, "oracle_per_hour": 32.0},
+		"fit": {"pools": [{"name": "workers", "busy": 4, "idle": 1, "short": 0}, {"name": "hosts/x86_64-linux", "busy": 6, "idle": 2, "short": 0}], "overruled": 3, "plans": 120},
+		"solve": {"millis": 40.0, "limit_millis": 5000.0, "gap": 0.0, "age_secs": 12.0, "shares": {"optimal": 0.9, "limit": 0.05, "greedy": 0.05, "fallback": 0.0}}}
+	for key in change:
+		if change[key] == null:
+			performance.erase(key)
+		else:
+			performance[key].merge(change[key], true)
+	return performance
+
+
+func test_the_verdict_on_the_planner_follows_the_wait_the_spend_and_the_fit() -> void:
+	equal(SolverConsole.verdict(measured()), {"word": "WELL", "driver": "", "tone": "good"})
+	equal(SolverConsole.verdict(measured({"wait": {"p95_secs": 900.0}})), {"word": "SLOW", "driver": "WAIT", "tone": "bad"}, "jobs waited longer than the target")
+	equal(SolverConsole.verdict(measured({"fit": {"pools": [{"name": "workers", "busy": 4, "idle": 0, "short": 2}]}})), {"word": "SLOW", "driver": "FIT", "tone": "bad"}, "a pool short of nodes")
+	equal(SolverConsole.verdict(measured({"money": {"oracle_per_hour": 10.0}})), {"word": "COSTLY", "driver": "MNY", "tone": "warn"}, "three quarters of the spend bought nothing")
+	equal(SolverConsole.verdict(measured({"money": {"actual_per_hour": 120.0, "oracle_per_hour": 110.0}})), {"word": "COSTLY", "driver": "MNY", "tone": "warn"}, "over the ceiling")
+	equal(SolverConsole.verdict(measured({"fit": {"pools": [{"name": "workers", "busy": 2, "idle": 5, "short": 0}]}})), {"word": "COSTLY", "driver": "FIT", "tone": "warn"}, "more nodes idle than at work")
+	equal(SolverConsole.verdict(measured({"wait": {"p95_secs": 900.0}, "money": {"oracle_per_hour": 10.0}})), {"word": "SLOW", "driver": "WAIT", "tone": "bad"}, "slow comes before costly")
+	equal(SolverConsole.verdict({"solve": {"millis": 5.0}}), {"word": "NO DATA", "driver": "", "tone": "dim"}, "the solver's own health is no verdict on its job")
+	equal(SolverConsole.verdict(measured({"wait": null, "money": null})), {"word": "WELL", "driver": "", "tone": "good"}, "what is measured decides")
+	equal([SolverConsole.waste({"actual_per_hour": 40.0, "oracle_per_hour": 32.0}), SolverConsole.waste({"actual_per_hour": 40.0}), SolverConsole.waste({"actual_per_hour": 0.0, "oracle_per_hour": 0.0})], [0.2, -1.0, -1.0])
+
+
+func test_the_performance_screen_shows_each_measure_and_says_no_data_where_the_feed_has_none() -> void:
+	check(screen(seen([plan()]), "PRF")["state"] == "dark", "a feed without the section: dark")
+	var console := seen([plan("a", {"performance": measured()})])
+	equal([screen(console, "PRF")["pages"][0]["figure"], screen(console, "PRF")["pages"][0]["tone"]], ["WELL", "good"], "the card is the verdict")
+	var bands: Array = page(console, "PRF", "WELL")["rows"]
+	equal(bands.map(func(row: Dictionary) -> Array: return [row["name"], row["share"], row["mark"], row["text"], row["tone"]]),
+		[["WAIT", 0.25, 0.05, "300S", "good"], ["MNY", 0.4, 0.32, "20%", "good"], ["FIT", 10.0 / 13.0, -1.0, "+3 -0", "good"], ["SLV", 0.008, -1.0, "40MS", "good"]],
+		"the wait of twice its target with the median, the spend of its ceiling with what was needed, the nodes at work of all, the solve's time of its limit")
+	equal(bands[0]["limit"], 0.5, "the target stands half way along the wait's band")
+	var plot := page(console, "PRF", "WAIT P95 6H")
+	equal([plot["series"][0]["values"], plot["level"], plot["last"]], [[200.0, 400.0, 300.0], 600.0, "300S"])
+	equal(cells(page(console, "PRF", "$/H")), [["SPENT", "$40.00"], ["NEEDED", "$32.00"], ["CEILING", "$100"], ["WASTE", "20%"]])
+	equal(page(console, "PRF", "OVERRULED 3")["rows"], [{"name": "WOR", "over": 1, "under": 0}, {"name": "X86", "over": 2, "under": 0}])
+	var solves := page(console, "PRF", "SOLVES")
+	equal([solves["parts"].map(func(part: Dictionary) -> Array: return [part["name"], part["share"]]), cells(solves)],
+		[[["optimal", 0.9], ["limit", 0.05], ["greedy", 0.05], ["fallback", 0.0]], [["MS", "40/5000"], ["GAP", "0.0%"], ["AGE", "12S"]]])
+	var bad := seen([plan("a", {"performance": measured({"wait": {"p95_secs": 1500.0}, "money": {"oracle_per_hour": 10.0}, "fit": {"pools": [{"name": "workers", "busy": 4, "idle": 0, "short": 2}]}, "solve": {"millis": 5000.0}})})])
+	equal(page(bad, "PRF", "SLOW")["rows"].map(func(row: Dictionary) -> Array: return [row["text"], row["tone"]]), [["1500S", "bad"], ["75%", "bad"], ["+0 -2", "bad"], ["5000MS", "bad"]], "every measure in the tone of how it stands")
+	equal(page(bad, "PRF", "OVERRULED 3")["rows"], [{"name": "WOR", "over": 0, "under": 2}])
+	var bare := seen([plan("a", {"performance": {"money": {"actual_per_hour": 40.0}}})])
+	equal(page(bare, "PRF", "NO DATA")["rows"].map(func(row: Dictionary) -> Array: return [row["name"], row["share"], row["text"], row["tone"]]),
+		[["WAIT", -1.0, "--", "dim"], ["MNY", 1.0, "$40.00", "good"], ["FIT", -1.0, "--", "dim"], ["SLV", -1.0, "--", "dim"]], "a measure the feed does not have is no data, never a number")
+	equal(screen(bare, "PRF")["pages"].map(func(sheet: Dictionary) -> String: return sheet["kind"]), ["card", "bars", "table"], "and has no page of its own")
+	equal(screen(seen([plan("a", {"performance": {"solve": {"millis": 9.0}}})]), "PRF")["pages"][0]["figure"], "NO DATA")

@@ -320,6 +320,9 @@ var _started := false
 var _caches := {}
 var _fewer := [0, 0]
 var _solver := {}
+## Plans made, and the last plans' horizons, for the planner's performance (_performance).
+var _plans := 0
+var _horizons := []
 var _resize := ""
 var _method := "exact"
 var _substitutions: Array[Dictionary] = []
@@ -1334,6 +1337,11 @@ func _plan(act: bool) -> void:
 	_solver["considered"] = {"workers": {"cpu": snappedf(busy_share, 0.01), "memory": snappedf(busy_share * 0.7, 0.01),
 		"binding": "ceiling" if binds else "capacity" if not unplaced.is_empty() else "time" if horizon >= TARGET_SECS else "", "horizons": _tried(horizon, planned, binds)}}
 	_solver["trace"] = _trace(maxf(actual, planned), planned, other_planned, outstanding)
+	_plans += 1
+	_horizons.append({"at": _stamp(), "p95_secs": horizon})
+	if _horizons.size() > 24:
+		_horizons.pop_front()
+	_solver["performance"] = _performance(_solver, _horizons, _plans, int(stats["fallback"]), int(stats["ceiling"]))
 	_note_resize(types)
 	if not act:
 		return
@@ -1365,6 +1373,34 @@ func _plan(act: bool) -> void:
 static func _horizon(longest: float, load: float, cores: int, binds: bool, target: float = TARGET_SECS) -> float:
 	var secs := maxf(longest, 15.0) * 1.25 + load / maxi(cores, 1)
 	return snappedf(target * 1.5 if binds else clampf(secs, 15.0, target), 0.1)
+
+
+## How well the demo's planner does, made up from its own plan (the plan's `performance`): the
+## wait is the plan's horizon against the target (the median two fifths of it), with the last
+## plans' horizons as its history; the money is the pools' spend against their ceilings, and
+## the least that would have done the work is the spend of the nodes that hold work; a pool's
+## idle nodes are the ones that hold no work and it is short of the nodes the plan adds while
+## work waits; the plans a ceiling held count as overruled; the solve's time is the trace's,
+## its limit five seconds, and the shares are of the plans made so far.
+static func _performance(plan: Dictionary, waits: Array, plans: int, fallbacks: int, held_back: int) -> Dictionary:
+	var actual := 0.0
+	var ceiling := 0.0
+	var needed := 0.0
+	var pools := []
+	for pool in plan["pools"]:
+		var nodes := int(pool["nodes_now"])
+		var busy := mini(int(pool.get("held", 0)), nodes)
+		actual += float(pool["actual_per_hour"])
+		needed += float(pool["actual_per_hour"]) * busy / nodes if nodes > 0 else 0.0
+		pools.append({"name": pool["name"], "busy": busy, "idle": nodes - busy, "short": int(pool["add"]) if int(pool.get("jobs", 0)) > busy else 0})
+	ceiling = float(plan["ceiling_per_hour"])
+	var trace: Dictionary = plan["trace"]
+	var greedy := float(fallbacks) / maxi(plans, 1)
+	return {"window_secs": 3600,
+		"wait": {"target_secs": TARGET_SECS, "p50_secs": snappedf(float(plan["horizon_secs"]) * 0.4, 0.1), "p95_secs": plan["horizon_secs"], "jobs": plans, "history_secs": 24 * PLAN_EVERY, "history": waits.duplicate(true)},
+		"money": {"actual_per_hour": snappedf(actual, 0.01), "ceiling_per_hour": ceiling, "oracle_per_hour": snappedf(needed, 0.01)},
+		"fit": {"pools": pools, "overruled": held_back, "plans": plans},
+		"solve": {"millis": trace["incumbents"].back()["millis"], "limit_millis": 5000, "gap": trace["gap"], "age_secs": 0, "shares": {"optimal": snappedf(1.0 - greedy, 0.001), "limit": 0.0, "greedy": snappedf(greedy, 0.001), "fallback": 0.0}}}
 
 
 ## The solve's trace the demo's planner makes up for its workers (the plan's `trace`): the
