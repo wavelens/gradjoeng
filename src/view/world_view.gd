@@ -34,7 +34,7 @@ const RING := 1.0
 const ORBIT_SEGMENTS := 128
 const FLARE_SEGMENTS := 32
 const ORBIT_WIDTH := 0.035
-const WORKER_RADIUS := 1.2
+const WORKER_RADIUS := Bodies.WORKER_BODY
 const PROXY_ASTEROID_RADIUS := 1.5
 const PROXY_ASTEROID_SPIN_SPEED := 0.25
 ## An evaluation draws a trail behind each dot only up to BUILD_TRAILS dots, and at most
@@ -183,6 +183,8 @@ var queue_bodies: QueueBodies = null
 var merge_queues: MergeQueues = null
 var wormhole := WormholeView.new()
 var eye := Vector3.ZERO
+## The server's radius in the frame being drawn (World.sun_radius).
+var sun_radius := World.SUN_RADIUS
 ## The tree view: the same bodies without the flash (no glow, comets, trails, sparks,
 ## prominences, sky or lens), two-tone discs in muted colours, no labels of its own (the
 ## TreeOverlay carries them); the bodies' positions, radii and the dressing (orbit rings, links,
@@ -339,6 +341,7 @@ func set_origin(at: Vector3) -> void:
 
 func draw(world: World, p_eye: Vector3, moons: FleetMoons = null) -> void:
 	eye = p_eye
+	sun_radius = world.sun_radius()
 	ring_callouts.clear()
 	glows.begin()
 	bodies.begin()
@@ -654,7 +657,7 @@ func _federation(world: World) -> void:
 	var shown := SolverShow.smooth(federation.presence) * dressing
 	var wire := Palette.SOLVER_WIRE
 	var sun_tone: Color = Palette.KINDS["sun"]
-	var cache_at := centre + Vector3.UP * World.SUN_RADIUS * 3.0
+	var cache_at := centre + Vector3.UP * sun_radius * 3.0
 	for cache in world.caches.values():
 		if federation.cache.is_empty() or world.cache_label(cache) == federation.cache:
 			cache_at = cache.position
@@ -729,9 +732,9 @@ func _federation(world: World) -> void:
 			_solver_segment(mark_at, mark_at + right * size * 0.28, mark, mark, _solver_line * 1.6)
 		# the spoke to the dispatcher and the statistics that go along it
 		var out := at - centre
-		if out.length() <= World.SUN_RADIUS * 2.2:
+		if out.length() <= sun_radius * 2.2:
 			continue
-		var hub := centre + out.normalized() * World.SUN_RADIUS * 2.15
+		var hub := centre + out.normalized() * sun_radius * 2.15
 		var rim := at - out.normalized() * size * 1.5
 		if lost > 0.5:
 			_broken_link(hub, rim, 0.55 * level)
@@ -749,7 +752,7 @@ func _federation(world: World) -> void:
 		if along < 0.0 or spot == null or not cores.has(spot.id):
 			continue
 		var pushing: bool = flight.kind == FederationShow.PUSH
-		var start: Vector3 = cores[spot.id] if pushing else centre + (spot.position - centre).normalized() * World.SUN_RADIUS * 1.1
+		var start: Vector3 = cores[spot.id] if pushing else centre + (spot.position - centre).normalized() * sun_radius * 1.1
 		var end: Vector3 = cache_at if pushing else cores[spot.id]
 		var span := end - start
 		var control := (start + end) / 2.0 + span.cross(Vector3.UP) * flight.bend + Vector3.UP * absf(flight.bend) * span.length() * 0.5
@@ -913,8 +916,8 @@ func _solver(world: World) -> void:
 	var core := minf(SOLVER_HOME * breath + solver.flash(now, 0.0) * strength * 0.4, 1.0)
 	var lean := solver.lean_at(now)
 	var k := _solver_line / SOLVER_LINE
-	_solver_line = solver_line(maxf(eye.distance_to(centre) - World.SUN_RADIUS * 1.1, 1.0))
-	var dial: float = World.SUN_RADIUS * SOLVER_RINGS[SolverShow.TIME] * SOLVER_DIAL
+	_solver_line = solver_line(maxf(eye.distance_to(centre) - sun_radius * 1.1, 1.0))
+	var dial: float = sun_radius * SOLVER_RINGS[SolverShow.TIME] * SOLVER_DIAL
 	var face := dial_frame(centre, eye, dial_facing)
 	var apart := 1.0 + SOLVER_APART * clampf(lean / SolverShow.LEAN, 0.0, 1.0)
 	var sweep := host_mesh(_screen_fx)
@@ -925,7 +928,7 @@ func _solver(world: World) -> void:
 	hub.material_override.set_shader_parameter("exposure", SHOW_EXPOSURE)
 	for pass_ in 2:  # a dark stroke under each line, then the line: it reads over the white a busy sun adds up to
 		for ring in SolverShow.RINGS:
-			var radius: float = World.SUN_RADIUS * SOLVER_RINGS[ring] * (apart if ring == SolverShow.TIME else 1.0)
+			var radius: float = sun_radius * SOLVER_RINGS[ring] * (apart if ring == SolverShow.TIME else 1.0)
 			var plane := ring_frame(face, ring, SolverShow.tilt_shown(solver.tumble_at(ring, now), sweep))
 			var phase := solver.spin_at(ring, now) if sweep > 0.0 else ring_turn(ring, solver.turn(now))
 			var ring_tone: Color = SOLVER_RING_TONES[ring]
@@ -965,9 +968,9 @@ func _solver(world: World) -> void:
 		if weight <= 0.0:
 			continue
 		var at: Vector3 = worker.position
-		if at.distance_to(centre) < World.SUN_RADIUS * 3.0:
+		if at.distance_to(centre) < sun_radius * 3.0:
 			continue  # not a planet on its ring yet (a worker still at the sun): nothing of the planner is drawn on the sun
-		vertices.append({"id": id, "at": at, "mark": solver.marks[id], "weight": weight, "size": WORKER_RADIUS, "angle": fposmod(atan2(at.z - centre.z, at.x - centre.x), TAU)})
+		vertices.append({"id": id, "at": at, "mark": solver.marks[id], "weight": weight, "size": worker_radius(worker), "angle": fposmod(atan2(at.z - centre.z, at.x - centre.x), TAU)})
 	vertices.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["angle"] < b["angle"])
 	var rest := SOLVER_REST * breath
 	for vertex in vertices:
@@ -978,8 +981,8 @@ func _solver(world: World) -> void:
 		if length <= 0.001:
 			continue
 		var along := out / length
-		var from := centre + along * World.SUN_RADIUS * SOLVER_HEX[1]
-		var to := at - along * WORKER_RADIUS * 1.7
+		var from := centre + along * sun_radius * SOLVER_HEX[1]
+		var to := at - along * float(vertex["size"]) * 1.7
 		var pieces := 8
 		for piece in pieces:
 			var u0 := float(piece) / pieces
@@ -998,20 +1001,20 @@ func _solver(world: World) -> void:
 		var weight: float = vertex["weight"] * level
 		if mark.release > 0.0:
 			released.append(vertex)
-			_solver_release(at, SolverShow.smooth(mark.release) * weight, now, vertex["angle"])
+			_solver_release(at, SolverShow.smooth(mark.release) * weight, now, vertex["angle"], vertex["size"])
 		if mark.ahead > 0.0:
 			var ahead := _ink(Palette.SOLVER_ADD, 0.5 * SolverShow.smooth(mark.ahead) * weight * (0.8 + 0.2 * sin(Calm.beat(now) * 2.0 + vertex["angle"])))
-			_solver_circle(at, WORKER_RADIUS * 1.75, ahead, _solver_line, 28)
+			_solver_circle(at, float(vertex["size"]) * 1.75, ahead, _solver_line, 28)
 	var keys := solver.ghosts.keys()
 	keys.sort()
 	var fed := {}
-	var hub := World.SUN_RADIUS * SOLVER_HEX[1]
+	var hub := sun_radius * SOLVER_HEX[1]
 	for index in keys.size():
 		var ghost: SolverShow.Ghost = solver.ghosts[keys[index]]
 		if not ghost.placed:
 			continue
 		var shown := SolverShow.smooth(ghost.alpha) * level
-		_solver_ghost(ghost, shown, now)
+		_solver_ghost(ghost, shown, now, WORKER_RADIUS * InstanceSize.of(ghost.instance_type))
 		if released.is_empty():
 			var toward := (ghost.position - centre) * Vector3(1.0, 0.0, 1.0)
 			_solver_arc(centre + toward.normalized() * hub, ghost.position, 7.0, tone, Palette.SOLVER_ADD, shown, now, ghost.seed)
@@ -1055,7 +1058,7 @@ func _solver_machine(world: World, vertices: Array, level: float, k: float) -> v
 	var centre := World.server_position()
 	var wire := Palette.SOLVER_WIRE
 	var scale := clampf(k, 1.0, 3.5)
-	var orbit: float = World.SUN_RADIUS * SOLVER_HEX[1] * 1.55
+	var orbit: float = sun_radius * SOLVER_HEX[1] * 1.55
 	var names := solver.tokens.keys()
 	names.sort()
 	var seats := {}
@@ -1091,7 +1094,7 @@ func _solver_machine(world: World, vertices: Array, level: float, k: float) -> v
 		var mark: SolverShow.Mark = vertex["mark"]
 		if mark.shift == 0 or not mark.wants_release:
 			continue
-		var frame := host_frame(vertex["at"], eye)
+		var frame := moon_frame(vertex["at"], eye, vertex.get("size", WORKER_RADIUS))
 		var half: float = frame["half"]
 		_solver_line = solver_line(eye.distance_to(vertex["at"]))
 		_solver_chevrons(vertex["at"] - frame["right"] * half * 1.45, frame["right"], frame["up"], half * 0.34, mark.shift, level * vertex["weight"])
@@ -1103,7 +1106,7 @@ func _solver_machine(world: World, vertices: Array, level: float, k: float) -> v
 		return
 	# the work beyond the packets shown: one bar at the dial, a mark for each step of how much
 	for index in solver.hidden():
-		var spot := centre + Vector3(-1.0, 0.0, 0.0) * World.SUN_RADIUS * SOLVER_HEX[1] * 1.3 + Vector3(0.0, 0.0, (index - 1.5) * 0.5 * scale)
+		var spot := centre + Vector3(-1.0, 0.0, 0.0) * sun_radius * SOLVER_HEX[1] * 1.3 + Vector3(0.0, 0.0, (index - 1.5) * 0.5 * scale)
 		_solver_segment(spot, spot + Vector3(-0.9 * scale, 0.0, 0.0), _ink(wire, level * 1.2), _ink(wire, level * 1.2), _solver_line * 1.6)
 	# the packets
 	var keys := solver.packets.keys()
@@ -1121,7 +1124,7 @@ func _solver_machine(world: World, vertices: Array, level: float, k: float) -> v
 			var a := (unplaced + 0.5) * TAU / SolverShow.CLICKS
 			unplaced += 1
 			if Calm.on or fposmod(now + packet.seed, 0.6) < 0.3:
-				_solver_square(centre + Vector3(cos(a), 0.0, sin(a)) * World.SUN_RADIUS * SOLVER_HEX[1] * 1.3, half, _ink(Palette.SOLVER_RELEASE, level * 1.5), _solver_line * 1.6)
+				_solver_square(centre + Vector3(cos(a), 0.0, sin(a)) * sun_radius * SOLVER_HEX[1] * 1.3, half, _ink(Palette.SOLVER_RELEASE, level * 1.5), _solver_line * 1.6)
 			continue
 		var phase := SolverShow.round_of(packet, now)
 		var seat: Vector3 = seats.get(packet.instance_type, centre + Vector3(cos(packet.seed * TAU), 0.0, sin(packet.seed * TAU)) * orbit)
@@ -1212,7 +1215,7 @@ func _solver_scan(ring: Array, scanned: Dictionary, since: float, lit: int, leve
 	_solver_reticle(at, moon_frame(at, eye, size), scanned["mark"], since, lit, shown)
 	var lines := _ink(Palette.SOLVER_WIRE.lerp(Color.WHITE, 0.45), shown * 1.3)
 	var out := at - centre
-	var home: float = World.SUN_RADIUS * SOLVER_HEX[1]
+	var home: float = sun_radius * SOLVER_HEX[1]
 	if out.length() > home + size * 1.7:
 		_solver_segment(centre + out.normalized() * home, at - out.normalized() * size * 1.7, lines, lines, _solver_line * 1.8)
 	var place := ring.find(scanned)
@@ -1301,9 +1304,10 @@ func _solver_hosts(world: World, moons: FleetMoons) -> void:
 			continue
 		var shown: float = SolverShow.smooth(ghost.alpha) * level * solver.host_strength(ghost.pool, HOST_ADVICE)
 		_solver_line = solver_line(eye.distance_to(ghost.position))
-		_solver_ghost(ghost, shown, now, WORKER_RADIUS * HOST_GHOST)
+		var ghost_body: float = WORKER_RADIUS * HOST_GHOST * InstanceSize.of(ghost.instance_type)
+		_solver_ghost(ghost, shown, now, ghost_body)
 		if ghost.shift != 0 and ghost.index == 0:  # the pool's step up, once: beside its first ghost
-			var frame := moon_frame(ghost.position, eye, WORKER_RADIUS * HOST_GHOST)
+			var frame := moon_frame(ghost.position, eye, ghost_body)
 			var half: float = frame["half"]
 			_solver_chevrons(ghost.position - frame["right"] * half * 1.45, frame["right"], frame["up"], half * 0.34, ghost.shift, shown)
 	if scanned.is_empty():
@@ -1654,7 +1658,7 @@ func _healer(world: World) -> void:
 	var now := world.time
 	var level := SolverShow.smooth(healer.presence) * dressing
 	var centre := World.server_position()
-	var at := centre + Vector3.UP * World.SUN_RADIUS * HEALER_HEIGHT
+	var at := centre + Vector3.UP * sun_radius * HEALER_HEIGHT
 	var toward := at - eye
 	var distance := toward.length()
 	var unit := healer_unit(distance)
@@ -1684,7 +1688,7 @@ func _healer(world: World) -> void:
 		var age: float = HealerShow.still_age(event.kind) if Calm.on else now - event.born
 		var body: Bodies.Evaluation = world.evaluations.get(event.evaluation)
 		var target: Vector3 = body.position if body != null else centre
-		var size: float = EVALUATION_RADIUS if body != null else World.SUN_RADIUS
+		var size: float = EVALUATION_RADIUS if body != null else sun_radius
 		var reach := maxf(size * 2.4, healer_unit(eye.distance_to(target)) * 2.2)
 		match event.kind:
 			Healer.RETRY:
@@ -1885,9 +1889,11 @@ func _echoes(world: World) -> void:
 func _server(world: World) -> void:
 	var centre := World.server_position()
 	sun.position = centre
-	sun.scale = Vector3.ONE * (TreeLayout.radius("sun", World.SUN_RADIUS) / World.SUN_RADIUS)
+	sun.scale = Vector3.ONE * (TreeLayout.radius("sun", sun_radius) / World.SUN_RADIUS)
+	chromosphere.scale = Vector3.ONE * world.sun_size
+	prominences.material_override.set_shader_parameter("radius", sun_radius)
 	if flat:
-		bodies.add(centre, TreeLayout.radius("sun", World.SUN_RADIUS), Color(tint(Palette.KINDS["sun"]), 1.0), Color(0, 0, 0, 0))
+		bodies.add(centre, TreeLayout.radius("sun", sun_radius), Color(tint(Palette.KINDS["sun"]), 1.0), Color(0, 0, 0, 0))
 	chromosphere.position = centre
 	chromosphere.material_override.set_shader_parameter("energy", (1.0 + world.core_flash * 0.3) * (1.0 - 0.8 * dim))
 	for flare in world.fx:
@@ -1935,9 +1941,9 @@ func _workers(world: World) -> void:
 		label = garbled(Detection.decoded(label, world.time - worker.born, hash(worker.id)), OFFLINE_GARBLE * offline)
 		if worker.is_proxy_worker and not flat:
 			draw_proxy_rock(worker, at, heat, Calm.beat(world.time))
-			labels.show_text(label, at + Vector3.DOWN * (PROXY_ASTEROID_RADIUS + 0.9), color, WORKER_TEXT, LabelPool.RANK_BODY, worker.id, "name:" + worker.id)
+			labels.show_text(label, at + Vector3.DOWN * (PROXY_ASTEROID_RADIUS * worker.size + 0.9), color, WORKER_TEXT, LabelPool.RANK_BODY, worker.id, "name:" + worker.id)
 			continue
-		var radius: float = TreeLayout.radius("worker", WORKER_RADIUS) * (1.0 if flat else worker.attach_amount * Electron.ease_in_out(worker.presence))
+		var radius: float = TreeLayout.radius("worker", worker_radius(worker)) * (1.0 if flat else worker.attach_amount * Electron.ease_in_out(worker.presence))
 		if flat:
 			bodies.add(at, radius, tint(color), Color(0.3, 0, 0, 0))
 		else:
@@ -1946,10 +1952,16 @@ func _workers(world: World) -> void:
 		labels.beside(label, at, 1.0, radius * 1.25, Color(color, 1.0 if flat else worker.attach_amount * worker.presence), WORKER_TEXT, LabelPool.RANK_BODY, worker.id, "name:" + worker.id)
 
 
+## A worker's radius in the solar system: its kind's at the size of its machine; a proxy's rock
+## likewise.
+static func worker_radius(worker: Bodies.Worker) -> float:
+	return (PROXY_ASTEROID_RADIUS if worker.is_proxy_worker else WORKER_RADIUS) * worker.size
+
+
 func _draw_worker_planet_with_glow(worker: Bodies.Worker, at: Vector3, color: Color, heat: float, radius: float, time: float) -> void:
 	var pulse := 0.5 + 0.5 * sin(time * 3.0 + at.x)
 	var behind := at + (at - eye).normalized() * radius
-	glows.add(behind, (1.9 + heat * 0.85 + pulse * 0.14) * worker.attach_amount, Palette.shade(color.lerp(Palette.ATMOSPHERE, 0.5), (0.7 + heat * 0.6) * 0.3))
+	glows.add(behind, (1.9 + heat * 0.85 + pulse * 0.14) * worker.attach_amount * worker.size, Palette.shade(color.lerp(Palette.ATMOSPHERE, 0.5), (0.7 + heat * 0.6) * 0.3))
 	planets.add(at, radius, color, Color(planet_seed(worker.id), heat, 1.0 - worker.link, -1.0 if worker.cpu == null else worker.smoothed_cpu))
 
 
@@ -1957,7 +1969,7 @@ func _draw_worker_planet_with_glow(worker: Bodies.Worker, at: Vector3, color: Co
 func draw_proxy_rock(proxy: Bodies.Worker, at: Vector3, heat: float, time: float) -> void:
 	var rock_seed := planet_seed(proxy.id)
 	var axis := Vector3(sin(rock_seed * TAU), 1.5, cos(rock_seed * TAU)).normalized()
-	asteroids.add_frame(Basis(axis, time * PROXY_ASTEROID_SPIN_SPEED).scaled(Vector3.ONE * PROXY_ASTEROID_RADIUS * 2.0), at, Color.WHITE, Color(rock_seed, heat, 1.0 - proxy.link, 0.0))
+	asteroids.add_frame(Basis(axis, time * PROXY_ASTEROID_SPIN_SPEED).scaled(Vector3.ONE * PROXY_ASTEROID_RADIUS * proxy.size * 2.0), at, Color.WHITE, Color(rock_seed, heat, 1.0 - proxy.link, 0.0))
 
 
 static func garbled(text: String, odds: float) -> String:

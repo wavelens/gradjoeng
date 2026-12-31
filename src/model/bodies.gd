@@ -18,6 +18,8 @@ const WHOLE_NAME_LENGTH := 160
 const CACHE_BAND_HEIGHT := 17.0
 const CACHE_BAND_CENTER := Vector3(0.0, CACHE_BAND_HEIGHT, 0.0)
 const CACHE_BAND_RADIUS := 12.0
+## A worker's body at its own size (a machine of InstanceSize.NORMAL vcpus), in world units.
+const WORKER_BODY := 1.2
 const CACHE_BAND_SPACING := 10.0
 ## The least radius of the ring the merge queues' gates stand on, in the workers' plane outside
 ## the workers (the world widens it with the workers' ring), and the room between two gates.
@@ -66,6 +68,10 @@ static func printable_name(name: String, limit: int) -> String:
 
 class Worker:
 	var id: String
+	## How large the body is drawn for the machine it runs on (InstanceSize: 1 its kind's own
+	## size, and that of a worker the feed names no machine for), eased to `size_goal`.
+	var size := 1.0
+	var size_goal := 1.0
 	var is_proxy_worker := false
 	var proxy_worker_id := ""
 	var attach_amount := 1.0

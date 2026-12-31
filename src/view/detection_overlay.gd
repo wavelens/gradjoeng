@@ -69,7 +69,7 @@ func _ready() -> void:
 func track(world: World, camera: Camera3D) -> void:
 	_targets.clear()
 	for worker in world.workers.values():
-		var radius: float = WorldView.PROXY_ASTEROID_RADIUS if worker.is_proxy_worker else WorldView.WORKER_RADIUS * worker.attach_amount
+		var radius: float = WorldView.worker_radius(worker) * (1.0 if worker.is_proxy_worker else worker.attach_amount)
 		_add(camera, world, worker, radius, "PROXY" if worker.is_proxy_worker else "WORKER", world.whole_name(worker.id, world.worker_label(worker)))
 	for evaluation in newest(world.evaluations.values(), world.time, EVALUATIONS_AT_ONCE):
 		_add(camera, world, evaluation, WorldView.EVALUATION_RADIUS, "EVALUATION", world.whole_name(evaluation.id, evaluation.label))

@@ -663,10 +663,10 @@ func _auto_fit() -> void:
 ## and caches with their glyphs, the moons by their layouts' targets (the biggest family on that
 ## ring).
 func system_radius() -> float:
-	var radius := World.SUN_RADIUS * 1.6
+	var radius := World.SUN_RADIUS * maxf(world.sun_goal, 1.0) * 1.6
 	var ring := world.ring_goal()
 	for worker in world.workers.values():
-		radius = maxf(radius, maxf(Vector3(worker.position).length(), ring) + WorldView.WORKER_RADIUS * 2.5)
+		radius = maxf(radius, maxf(Vector3(worker.position).length(), ring) + WorldView.WORKER_RADIUS * maxf(worker.size_goal, 1.0) * 2.5)
 	return maxf(radius, system.federation_show.reach(World.server_position()))
 
 
@@ -692,10 +692,10 @@ func _system_box() -> Rect2:
 	if TreeLayout.blend > 0.0 or not rig.is_inside_tree():
 		return Rect2()
 	var points: Array[Vector3] = [Vector3.ZERO]
-	var radii: Array[float] = [World.SUN_RADIUS * 1.6]
+	var radii: Array[float] = [world.sun_radius() * 1.6]
 	for worker in world.workers.values():
 		points.append(worker.position)
-		radii.append(WorldView.WORKER_RADIUS * 2.5)
+		radii.append(WorldView.worker_radius(worker) * 2.5)
 	for cache in world.caches.values():
 		points.append(cache.position)
 		radii.append(WorldView.CACHE_RADIUS)
@@ -861,9 +861,9 @@ func _cost_place(kind: String, id: String) -> Dictionary:
 	var radius := 1.0
 	match kind:
 		"sun":
-			radius = World.SUN_RADIUS
+			radius = world.sun_radius()
 		"worker":
-			radius = WorldView.WORKER_RADIUS
+			radius = WorldView.worker_radius(world.workers[id]) if world.workers.has(id) else WorldView.WORKER_RADIUS
 		"cache":
 			radius = WorldView.CACHE_RADIUS
 		"evaluation":
@@ -1000,9 +1000,9 @@ func _locate(kind: String, id: String) -> Dictionary:
 func _radius_of(kind: String, id: String) -> float:
 	match kind:
 		"sun":
-			return TreeLayout.radius("sun", World.SUN_RADIUS)
+			return TreeLayout.radius("sun", world.sun_radius())
 		"worker":
-			return TreeLayout.radius("worker", WorldView.WORKER_RADIUS)
+			return TreeLayout.radius("worker", WorldView.worker_radius(world.workers[id]) if world.workers.has(id) else WorldView.WORKER_RADIUS)
 		"exec":
 			return TreeLayout.radius("vm", WorldView.MOON_RADIUS)
 		"cache":
@@ -1303,6 +1303,7 @@ func _on_fleet(snapshot: Fleet, star: StarSystem) -> void:
 	star.fleet_moons.worker_ring = star.world.worker_ring
 	star.fleet_moons.set_parents(snapshot.topology.parents(star.world))
 	star.fleet_moons.observe(snapshot, Time.get_unix_time_from_system())
+	star.size_bodies()
 	star.build_links.observe(snapshot, star.world.evaluations, star.world.time)
 	star.solver_show.observe(snapshot.solver, star.world.time, snapshot.hosts)
 	star.solver_console.observe(snapshot.solver, star.world.time, Time.get_unix_time_from_system())
@@ -1728,7 +1729,7 @@ func _track_ring_numbers(hard: Array[Rect2]) -> void:
 		ring_numbers.track(callouts, Vector2.ZERO, 0.0, hard, window)
 		return
 	var sun := rig.unproject_position(centre)
-	var reach := sun.distance_to(rig.unproject_position(centre + rig.global_basis.x * World.SUN_RADIUS * WorldView.SOLVER_RINGS[SolverShow.TIME] * WorldView.SOLVER_PIN[1]))
+	var reach := sun.distance_to(rig.unproject_position(centre + rig.global_basis.x * world.sun_radius() * WorldView.SOLVER_RINGS[SolverShow.TIME] * WorldView.SOLVER_PIN[1]))
 	for callout in view.ring_callouts:
 		var at: Vector3 = callout["at"] + _shift()
 		if rig.is_position_behind(at):
@@ -1736,7 +1737,7 @@ func _track_ring_numbers(hard: Array[Rect2]) -> void:
 		var on_screen := callout.duplicate()
 		on_screen["at"] = rig.unproject_position(at)
 		callouts.append(on_screen)
-	var disc := sun.distance_to(rig.unproject_position(centre + rig.global_basis.x * World.SUN_RADIUS))
+	var disc := sun.distance_to(rig.unproject_position(centre + rig.global_basis.x * world.sun_radius()))
 	var avoid: Array[Rect2] = hard.duplicate()
 	avoid.append(Rect2(sun - Vector2(disc, disc), Vector2(disc, disc) * 2.0))  # no number on the sun's disc
 	ring_numbers.track(callouts, sun, reach, avoid, window)
@@ -2007,9 +2008,8 @@ func _track_ship_hover() -> void:
 func _spots(with_builds: bool = true) -> Array[Dictionary]:
 	var spots: Array[Dictionary] = []
 	_spot(spots, "sun", "", World.server_position(), _radius_of("sun", ""))
-	var worker_radius := _radius_of("worker", "")
 	for worker in world.workers.values():
-		_spot(spots, "worker", worker.id, worker.position, worker_radius)
+		_spot(spots, "worker", worker.id, worker.position, _radius_of("worker", worker.id))
 	var exec_radius := _radius_of("exec", "")
 	for moon in world.vms.values():
 		if moon.lit and moon.job_id:

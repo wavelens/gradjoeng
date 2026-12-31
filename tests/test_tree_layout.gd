@@ -49,7 +49,7 @@ func test_the_rows_sit_at_a_fixed_pitch_indented_by_depth_with_an_edge_per_paren
 	var rows: Array[Dictionary] = [
 		{"key": "sun:", "kind": "sun", "id": "", "depth": 0, "parent": "", "name": "s", "color": Color.WHITE, "facts": ""},
 		{"key": "worker:w1", "kind": "worker", "id": "w1", "depth": 1, "parent": "sun:", "name": "w", "color": Color.WHITE, "facts": ""},
-		{"key": "moon:m1", "kind": "moon", "id": "m1", "depth": 2, "parent": "worker:w1", "name": "m", "color": Color.WHITE, "facts": "", "size": FleetMoons.SIZE_MAX},
+		{"key": "moon:m1", "kind": "moon", "id": "m1", "depth": 2, "parent": "worker:w1", "name": "m", "color": Color.WHITE, "facts": "", "size": FleetMoons.SIZE * InstanceSize.most()},
 	]
 	var placed := TreeLayout.place(rows, Rect2(0.0, 100.0, 600.0, 300.0))
 	equal([placed["pitch"], placed["columns"], placed["dropped"]], [TreeLayout.PITCH_MAX, 1, 0])

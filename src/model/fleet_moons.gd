@@ -26,8 +26,11 @@ const SETTLE := 2.5
 const LIGHT_EASE := 1.8
 const IDLE_LIT := 0.22
 const FADE := 3.0
-const SIZE_MIN := 0.45
-const SIZE_MAX := 1.15
+## A moon's size: SIZE for a host of InstanceSize.NORMAL vcpus (and for one the feed does not
+## size), times InstanceSize.factor of its machine's. A layout is made for moons of SIZE_ROOM
+## at most: larger ones take more room (girth_of).
+const SIZE := 0.98
+const SIZE_ROOM := 1.15
 const MAX_MOTES := 8
 const MOTE_RATE := 1.4
 const POOL_COLORS := {"arm": Color("c8a2ff"), "x86": Color("7fe7ff")}
@@ -45,7 +48,7 @@ const LOCAL_TILT := 0.42
 const REPARENT := 4.0
 ## A crowd shares its ring in shells: SPACING world units along a shell per moon (at scale 1), the
 ## shells SHELL_GAP apart, each turned a little against the last; both clear the largest moon's
-## activity ring (SIZE_MAX * ACTIVITY_REACH * 2 = 4.6 across). A crowd whose shells outgrow their
+## activity ring (SIZE_ROOM * ACTIVITY_REACH * 2 = 4.6 across; times its girth for larger moons). A crowd whose shells outgrow their
 ## room shrinks its moons, by SCALE_STEP at a time, never below SCALE_MIN (then the shells
 ## overflow). The pool rings at the centre may reach pool_limit(): POOL_MARGIN inside the worker
 ## ring (`worker_ring`, the world's, set by the owner).
@@ -88,7 +91,7 @@ class Moon:
 	var ring := 0
 	var angle := 0.0
 	var target := 0.0
-	var size := SIZE_MIN
+	var size := SIZE
 	var state := "other"
 	var lit := 0.0
 	var target_lit := IDLE_LIT
@@ -157,7 +160,12 @@ var worker_ring := World.WORKER_RING
 ## worker id -> its position.
 var parents := {}
 var anchors := {}
+## Worker id -> how much wider than its own size its body is (World.worker_swell): its moons'
+## orbit stands that much farther out.
+var swells := {}
 var pools: Array[String] = []
+## girth_of the whole fleet's moons: what the workers' pitch and the moons' own reach widen by.
+var girth := 1.0
 ## Per pool (by ring index): its shells, see shells().
 var pool_shells: Array[Dictionary] = []
 var selected := ""
@@ -188,8 +196,26 @@ static func pool_color(pool: String, index: int) -> Color:
 	return SPARE_COLORS[maxi(index, 0) % SPARE_COLORS.size()]
 
 
+## A moon's size for a host of `cpus_total` vcpus (0: not known).
 static func size_for(cpus_total: int) -> float:
-	return clampf(0.3 + 0.17 * sqrt(float(maxi(cpus_total, 0))), SIZE_MIN, SIZE_MAX)
+	return SIZE * InstanceSize.factor(cpus_total)
+
+
+## A host's moon's size: by the vcpus of the machine the feed says it runs on, else by the
+## cpus the host itself reports.
+static func size_of(fleet: Fleet, host: Fleet.Host) -> float:
+	var type := fleet.machine_types.host_type(fleet, host)
+	var vcpus := InstanceSize.vcpus_of(type, int(fleet.machine_types.spec(type)["vcpu"])) if type else 0
+	return size_for(vcpus if vcpus > 0 else host.cpus_total)
+
+
+## How many times the room of a layout's moon the largest of `sizes` needs (1 up to SIZE_ROOM):
+## what a ring's spacing and its shells' gap are widened by, so large moons' rings keep clear.
+static func girth_of(sizes: Array) -> float:
+	var largest := 0.0
+	for size in sizes:
+		largest = maxf(largest, float(size))
+	return maxf(largest / SIZE_ROOM, 1.0)
 
 
 static func ring_radius(ring: int) -> float:
@@ -219,7 +245,7 @@ static func family_reach(ring: float, workers: int, count: int) -> float:
 ## `base` while it holds them all at scale 1; else more shells SHELL_GAP * scale apart, the scale
 ## cut by SCALE_STEP until the outer shell stays inside `limit` (or SCALE_MIN is reached: then the
 ## shells overflow it). Slots are filled inner shell first.
-static func shells(count: int, base: float, limit: float = INF) -> Dictionary:
+static func shells(count: int, base: float, limit: float = INF, girth: float = 1.0) -> Dictionary:
 	var scale := 1.0
 	while true:
 		var radii: Array[float] = []
@@ -227,12 +253,12 @@ static func shells(count: int, base: float, limit: float = INF) -> Dictionary:
 		var left := count
 		var radius := base
 		while left > 0:
-			var room := maxi(1, floori(TAU * radius / (SPACING * scale)))
+			var room := maxi(1, floori(TAU * radius / (SPACING * scale * girth)))
 			var here := mini(room, left)
 			radii.append(radius)
 			counts.append(here)
 			left -= here
-			radius += SHELL_GAP * scale
+			radius += SHELL_GAP * scale * girth
 		var outer := radii[radii.size() - 1] if radii.size() > 0 else base
 		if radii.size() <= 1 or outer <= limit or scale <= SCALE_MIN + 1e-6:
 			return {"scale": scale, "radii": radii, "counts": counts}
@@ -259,12 +285,12 @@ static func shell_of(layout: Dictionary, index: int) -> Array:
 
 ## A worker's orbit shells for `count` moons with `room` to the nearest other worker: one shell
 ## at local_radius while it holds them all, else shells from LOCAL_BASE (inside the room's share).
-static func local_shells(count: int, room: float = INF) -> Dictionary:
+static func local_shells(count: int, room: float = INF, girth: float = 1.0, swell: float = 0.0) -> Dictionary:
 	var limit := room * LOCAL_ROOM
-	var single := shells(count, local_radius(count, room), INF)
+	var single := shells(count, local_radius(count, room, girth, swell), INF, girth)
 	if single["radii"].size() <= 1:
 		return single
-	return shells(count, minf(LOCAL_BASE, limit), limit)
+	return shells(count, minf(LOCAL_BASE + swell, limit), limit, girth)
 
 
 ## Lit fraction of a host: the disk the feed reports when it does, else its allocated CPUs.
@@ -298,14 +324,20 @@ func observe(fleet: Fleet, now: float) -> void:
 	ordered.append_array(fresh)
 	pools = ordered
 	pool_shells = []
+	var sizes := {}
+	for host in fleet.hosts:
+		sizes[host.name] = size_of(fleet, host)
+	girth = girth_of(sizes.values())
 	var base := RING_BASE
 	for ring in pools.size():
 		var hosts: Array = by_pool[pools[ring]]
 		hosts.sort_custom(func(a: Fleet.Host, b: Fleet.Host) -> bool: return a.name.naturalnocasecmp_to(b.name) < 0)
-		var layout := shells(hosts.size(), base, pool_limit())
+		var wide := girth_of(hosts.map(func(host: Fleet.Host) -> float: return sizes[host.name]))
+		base += RING_GAP * (wide - 1.0)
+		var layout := shells(hosts.size(), base, pool_limit(), wide)
 		layout["base"] = base
 		pool_shells.append(layout)
-		base = outer_radius(layout, base) + RING_GAP
+		base = outer_radius(layout, base) + RING_GAP * wide
 		for index in hosts.size():
 			var host: Fleet.Host = hosts[index]
 			var moon: Moon = moons.get(host.name)
@@ -330,7 +362,7 @@ func observe(fleet: Fleet, now: float) -> void:
 			moon.pool_crowd = hosts.size()
 			if moon.parent.is_empty():
 				moon.crowd = moon.pool_crowd
-			moon.size = size_for(host.cpus_total)
+			moon.size = sizes[host.name]
 			moon.state = host.state
 			var jobs := fleet.jobs_on(host)
 			moon.jobs = jobs.size()
@@ -437,15 +469,16 @@ func extent_at(ring: float, workers: int, reach: float = 1.5) -> float:
 	var family := biggest_family()
 	if family <= 0:
 		return extent(reach)
-	return maxf(extent(reach), ring + family_reach(ring, workers, family) + reach)
+	return maxf(extent(reach), ring + family_reach(ring, workers, family) + reach * girth)
 
 
 ## A frame: the moons settle on their rings or move over to their workers (`p_anchors`: worker id
 ## -> position; a label's workers share its moons by their numbers), the lights ease, the gone
 ## ones fade.
-func update(dt: float, p_anchors: Dictionary = {}) -> void:
+func update(dt: float, p_anchors: Dictionary = {}, p_swells: Dictionary = {}) -> void:
 	time += dt
 	anchors = p_anchors
+	swells = p_swells
 	var families := {}
 	var unnumbered := {}
 	for moon in ordered():
@@ -464,7 +497,7 @@ func update(dt: float, p_anchors: Dictionary = {}) -> void:
 		families[moon.parent].append(moon)
 	for parent in families:
 		var family: Array = families[parent]
-		var layout := local_shells(family.size(), nearest_other(anchors, parent))
+		var layout := local_shells(family.size(), nearest_other(anchors, parent), girth_of(family.map(func(moon: Moon) -> float: return moon.size)), float(swells.get(parent, 0.0)))
 		for index in family.size():
 			var moon: Moon = family[index]
 			var placed := shell_of(layout, index)
@@ -558,8 +591,8 @@ static func place_turned(centre: Vector3, radius: float, turn: float, at: float)
 
 ## The radius of a worker's orbit with `count` moons: LOCAL_BASE plus LOCAL_GAP per moon, capped at
 ## LOCAL_ROOM of the distance to the nearest other worker.
-static func local_radius(count: int, room: float = INF) -> float:
-	return minf(LOCAL_BASE + LOCAL_GAP * count, room * LOCAL_ROOM)
+static func local_radius(count: int, room: float = INF, girth: float = 1.0, swell: float = 0.0) -> float:
+	return minf(LOCAL_BASE + swell + LOCAL_GAP * count * girth, room * LOCAL_ROOM)
 
 
 ## The rings to draw: one per pool at the centre (fading as its moons leave for their workers) and
@@ -634,6 +667,7 @@ static func count_band(count: int) -> int:
 ## or a worker's anchor plus its orbit shell, plus the moon's own reach (`reach` world units).
 func extent(reach: float = 1.5) -> float:
 	var farthest := 0.0
+	reach *= girth
 	for layout in pool_shells:
 		farthest = maxf(farthest, outer_radius(layout, layout.get("base", RING_BASE)) + reach)
 	for moon in moons.values():

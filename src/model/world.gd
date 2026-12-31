@@ -187,6 +187,10 @@ var removed_worker_times := {}
 var evaluations := {}
 ## The radius of the workers' ring now (ring_for the goal, eased in _update_workers).
 var worker_ring := WORKER_RING
+## How large the server's body is drawn for the machine it runs on (InstanceSize.of_sun: 1
+## while no feed says), eased to `sun_goal`.
+var sun_size := 1.0
+var sun_goal := 1.0
 var worker_pitch := BARE_PITCH
 ## The turn of the whole ring: the workers' slots are `target + ring_turn`, chosen each time a
 ## worker comes or goes so that the ones already there move as little as possible.
@@ -268,7 +272,7 @@ func ring_goal() -> float:
 
 ## The pitch the workers keep now: `worker_pitch`, or wider where a worker's moons need the room.
 func pitch_goal() -> float:
-	return maxf(worker_pitch, VmMoons.pitch_for(self))
+	return maxf(worker_pitch * (moons.girth if moons != null else 1.0), VmMoons.pitch_for(self)) + 2.0 * widest_swell()
 
 
 ## How wide the cache band's circle is now: by its fuller half.
@@ -308,6 +312,26 @@ func band_goal() -> float:
 	if moons != null and not moons.moons.is_empty():
 		reach = maxf(reach, moons.extent_at(ring, workers.size()))
 	return maxf(Bodies.GATE_RING, reach + BAND_CLEAR)
+
+
+## The server's radius now: SUN_RADIUS at the size of its machine.
+func sun_radius() -> float:
+	return SUN_RADIUS * sun_size
+
+
+## How much wider than its own size a worker's body is now (world units, 0 at size 1 and for
+## a smaller one): what everything around it stands farther out by.
+func worker_swell(worker_id: String) -> float:
+	var worker: Bodies.Worker = workers.get(worker_id)
+	return maxf(worker.size - 1.0, 0.0) * Bodies.WORKER_BODY if worker else 0.0
+
+
+## The widest worker_swell among the workers.
+func widest_swell() -> float:
+	var widest := 0.0
+	for worker in workers.values():
+		widest = maxf(widest, maxf(worker.size_goal - 1.0, 0.0) * Bodies.WORKER_BODY)
+	return widest
 
 
 static func worker_host(worker_id: String) -> String:
@@ -1347,8 +1371,8 @@ static func flare_height() -> float:
 
 func _erupt() -> void:
 	var root := Vector3(randfn(0, 1), randfn(0, 1) * 0.6, randfn(0, 1)).normalized()
-	var height := flare_height()
-	spawn([Flare.new(root, SUN_RADIUS, height, FLARE_COLOR, 4.0 + height * 2.0)])
+	var height := flare_height() * sun_size
+	spawn([Flare.new(root, sun_radius(), height, FLARE_COLOR, 4.0 + height * 2.0)])
 
 
 func _store(cache_id: String) -> void:
@@ -1658,14 +1682,14 @@ func _worker_shell(evaluation: Bodies.Evaluation, worker_id: String) -> Orbit:
 	evaluation.shell = Spacing.free_slot(taken)
 	var shell := evaluation.shell % WORKER_SHELLS
 	var place := evaluation.shell / WORKER_SHELLS
-	var radius := WORKER_SHELL_BASE + WORKER_SHELL_GAP * shell
+	var radius := WORKER_SHELL_BASE + worker_swell(worker_id) + WORKER_SHELL_GAP * shell
 	var speed := Orbit.kepler_speed(radius, 1) * 1.3
 	var seed := float(absi(hash(worker_id)) % 628) / 100.0
 	return Orbit.new(radius, 0.3 + 0.15 * shell, seed + shell * GOLDEN_ANGLE, speed, speed * time + seed + place * TAU / WORKER_SHELL_ROOM)
 
 
 func _worker_orbit(worker_id: String) -> Orbit:
-	var radius := 2.6 + 0.7 * (_electrons_on(worker_host(worker_id)) % 5)
+	var radius := 2.6 + worker_swell(worker_id) + 0.7 * (_electrons_on(worker_host(worker_id)) % 5)
 	return Orbit.new(radius, randf_range(0.3, 0.9), randf() * TAU, Orbit.kepler_speed(radius, 1) * 1.3, randf() * TAU)
 
 
@@ -1675,7 +1699,9 @@ func _update_workers(dt: float) -> void:
 		for worker in workers.values():
 			worker.seated = true
 	worker_ring = Spacing.step(worker_ring, ring_goal(), dt)
+	sun_size = Spacing.step(sun_size, sun_goal, dt)
 	for worker in workers.values():
+		worker.size = Spacing.step(worker.size, worker.size_goal, dt)
 		worker.angle = Spacing.turn(worker.angle, worker.target + ring_turn, dt)
 		var leaving: bool = not worker.connected and worker.offline_seconds > offline_visible - Spacing.GROW
 		worker.presence = move_toward(worker.presence, 0.0 if leaving else 1.0, dt / Spacing.GROW)

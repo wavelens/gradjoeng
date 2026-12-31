@@ -14,13 +14,13 @@ extends RefCounted
 ## - project `atlas` with the tasks release, ci, nightly and tools; a wave (one commit, one
 ##   evaluation) every 15 to 25 s, several in flight at once;
 ## - small one-core steps that depend on each other, on the `builder` workers; `render` steps of
-##   six cores that fit only the `heavy` workers; package sets of dozens of builds on a Slurm
+##   six cores that fit only the `wide` workers; package sets of dozens of builds on a Slurm
 ##   fleet of two partitions (`x86`, `arm`), dispatched by three and two workers; an evaluation read in
 ##   shards on several workers; programs run in a guest on the exec worker; a worker behind a
 ##   proxy;
 ## - packages substituted from public caches and from the instance's own, a few rebuilt, every
 ##   output stored in the instance's cache;
-## - a planner that sizes the builders and the heavy workers for the work every PLAN_EVERY
+## - a planner that sizes the builders and the wide workers for the work every PLAN_EVERY
 ##   seconds and a scaler that follows it, from a floor of FLOOR builders to the caps and back:
 ##   more than once a plan replaces one type by the other, its spend ceiling binds, work stays
 ##   without a node, its method falls back;
@@ -63,13 +63,13 @@ const FLOOR := 2
 ## The pools of machines. The first two are Gradient workers the planner sizes; the last two
 ## are the Slurm partitions behind a dispatching worker each.
 const BUILDERS := 0
-const HEAVY := 1
+const WIDE := 1
 const X86 := 2
 const ARM := 3
 const POOLS := [
-	{"name": "builder", "label": "builders", "slurm": false, "instance_type": "m8i.large", "cores": 2, "cap": 6, "price": 0.11, "kind": "system"},
-	{"name": "heavy", "label": "heavy builders", "slurm": false, "instance_type": "m8i.2xlarge", "cores": 8, "cap": 4, "price": 0.42, "kind": "system"},
-	{"name": "x86", "label": "x86", "slurm": true, "arch": "x86_64", "dispatchers": ["graph-x86-a", "graph-x86-b", "graph-x86-c"], "instance_type": "c8i.2xlarge", "cores": 8, "cap": 36, "floor": 3, "price": 0.36, "kind": "x86", "burst": 9},
+	{"name": "builder", "label": "builders", "slurm": false, "instance_type": "m8i.2xlarge", "cores": 2, "cap": 6, "price": 0.42, "kind": "system"},
+	{"name": "wide", "label": "wide builders", "slurm": false, "instance_type": "m8i.8xlarge", "cores": 8, "cap": 4, "price": 1.68, "kind": "system"},
+	{"name": "x86", "label": "x86", "slurm": true, "arch": "x86_64", "dispatchers": ["graph-x86-a", "graph-x86-b", "graph-x86-c"], "instance_type": "c8i.4xlarge", "cores": 8, "cap": 36, "floor": 3, "price": 0.72, "kind": "x86", "burst": 9},
 	{"name": "arm", "label": "arm", "slurm": true, "arch": "aarch64", "dispatchers": ["graph-arm-a", "graph-arm-b"], "instance_type": "c8g.2xlarge", "cores": 8, "cap": 18, "floor": 2, "price": 0.27, "kind": "arm", "burst": 6},
 ]
 ## The workers that are always there: the dispatchers of the two partitions (a partition's
@@ -81,9 +81,9 @@ const FIXED := [
 	{"name": "graph-x86-c", "cores": 4, "role": "dispatcher", "instance_type": "m8i.xlarge", "price": 0.21},
 	{"name": "graph-arm-a", "cores": 4, "role": "dispatcher", "instance_type": "m8g.large", "price": 0.09},
 	{"name": "graph-arm-b", "cores": 4, "role": "dispatcher", "instance_type": "m8g.large", "price": 0.09},
-	{"name": "exec-x86-a", "cores": 8, "role": "exec", "instance_type": "m8i.2xlarge", "price": 0.42},
+	{"name": "exec-x86-a", "cores": 8, "role": "exec", "instance_type": "m8i.metal-24xl", "price": 5.14},
 	{"name": "relay-a", "cores": 2, "role": "proxy", "instance_type": "t4g.small", "price": 0.02},
-	{"name": "edge-0", "cores": 4, "role": "edge", "via": "relay-a", "instance_type": "m8i.xlarge", "price": 0.21},
+	{"name": "edge-0", "cores": 4, "role": "edge", "via": "relay-a", "instance_type": "m8i.4xlarge", "price": 0.84},
 ]
 const GUESTS := 3
 ## The machine the server itself runs on (the feed's `dispatch`): the type it starts on, the
@@ -102,8 +102,12 @@ const SERVER_OPTIONS := [
 ]
 const SERVER_MOVE := 60.0
 ## The sizes of the instance types the scene's machines run on (the feed's `instance_types`):
-## vcpus and GiB of memory.
-const TYPE_SIZES := {"m8i.large": [2, 8.0], "m8i.xlarge": [4, 16.0], "m8i.2xlarge": [8, 32.0], "c8i.2xlarge": [8, 16.0], "c8g.2xlarge": [8, 16.0], "c8g.xlarge": [4, 8.0],
+## vcpus and GiB of memory. The machines are of several sizes on purpose, from a proxy's two
+## vcpus to the exec host's bare metal, so the bodies show what a machine's size does to them.
+## A machine's `cores` are the places the scene's steps take on it; what the feed says of its
+## cpus is in its type's vcpus (_vcpus).
+const TYPE_SIZES := {"m8i.large": [2, 8.0], "m8i.xlarge": [4, 16.0], "m8i.2xlarge": [8, 32.0], "m8i.4xlarge": [16, 64.0], "m8i.8xlarge": [32, 128.0], "m8i.metal-24xl": [96, 384.0],
+	"c8i.2xlarge": [8, 16.0], "c8i.4xlarge": [16, 32.0], "c8g.2xlarge": [8, 16.0], "c8g.xlarge": [4, 8.0],
 	"m8g.large": [2, 8.0], "t4g.small": [2, 2.0]}
 ## The waves of a loop: when, the task, the commit's subject and what the evaluation holds:
 ## `light` small steps, `render` steps, `x86` and `arm` builds for the Slurm partitions,
@@ -739,7 +743,7 @@ func _steps_of(holds: Dictionary) -> Array:
 				leaves.append(name)
 		steps.append(["image-%s" % tag, 9.0, 4, leaves, pool])
 	for index in int(holds.get("render", 0)):
-		steps.append(["render-%d" % (index + 1), 26.0 + 3.0 * (index % 5) + _rng.randf_range(0.0, 3.0), 6, [], HEAVY])
+		steps.append(["render-%d" % (index + 1), 26.0 + 3.0 * (index % 5) + _rng.randf_range(0.0, 3.0), 6, [], WIDE])
 	for index in int(holds.get("rebuilt", 0)):
 		steps.append(["%s-rebuilt" % REBUILT[(_package + index) % REBUILT.size()], 10.0 + _rng.randf_range(0.0, 8.0), 1, [], BUILDERS])
 	for index in int(holds.get("substituted", 0)):
@@ -1064,7 +1068,7 @@ func _leave(step: Step) -> void:
 	machine.jobs -= 1
 	if machine.used <= 0:
 		machine.idle_since = clock
-	if step.pool == HEAVY:
+	if step.pool == WIDE:
 		machine.renders -= 1
 	if step.carrier != machine and step.carrier:
 		step.carrier.jobs -= 1
@@ -1073,15 +1077,15 @@ func _leave(step: Step) -> void:
 
 
 ## The ready steps go to machines with room, oldest evaluation first, DISPATCHES at most a
-## step: a render to a heavy worker, a small step to the builder with the most room (else into
-## the cores a heavy worker has to spare beside its render, or all of them while no render
+## step: a render to a wide worker, a small step to the builder with the most room (else into
+## the cores a wide worker has to spare beside its render, or all of them while no render
 ## waits), a partition's build to the node of it with the most room.
 func _dispatch() -> void:
 	var sent := 0
 	var renders_wait := false
 	for evaluation in evaluations:
 		for step in evaluation.steps:
-			if evaluation.phase == BUILDING and step.state == READY and step.pool == HEAVY:
+			if evaluation.phase == BUILDING and step.state == READY and step.pool == WIDE:
 				renders_wait = true
 	for evaluation in evaluations:
 		if evaluation.phase != BUILDING:
@@ -1106,7 +1110,7 @@ func _room_for(step: Step, renders_wait: bool) -> Machine:
 			continue
 		var fits := machine.pool == step.pool
 		if step.pool == BUILDERS:
-			fits = machine.pool == BUILDERS or machine.role == "edge" or (machine.pool == HEAVY and (machine.renders > 0 or not renders_wait))
+			fits = machine.pool == BUILDERS or machine.role == "edge" or (machine.pool == WIDE and (machine.renders > 0 or not renders_wait))
 		if not fits:
 			continue
 		var free := machine.cores - machine.used
@@ -1128,7 +1132,7 @@ func _start(evaluation: Evaluation, step: Step, machine: Machine) -> void:
 	step.log_at = clock + _rng.randf_range(0.5, 2.0)
 	machine.used += step.cores
 	machine.jobs += 1
-	if step.pool == HEAVY:
+	if step.pool == WIDE:
 		machine.renders += 1
 	if step.carrier != machine:
 		step.carrier.jobs += 1
@@ -1237,13 +1241,13 @@ func work() -> Array[Dictionary]:
 
 
 ## How many machines of each pool the work at hand asks for, before the caps: a builder per
-## two small steps, a heavy worker per render, two nodes per three of a partition's builds; with
+## two small steps, a wide worker per render, two nodes per three of a partition's builds; with
 ## nothing for the planner to place, the floor of builders.
 func asked() -> Array[int]:
 	var need := work()
-	var want: Array[int] = [ceili(float(need[BUILDERS]["load"]) / int(POOLS[BUILDERS]["cores"])), int(need[HEAVY]["jobs"]),
+	var want: Array[int] = [ceili(float(need[BUILDERS]["load"]) / int(POOLS[BUILDERS]["cores"])), int(need[WIDE]["jobs"]),
 		ceili(int(need[X86]["jobs"]) / NODE_SHARE), ceili(int(need[ARM]["jobs"]) / NODE_SHARE)]
-	if want[BUILDERS] + want[HEAVY] == 0:
+	if want[BUILDERS] + want[WIDE] == 0:
 		want[BUILDERS] = FLOOR
 	return want
 
@@ -1256,7 +1260,7 @@ func wanted() -> Array[int]:
 	return want
 
 
-## A solve: the plan for the builders and the heavy workers (the feed's `solver`) with its
+## A solve: the plan for the builders and the wide workers (the feed's `solver`) with its
 ## pools (the workers and the two Slurm partitions, _pools), then, with
 ## `act`, the scaler's pass over it. Workers the plan adds start at once and connect a little
 ## later; a type the plan has asked fewer of on three passes in a row loses its highest workers,
@@ -1274,7 +1278,7 @@ func _plan(act: bool) -> void:
 	var outstanding := 0
 	for entry in need:
 		outstanding += int(entry["jobs"])
-	for pool in [BUILDERS, HEAVY]:
+	for pool in [BUILDERS, WIDE]:
 		var spec: Dictionary = POOLS[pool]
 		var up := _up(pool)
 		var keep := mini(up.size(), want[pool])
@@ -1300,14 +1304,14 @@ func _plan(act: bool) -> void:
 	for entry in need:
 		if int(entry["jobs"]) > 0:
 			longest = maxf(longest, float(entry["secs"]))
-	var binds := raw[BUILDERS] > want[BUILDERS] or raw[HEAVY] > want[HEAVY]
+	var binds := raw[BUILDERS] > want[BUILDERS] or raw[WIDE] > want[WIDE]
 	if int(need[BUILDERS]["jobs"]) > 0:
-		classes.append({"architecture": SYSTEMS[0], "cpus_milli": 1000, "memory_mb": 2048, "secs": snappedf(float(need[BUILDERS]["secs"]), 0.1), "jobs": int(need[BUILDERS]["jobs"])})
-	if int(need[HEAVY]["jobs"]) > 0:
-		var placed := mini(int(need[HEAVY]["jobs"]), 2 * int(POOLS[HEAVY]["cap"]))
-		classes.append({"architecture": SYSTEMS[0], "cpus_milli": 6000, "memory_mb": 16384, "secs": snappedf(float(need[HEAVY]["secs"]), 0.1), "jobs": placed})
-		if int(need[HEAVY]["jobs"]) > placed:
-			unplaced.append({"architecture": SYSTEMS[0], "cpus_milli": 6000, "memory_mb": 16384, "secs": snappedf(float(need[HEAVY]["secs"]), 0.1), "jobs": int(need[HEAVY]["jobs"]) - placed})
+		classes.append({"architecture": SYSTEMS[0], "cpus_milli": 1000 * _vcpus(1, POOLS[BUILDERS]), "memory_mb": 2048, "secs": snappedf(float(need[BUILDERS]["secs"]), 0.1), "jobs": int(need[BUILDERS]["jobs"])})
+	if int(need[WIDE]["jobs"]) > 0:
+		var placed := mini(int(need[WIDE]["jobs"]), 2 * int(POOLS[WIDE]["cap"]))
+		classes.append({"architecture": SYSTEMS[0], "cpus_milli": 1000 * _vcpus(6, POOLS[WIDE]), "memory_mb": 16384, "secs": snappedf(float(need[WIDE]["secs"]), 0.1), "jobs": placed})
+		if int(need[WIDE]["jobs"]) > placed:
+			unplaced.append({"architecture": SYSTEMS[0], "cpus_milli": 1000 * _vcpus(6, POOLS[WIDE]), "memory_mb": 16384, "secs": snappedf(float(need[WIDE]["secs"]), 0.1), "jobs": int(need[WIDE]["jobs"]) - placed})
 	_method = "exact" if outstanding <= EXACT_UP_TO else "greedy"
 	stats["ceiling"] += 1 if binds else 0
 	stats["unplaced"] += 1 if not unplaced.is_empty() else 0
@@ -1316,7 +1320,7 @@ func _plan(act: bool) -> void:
 	var used := 0
 	var holding := 0
 	var load := 0.0
-	for pool in [BUILDERS, HEAVY]:
+	for pool in [BUILDERS, WIDE]:
 		cores += want[pool] * int(POOLS[pool]["cores"])
 		load += float(need[pool]["jobs"]) * float(need[pool]["secs"]) * (1.0 if pool == BUILDERS else 6.0)
 		for machine in _up(pool):
@@ -1324,7 +1328,7 @@ func _plan(act: bool) -> void:
 			holding += 1 if machine.jobs > 0 else 0
 	var horizon := _horizon(longest, load, cores, binds)
 	var ceiling := 0.0
-	for pool in [BUILDERS, HEAVY]:
+	for pool in [BUILDERS, WIDE]:
 		ceiling += int(POOLS[pool]["cap"]) * float(POOLS[pool]["price"])
 	_solver = {"known": true, "planned_at": _stamp(), "method": _method, "objective": "time", "mode": "act", "actual_per_hour": snappedf(actual, 0.01),
 		"planned_per_hour": snappedf(planned, 0.01), "ceiling_binds": binds, "unplaced": unplaced.size(), "types": types, "nodes": nodes, "work": classes, "unplaced_work": unplaced,
@@ -1345,7 +1349,7 @@ func _plan(act: bool) -> void:
 	_note_resize(types)
 	if not act:
 		return
-	for pool in [BUILDERS, HEAVY]:
+	for pool in [BUILDERS, WIDE]:
 		var spec: Dictionary = POOLS[pool]
 		var up := _up(pool)
 		var running := up.size() + count(pool, BOOTING)
@@ -1441,10 +1445,10 @@ static func _tried(horizon: float, per_hour: float, binds: bool) -> Array:
 func _pools(want: Array[int], need: Array[Dictionary], actual: float, planned: float) -> Array:
 	var workers := 0
 	var asked_workers := 0
-	for pool in [BUILDERS, HEAVY]:
+	for pool in [BUILDERS, WIDE]:
 		workers += _up(pool).size()
 		asked_workers += want[pool]
-	var rows := [{"name": "workers", "architecture": "", "queued": 0, "running": int(need[BUILDERS]["jobs"]) + int(need[HEAVY]["jobs"]), "nodes_now": workers, "nodes_planned": asked_workers,
+	var rows := [{"name": "workers", "architecture": "", "queued": 0, "running": int(need[BUILDERS]["jobs"]) + int(need[WIDE]["jobs"]), "nodes_now": workers, "nodes_planned": asked_workers,
 		"add": maxi(0, asked_workers - workers), "release": maxi(0, workers - asked_workers), "actual_per_hour": snappedf(actual, 0.01), "planned_per_hour": snappedf(planned, 0.01)}]
 	for pool in [X86, ARM]:
 		var spec: Dictionary = POOLS[pool]
@@ -1583,7 +1587,7 @@ func _fleet() -> void:
 			continue
 		var spec: Dictionary = POOLS[machine.pool]
 		var state := "down" if machine.state == DOWN else "drain" if machine.release else "idle" if machine.used == 0 else "allocated" if machine.used >= machine.cores else "mixed"
-		var node := {"name": machine.name, "arch": spec["arch"], "partition": spec["name"], "state": state, "cpus_alloc": machine.used, "cpus_total": machine.cores,
+		var node := {"name": machine.name, "arch": spec["arch"], "partition": spec["name"], "state": state, "cpus_alloc": _vcpus(machine.used, spec), "cpus_total": _vcpus(machine.cores, spec),
 			"jobs": [], "building": [], "building_kind": "none"}
 		nodes.append(node)
 		by_host[machine.name] = node
@@ -1594,7 +1598,7 @@ func _fleet() -> void:
 			if not POOLS[step.pool]["slurm"] or (step.state != RUNNING and step.state != READY):
 				continue
 			var job := {"id": step.id.left(8), "name": "Nix Build - %s" % step.path.get_file(), "partition": POOLS[step.pool]["name"], "node": "", "state": "pending", "elapsed_s": 0.0,
-				"user": "gradient", "cpus": step.cores, "mem_mb": 2048 * step.cores, "reason": "Resources" if count(step.pool, BOOTING) == 0 else "Nodes required for job are DOWN, DRAINED or reserved",
+				"user": "gradient", "cpus": _vcpus(step.cores, POOLS[step.pool]), "mem_mb": 2048 * _vcpus(step.cores, POOLS[step.pool]), "reason": "Resources" if count(step.pool, BOOTING) == 0 else "Nodes required for job are DOWN, DRAINED or reserved",
 				"wait_s": snappedf(clock - step.ready_at, 0.1), "priority": 100 + evaluation.index, "evaluations": [{"id": evaluation.id, "build": step.id, "name": step.name, "shared": false}]}
 			if step.state == RUNNING:
 				var node: Dictionary = by_host[step.machine.name]
@@ -1638,7 +1642,7 @@ func _fleet() -> void:
 			if job["state"] == "pending" and job["partition"] == spec["name"]:
 				pending += 1
 		var replicas := up.size() + count(pool, BOOTING) + count(pool, DOWN)
-		gates[spec["name"]] = {"target": _targets[pool], "replicas": replicas, "busy": busy, "usable": up.size(), "pending_jobs": pending, "pending_cpus": pending * 4,
+		gates[spec["name"]] = {"target": _targets[pool], "replicas": replicas, "busy": busy, "usable": up.size(), "pending_jobs": pending, "pending_cpus": _vcpus(pending * 4, spec),
 			"need": ceili(int(need[pool]["jobs"]) / NODE_SHARE), "min": spec["floor"], "max": spec["cap"], "hold_target": null, "hold_until": 0, "paused": false,
 			"last_decision": "%s %s" % [spec["name"], "scales out" if _targets[pool] > replicas else "drains" if _targets[pool] < up.size() else "steady"]}
 		scaling[spec["name"]] = {"driver": "keda", "replicas": replicas, "ready": up.size(), "nodes": up.size(), "busy": busy, "target": _targets[pool], "min": spec["floor"], "max": spec["cap"],
@@ -1672,6 +1676,11 @@ func _fleet() -> void:
 			"caches": [{"name": PROJECT, "stored_bytes": int(3.2e11 + _stored), "sent_bytes_24h": int(6.0e10 + _stored * 0.6)}, {"name": STAGING, "stored_bytes": int(2.1e10 + _stored * 0.1), "sent_bytes_24h": int(2.0e9)}]},
 		"substitutions": _substitutions.duplicate(true), "substitution_sources": sources,
 		"cached": _cached.duplicate(true), "evaluations": _statuses.duplicate(true)}})
+
+
+## `cores` places of a machine of `spec` in the vcpus of its type.
+static func _vcpus(cores: int, spec: Dictionary) -> int:
+	return cores * int(TYPE_SIZES[spec["instance_type"]][0]) / int(spec["cores"])
 
 
 ## What the scene's machines run on, as a fleet feed's `instance_types` object: the sizes of

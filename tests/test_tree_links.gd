@@ -69,7 +69,7 @@ func test_the_tree_ring_fits_its_row_and_its_glyph_sits_under_it() -> void:
 	TreeLayout.clear()
 	equal(TreeLayout.pitch, TreeLayout.PITCH_MAX, "clear resets the pitch")
 	var moon := FleetMoons.Moon.new()
-	moon.size = FleetMoons.SIZE_MAX
+	moon.size = FleetMoons.SIZE
 	moon.scale = 1.0
 	TreeLayout.blend = 1.0
 	TreeLayout.unit = 1.0
@@ -78,4 +78,4 @@ func test_the_tree_ring_fits_its_row_and_its_glyph_sits_under_it() -> void:
 	check(WorldView.moon_radius(moon) <= WorldView.moon_ring_radius(moon) * TreeLayout.RING_CLEAR + 1e-6, "and the moon inside it")
 	TreeLayout.blend = 0.0
 	TreeLayout.clear()
-	near(WorldView.moon_ring_radius(moon), FleetMoons.SIZE_MAX * WorldView.ACTIVITY_REACH, 1e-6, "in the solar system the ring keeps its reach")
+	near(WorldView.moon_ring_radius(moon), FleetMoons.SIZE * WorldView.ACTIVITY_REACH, 1e-6, "in the solar system the ring keeps its reach")

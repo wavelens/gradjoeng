@@ -79,7 +79,7 @@ func test_another_seed_is_another_scene() -> void:
 func test_the_scene_loops_with_new_ids() -> void:
 	var feed: DemoFeed = run()["feed"]
 	equal(feed.loop, 2)
-	equal(run()["up"], [DemoFeed.FLOOR, 0, 0, 0], "builders and heavy workers up, and starting, when the loop ends")
+	equal(run()["up"], [DemoFeed.FLOOR, 0, 0, 0], "builders and wide workers up, and starting, when the loop ends")
 	var first := events_of(run()["first"], "evaluation.queued")
 	var second := events_of(run()["second"], "evaluation.queued")
 	equal(first.size(), DemoFeed.WAVES.size())
@@ -100,7 +100,7 @@ func test_the_scene_loops_with_new_ids() -> void:
 
 func test_the_fleets_scale_to_their_caps_and_back_to_the_floor() -> void:
 	var peak: Array = run()["stats"]["peak"]
-	equal([peak[DemoFeed.BUILDERS], peak[DemoFeed.HEAVY]], [6, 4], "the most builders and heavy workers up at once: their caps")
+	equal([peak[DemoFeed.BUILDERS], peak[DemoFeed.WIDE]], [6, 4], "the most builders and wide workers up at once: their caps")
 	check(peak[DemoFeed.X86] >= 30 and peak[DemoFeed.ARM] >= 14, "the most x86 and arm nodes up at once: %s" % [peak])
 	var most := 0
 	var least := 99
@@ -236,7 +236,7 @@ func test_a_world_fed_by_the_source_fills_and_empties_again() -> void:
 		most["comets"] = maxi(most["comets"], world.comets_live)
 		for evaluation in world.evaluations.values():
 			most["shards"] = maxi(most["shards"], evaluation.shards.size())
-		named = named or world.names.values().has("heavy-3")
+		named = named or world.names.values().has("wide-3")
 	check(most["workers"] >= 17, "%d workers connected at the busiest" % most["workers"])
 	check(most["evaluations"] >= 4, "%d evaluations in sight at once" % most["evaluations"])
 	check(most["moons"] >= 44, "%d Slurm nodes as moons at once" % most["moons"])
@@ -265,9 +265,9 @@ func test_a_render_runs_only_on_a_heavy_worker_and_no_machine_is_overbooked() ->
 		feed.advance(1.0)
 		for evaluation in feed.evaluations:
 			for step in evaluation.steps:
-				if step.state == DemoFeed.RUNNING and step.pool == DemoFeed.HEAVY:
+				if step.state == DemoFeed.RUNNING and step.pool == DemoFeed.WIDE:
 					seen += 1
-					equal(step.machine.pool, DemoFeed.HEAVY, "%s runs on %s" % [step.name, step.machine.name])
+					equal(step.machine.pool, DemoFeed.WIDE, "%s runs on %s" % [step.name, step.machine.name])
 		for machine in feed.machines:
 			check(machine.used <= machine.cores and machine.used >= 0, "%s holds %d of %d cores" % [machine.name, machine.used, machine.cores])
 	check(seen > 50, "renders seen running: %d" % seen)

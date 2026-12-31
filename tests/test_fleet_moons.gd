@@ -77,9 +77,10 @@ func test_phase_is_the_allocated_share_unless_the_feed_reports_disk() -> void:
 
 
 func test_moon_size_grows_with_cpus_within_bounds() -> void:
-	near(FleetMoons.size_for(0), FleetMoons.SIZE_MIN)
-	check(FleetMoons.size_for(16) > FleetMoons.size_for(4), "more cpus, bigger moon")
-	near(FleetMoons.size_for(100000), FleetMoons.SIZE_MAX)
+	near(FleetMoons.size_for(0), FleetMoons.SIZE, 1e-6, "a host that says no cpus: the moons' own size")
+	check(FleetMoons.size_for(64) > FleetMoons.size_for(16) and FleetMoons.size_for(16) > FleetMoons.size_for(8), "more cpus, bigger moon")
+	near(FleetMoons.size_for(100000), FleetMoons.SIZE * InstanceSize.most(), 1e-6)
+	near(FleetMoons.size_for(1), FleetMoons.SIZE * InstanceSize.least(), 1e-6)
 
 
 func test_a_host_gone_from_the_feed_fades_out() -> void:

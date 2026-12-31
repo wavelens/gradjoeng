@@ -80,7 +80,7 @@ static func radius(kind: String, base: float, pixels: float = -1.0) -> float:
 
 
 static func moon_pixels(size: float) -> float:
-	return lerpf(MOON_PIXELS.x, MOON_PIXELS.y, clampf((size - FleetMoons.SIZE_MIN) / (FleetMoons.SIZE_MAX - FleetMoons.SIZE_MIN), 0.0, 1.0))
+	return lerpf(MOON_PIXELS.x, MOON_PIXELS.y, clampf(inverse_lerp(FleetMoons.SIZE * InstanceSize.least(), FleetMoons.SIZE * InstanceSize.most(), size), 0.0, 1.0))
 
 
 ## A moon's activity ring radius in the tree, in pixels, for a glyph of `glyph` pixels: RING_REACH

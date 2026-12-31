@@ -44,7 +44,7 @@ static func pitch_for(world: World) -> float:
 	var most := 0
 	for worker_id in world.moon_capacity:
 		most = maxi(most, world.moon_capacity[worker_id])
-	return 2.0 * (orbit_for(most) + BODY) + NEIGHBOUR_GAP if most > 0 else 0.0
+	return 2.0 * (orbit_for(most) + BODY) + NEIGHBOUR_GAP if most > 0 else 0.0  # the workers' own swell is the ring's to add (World.pitch_goal)
 
 
 ## The arcs' sizes follow the moons' counts (Spacing.capacity, with its hysteresis); a worker
@@ -139,7 +139,7 @@ static func space(world: World, dt: float) -> void:
 	var sway := SWAY * sin(Calm.beat(world.time) * TAU / SWAY_PERIOD)
 	for worker_id in families:
 		var places: int = world.moon_capacity[worker_id]
-		var radius := orbit_for(places)
+		var radius := orbit_for(places) + world.worker_swell(worker_id)
 		for moon in families[worker_id]:
 			moon.offset = Spacing.step(moon.offset, place_of(moon.slot, places), dt, Spacing.MAX_TURN)
 			moon.electron.orbit.radius = Spacing.step(moon.electron.orbit.radius, radius, dt)

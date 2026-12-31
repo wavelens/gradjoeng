@@ -233,7 +233,7 @@ func place(hosts: Dictionary, radius: float, centre: Vector3, dt: float, now: fl
 			continue
 		var angle := index * TAU / maxi(loose, 1) + Calm.beat(now) * SPIN + PI / 6.0
 		index += 1
-		spot.size = NODE
+		spot.size = NODE * InstanceSize.of(spot.instance.instance_type if spot.instance else "")
 		to = centre + Vector3(cos(angle), 0.0, sin(angle)) * radius
 		if not spot.placed:
 			spot.position = to

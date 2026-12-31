@@ -198,6 +198,24 @@ func worker_anchors() -> Dictionary:
 	return anchors
 
 
+## The server and every worker take the size of the machine the feed says they run on
+## (InstanceSize; a body the feed names no machine for keeps its kind's own size). The fleet's
+## hosts take theirs as the feed is observed (FleetMoons.size_of).
+func size_bodies() -> void:
+	world.sun_goal = InstanceSize.of_sun(fleet.dispatch.instance_type, fleet.dispatch.vcpu) if fleet.dispatch.known else 1.0
+	for id in world.workers:
+		var type := fleet.machine_types.worker_type(world, fleet, id)
+		world.workers[id].size_goal = InstanceSize.of(type, int(fleet.machine_types.spec(type)["vcpu"])) if type else 1.0
+
+
+func worker_swells() -> Dictionary:
+	var swells := {}
+	for worker in world.workers.values():
+		if worker.size > 1.0:
+			swells[worker.id] = world.worker_swell(worker.id)
+	return swells
+
+
 ## A frame of the system: the simulation (unless paused), the link readout, the moons, the
 ## effects' clock, the labels and the dimming.
 func tick(delta: float, step: float, paused: bool, parents_every: int) -> void:
@@ -211,8 +229,9 @@ func tick(delta: float, step: float, paused: bool, parents_every: int) -> void:
 		parents_tick += 1
 		if parents_tick % parents_every == 0:
 			fleet_moons.set_parents(fleet.topology.parents(world))
+			size_bodies()
 		fleet_moons.worker_ring = world.worker_ring
-		fleet_moons.update(step, worker_anchors())
+		fleet_moons.update(step, worker_anchors(), worker_swells())
 	_cost_seconds += delta
 	if _cost_seconds >= COST_STEP:
 		if not fleet.stale:
@@ -318,7 +337,7 @@ func _title_boxes() -> Array[Rect2]:
 ## the far side of the ring as the eye rises).
 func draw(eye: Vector3, moons_shown: bool, up: Vector3 = Vector3.UP, covered: Array[Rect2] = [], delta: float = 0.016) -> void:
 	name_label.position = up * title_lift(reach(), up, world.band_height, world.band_reach() if not world.caches.is_empty() or not world.substituters.is_empty() else -1.0)
-	status_label.position = -up * World.SUN_RADIUS * STATUS_DROP
+	status_label.position = -up * world.sun_radius() * STATUS_DROP
 	view.set_origin(global_position)
 	var titles := _title_boxes()
 	view.labels.keep_out = covered + titles
