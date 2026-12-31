@@ -786,3 +786,59 @@ func test_the_second_reticle_goes_round_the_hosts_in_order_and_out_of_turn_to_on
 	equal(SolverShow.readout_since(SolverShow.HOST_DWELL, SolverShow.HOST_DWELL), SolverShow.READOUT)
 	near(SolverShow.lock_since(SolverShow.LOCK), 1.0)
 	check(SolverShow.lock_since(0.0) > 2.0, "wide as it arrives")
+
+
+func test_the_hosts_that_share_a_ring_round_their_worker_are_one_ring_of_the_lattice() -> void:
+	var a := FleetMoons.Moon.new()
+	a.parent = "w1"
+	a.shell = 0
+	var b := FleetMoons.Moon.new()
+	b.parent = "w1"
+	b.shell = 0
+	b.shell_slot = 1
+	var outer := FleetMoons.Moon.new()
+	outer.parent = "w1"
+	outer.shell = 1
+	var other := FleetMoons.Moon.new()
+	other.parent = "w2"
+	equal(SolverShow.ring_of(a), SolverShow.ring_of(b), "two hosts on one shell of a worker's orbit")
+	check(SolverShow.ring_of(a) != SolverShow.ring_of(outer), "the next shell out is its own ring")
+	check(SolverShow.ring_of(a) != SolverShow.ring_of(other), "another worker's hosts are another ring")
+	var free := FleetMoons.Moon.new()
+	free.ring = 1
+	var beside := FleetMoons.Moon.new()
+	beside.ring = 1
+	var inner := FleetMoons.Moon.new()
+	inner.ring = 0
+	equal(SolverShow.ring_of(free), SolverShow.ring_of(beside), "hosts without a worker: their pool's ring round the sun")
+	check(SolverShow.ring_of(free) != SolverShow.ring_of(inner) and SolverShow.ring_of(free) != SolverShow.ring_of(a))
+
+
+func test_a_pools_ghosts_stand_just_outside_the_rings_of_its_hosts_round_their_workers() -> void:
+	var hosts := [
+		["farm/aarch64-linux", "w2", Vector3(40, 0, 0), Vector3(48, 1, 0)],
+		["farm/aarch64-linux", "w1", Vector3(-40, 0, 0), Vector3(-40, 0, 6)],
+		["farm/aarch64-linux", "w1", Vector3(-40, 0, 0), Vector3(-50, 2, 0)],
+		["farm/aarch64-linux", "", Vector3.ZERO, Vector3(0, 0, 26)],
+		["farm/x86_64-linux", "w3", Vector3(0, 0, 40), Vector3(0, 0, 49)],
+	]
+	var families := SolverShow.families_of(hosts)
+	equal(families.keys(), ["farm/aarch64-linux", "farm/x86_64-linux"])
+	equal(families["farm/aarch64-linux"], [{"centre": Vector3(-40, 0, 0), "reach": 10.0}, {"centre": Vector3(40, 0, 0), "reach": 8.0}], "a ring per worker, in the order of their ids, as far out as its farthest host; a host that orbits none is in no ring")
+	equal(SolverShow.families_of([]), {})
+	var show := SolverShow.new()
+	var fleet := Fleet.parse(pool_feed(0, 5))
+	show.observe(fleet.solver, 1.0, fleet.hosts)
+	equal(show.host_ghosts.size(), 5)
+	show.place_hosts({"farm/aarch64-linux": [Vector3(48, 1, 0), Vector3(-40, 0, 6), Vector3(-50, 2, 0)]}, 40.0, Vector3.ZERO, 0.1, families)
+	var beside := [0, 0]
+	var seen := {}
+	for ghost in show.host_ghosts.values():
+		var family: int = ghost.index % 2
+		var ring: Dictionary = families["farm/aarch64-linux"][family]
+		beside[family] += 1
+		near(Vector2(ghost.position.x - ring["centre"].x, ghost.position.z - ring["centre"].z).length(), ring["reach"] + SolverShow.HOST_GHOST_OUT, 1e-3, "just outside the ring of the worker it would join")
+		near(ghost.position.y, SolverShow.GHOST_LIFT)
+		seen[ghost.position.snappedf(0.01)] = true
+	equal(beside, [3, 2], "the ghosts take the families in turn")
+	equal(seen.size(), 5, "no two in one place")

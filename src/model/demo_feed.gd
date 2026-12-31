@@ -296,7 +296,7 @@ var evaluations: Array[Evaluation] = []
 ## healer's actions by kind; packages substituted and builds done; pull requests merged and
 ## turned back; programs run, evaluations read in shards, nodes lost.
 var stats := {"waves": 0, "passed": 0, "failed": 0, "aborted": 0, "cut": 0, "peak": [0, 0, 0, 0], "upgrades": 0, "downgrades": 0, "ceiling": 0, "unplaced": 0, "fallback": 0,
-	"retry": 0, "declined": 0, "denied": 0, "budget": 0, "substituted": 0, "built": 0, "merged": 0, "turned_back": 0, "exec": 0, "shards": 0, "down": 0}
+	"retry": 0, "declined": 0, "denied": 0, "budget": 0, "substituted": 0, "built": 0, "merged": 0, "turned_back": 0, "exec": 0, "shards": 0, "down": 0, "pool_adds": 0, "pool_releases": 0}
 var _rng := RandomNumberGenerator.new()
 var _carry := 0.0
 var _out: Array[Dictionary] = []
@@ -1240,7 +1240,8 @@ func wanted() -> Array[int]:
 	return want
 
 
-## A solve: the plan for the builders and the heavy workers (the feed's `solver`), then, with
+## A solve: the plan for the builders and the heavy workers (the feed's `solver`) with its
+## pools (the workers and the two Slurm partitions, _pools), then, with
 ## `act`, the scaler's pass over it. Workers the plan adds start at once and connect a little
 ## later; a type the plan has asked fewer of on three passes in a row loses its highest workers,
 ## STOPS at most a pass and only ones that hold no work.
@@ -1294,6 +1295,7 @@ func _plan(act: bool) -> void:
 	_solver = {"known": true, "planned_at": _stamp(), "method": _method, "objective": "cost", "mode": "act", "actual_per_hour": snappedf(actual, 0.01),
 		"planned_per_hour": snappedf(planned, 0.01), "ceiling_binds": binds, "unplaced": unplaced.size(), "types": types, "nodes": nodes, "work": classes, "unplaced_work": unplaced,
 		"other": {"objective": "time", "method": "exact", "planned_per_hour": snappedf(other_planned, 0.01), "types": others}}
+	_solver["pools"] = _pools(want, need, actual, planned)
 	_note_resize(types)
 	if not act:
 		return
@@ -1317,6 +1319,37 @@ func _plan(act: bool) -> void:
 			_disconnect(machine)
 			refs.append({"kind": "worker", "id": machine.name})
 		_say("planner", "scale-in", "the plan releases %d %s: %s %d -> %d" % [stopped.size(), spec["instance_type"], spec["label"], up.size() + stopped.size(), up.size()], refs)
+
+
+## The plan's pools (the feed's `solver.pools`): the workers in one row, then the Slurm
+## partitions, one pool per architecture, each with the nodes it has and how many the plan adds
+## or releases on the way to what the work at hand asks for within the pool's floor and cap: a
+## burst of nodes at most a pass, and STOPS idle ones at most. The server sets the partitions'
+## autoscalers by the plan (`acting`); a plan that moves a pool wrote it.
+func _pools(want: Array[int], need: Array[Dictionary], actual: float, planned: float) -> Array:
+	var workers := 0
+	var asked_workers := 0
+	for pool in [BUILDERS, HEAVY]:
+		workers += _up(pool).size()
+		asked_workers += want[pool]
+	var rows := [{"name": "workers", "architecture": "", "queued": 0, "running": int(need[BUILDERS]["jobs"]) + int(need[HEAVY]["jobs"]), "nodes_now": workers, "nodes_planned": asked_workers,
+		"add": maxi(0, asked_workers - workers), "release": maxi(0, workers - asked_workers), "actual_per_hour": snappedf(actual, 0.01), "planned_per_hour": snappedf(planned, 0.01)}]
+	for pool in [X86, ARM]:
+		var spec: Dictionary = POOLS[pool]
+		var up := _up(pool).size()
+		var there := up + count(pool, BOOTING) + count(pool, DOWN)
+		var wanted_nodes := maxi(want[pool], int(spec["floor"]))
+		var busy := 0
+		for machine in _up(pool):
+			busy += 1 if machine.used > 0 else 0
+		var add := clampi(wanted_nodes - there, 0, int(spec["burst"]))
+		var release := clampi(mini(up - wanted_nodes, up - busy), 0, STOPS)
+		stats["pool_adds"] += 1 if add > 0 else 0
+		stats["pool_releases"] += 1 if release > 0 else 0
+		rows.append({"name": "slurm/%s" % SYSTEMS[pool], "architecture": SYSTEMS[pool], "instance_type": spec["instance_type"], "queued": maxi(0, int(need[pool]["jobs"]) - busy), "running": busy,
+			"nodes_now": there, "nodes_planned": there + add - release, "add": add, "release": release, "actual_per_hour": snappedf(there * float(spec["price"]), 0.01),
+			"planned_per_hour": snappedf((there + add - release) * float(spec["price"]), 0.01), "min": spec["floor"], "max": spec["cap"], "acting": true, "wrote": add > 0 or release > 0})
+	return rows
 
 
 ## Starts up to `more` machines of a pool that are off, the lowest ordinals first; how many.

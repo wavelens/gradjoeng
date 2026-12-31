@@ -30,10 +30,11 @@ extends RefCounted
 ## down for a cheaper); nothing else is a resize. Light comes in steps (step()).
 ##
 ## A plan with pools of the fleet's hosts (Solver.Pool) is shown on those hosts in the same way:
-## every host of a pool is a planned node (host_marks), a second reticle goes round them
+## every host of a pool is a planned node (host_marks), the hosts that share a ring round their
+## worker are a ring of the lattice (ring_of), a second reticle goes round them
 ## (host_scan_id) with its connections, a host the pool's release would take wears `release`
 ## and the size of that step (shift, down), and every node a pool adds is a ghost beside the
-## pool's hosts (host_ghosts) with the step up. Pure: the view draws.
+## pool's hosts (host_ghosts, just outside the ring of a worker's hosts) with the step up. Pure: the view draws.
 
 ## Seconds a solve's light takes to settle, and to cross the lattice from the sun to its rim.
 const SETTLE := 3.6
@@ -506,6 +507,13 @@ func host_strength(pool: String, advice: float) -> float:
 	return 1.0 if acting.get(pool, false) else advice
 
 
+## The ring a host's moon stands on, as a key: the shell of its worker's orbit while it orbits
+## one, else the shell of its pool's ring round the sun. The hosts of one ring are joined like
+## the workers on theirs, in the order of their slots there.
+static func ring_of(moon: FleetMoons.Moon) -> String:
+	return "%s|%d" % [moon.parent if not moon.parent.is_empty() else "ring:%d" % moon.ring, moon.shell]
+
+
 ## Seconds the second reticle stays on a host.
 func host_dwell_of(id: String) -> float:
 	var mark: Mark = host_marks.get(id)
@@ -654,19 +662,30 @@ func place(angles: Array, radius: float, centre: Vector3, dt: float) -> void:
 			ghost.position = ghost.position.lerp(to, clampf(dt / GHOST_MOVE * 3.0, 0.0, 1.0))
 
 
-## Puts the ghosts of the pools of hosts beside their pool's hosts: `spots` is pool name -> the
-## places (Vector3) of its hosts in sight; a pool's ghosts stand round the middle of them,
-## HOST_GHOST_OUT outside the farthest, lifted like the others, a turn apart. The ghosts of a
-## pool without a host in sight stand outside the ring of `radius` round `centre`. Each eases
-## to its place over GHOST_MOVE (a new one starts there).
-func place_hosts(spots: Dictionary, radius: float, centre: Vector3, dt: float) -> void:
+## Puts the ghosts of the pools of hosts beside their pool's hosts. `families` is pool name ->
+## the rings its hosts stand on round their workers ([{centre, reach}]: the worker's place and
+## how far out its farthest host of the pool is): a pool's ghosts take the families in turn and
+## stand HOST_GHOST_OUT outside the family's ring, the ghosts of one family spread round it, so
+## a node the plan adds waits where it would join. For a pool without such a ring, `spots` is
+## pool name -> the places (Vector3) of its hosts in sight; its ghosts stand round the middle of
+## them, HOST_GHOST_OUT outside the farthest, a turn apart. The ghosts of a pool without a host
+## in sight stand outside the ring of `radius` round `centre`. All are lifted like the workers'
+## ghosts, and each eases to its place over GHOST_MOVE (a new one starts there).
+func place_hosts(spots: Dictionary, radius: float, centre: Vector3, dt: float, families: Dictionary = {}) -> void:
 	for key in host_ghosts:
 		var ghost: Ghost = host_ghosts[key]
 		var places: Array = spots.get(ghost.pool, [])
+		var rings: Array = families.get(ghost.pool, [])
 		var middle := centre
 		var reach := radius * 1.2
 		var turn := ghost.seed * TAU
-		if not places.is_empty():
+		if not rings.is_empty():
+			var ring: Dictionary = rings[ghost.index % rings.size()]
+			var beside := ceili(float(HOST_GHOSTS) / rings.size())
+			middle = ring["centre"]
+			reach = float(ring["reach"]) + HOST_GHOST_OUT
+			turn = float(hash(ghost.pool) % 1000) / 1000.0 * TAU + (ghost.index % rings.size()) * 0.9 + (ghost.index / rings.size()) * TAU / beside
+		elif not places.is_empty():
 			middle = Vector3.ZERO
 			for place in places:
 				middle += place
@@ -682,6 +701,29 @@ func place_hosts(spots: Dictionary, radius: float, centre: Vector3, dt: float) -
 			ghost.placed = true
 		else:
 			ghost.position = ghost.position.lerp(to, clampf(dt / GHOST_MOVE * 3.0, 0.0, 1.0))
+
+
+## The rings the hosts of each pool stand on round their workers, for place_hosts: `hosts` is a
+## list of [pool, worker, the worker's place, the host's place] (a host that orbits no worker is
+## left out); pool name -> [{centre, reach}] in the order of the workers' ids.
+static func families_of(hosts: Array) -> Dictionary:
+	var found := {}
+	for host in hosts:
+		var worker := str(host[1])
+		if worker.is_empty():
+			continue
+		if not found.has(host[0]):
+			found[host[0]] = {}
+		var ring: Dictionary = found[host[0]].get(worker, {"centre": host[2], "reach": 0.0})
+		var flat: Vector3 = (host[3] - host[2]) * Vector3(1.0, 0.0, 1.0)
+		ring["reach"] = maxf(ring["reach"], flat.length())
+		found[host[0]][worker] = ring
+	var result := {}
+	for pool in found:
+		var workers: Array = found[pool].keys()
+		workers.sort()
+		result[pool] = workers.map(func(worker: String) -> Dictionary: return found[pool][worker])
+	return result
 
 
 ## The gaps between `angles`, widest first: each a Vector2 of its start angle and its width; the

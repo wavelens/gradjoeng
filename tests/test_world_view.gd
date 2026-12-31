@@ -276,3 +276,63 @@ func test_the_planner_shows_on_the_hosts_of_its_pools_and_only_a_resize_adds_mar
 	check(kept > plain, "a reticle and its connections on a host of a pool (%d lines against %d)" % [kept, plain])
 	check(shrunk > kept, "the hosts a release would take wear its marks (%d against %d)" % [shrunk, kept])
 	check(grown > kept, "the nodes a pool adds stand beside its hosts (%d against %d)" % [grown, kept])
+
+
+## A view of the planner for `document` (a feed) on a system of three workers and the feed's
+## hosts as moons on their pools' rings, some frames in, the hosts' reticle on `host` since
+## `since` seconds; the screen's effects at `screen_fx` (under 0: never told). The lines drawn.
+func _host_lines(document: Dictionary, host: String, since: float = 0.01, screen_fx: float = -1.0) -> int:
+	var fleet := Fleet.parse(document)
+	var world := World.new()
+	world.apply(Effects.WorkersConnected.new({"w1": 10.0, "w2": 20.0, "w3": 30.0}))
+	var moons := FleetMoons.new()
+	moons.observe(fleet, 0.0)
+	var show := SolverShow.new()
+	show.observe(fleet.solver, 0.0, fleet.hosts)
+	for frame in 80:
+		world.update(0.1)
+		moons.update(0.1)
+		show.update(0.1, world.time)
+	show.host_scan_id = SolverShow.HOST + host
+	show.host_scanned = world.time - since
+	var view := WorldView.new()
+	view.with_environment = false
+	view.solver = show
+	view.eye = Vector3(0, 60, 120)
+	view._screen_fx = screen_fx
+	view.ribbons.begin()
+	view.glows.begin()
+	view._solver_hosts(world, moons)
+	var lines: int = view.ribbons._count
+	view.free()
+	return lines
+
+
+func test_the_hosts_of_a_ring_are_a_lattice_like_the_workers_and_the_one_under_the_reticle_has_its_connections() -> void:
+	var suite: Script = load("res://tests/test_solver.gd")
+	var feed: Dictionary = suite.pool_feed()
+	var nowhere := _host_lines(feed, "none", 0.01, 0.0)
+	equal(nowhere, 0, "a still screen and no host under the reticle: nothing of the planner on the hosts of a pool it keeps")
+	var on_x86 := _host_lines(feed, "x86-2", 0.01, 0.0)
+	equal(on_x86, 8 + 1 + 4, "the brackets, the line to the sun and four to its neighbours on the ring: what a worker under the reticle has")
+	var on_arm := _host_lines(feed, "arm-0", 0.01, 0.0)
+	equal(on_arm, 8 + 1, "two hosts on a ring: the line between them would cross what they stand round, so the sun's only (as with two workers)")
+	var rest := _host_lines(feed, "none")
+	equal(rest, 6 * 2, "at rest every host of a ring of six is joined to its neighbour and to the one after; a ring of two is not joined")
+	equal(_host_lines(feed, "x86-2") - rest, on_x86, "the lattice stays as the reticle comes and goes")
+	equal(_host_lines(feed, "none", 0.01, Transmission.SCREEN_FX), rest, "the lattice is whole at the screen's usual effects")
+	check(_host_lines(feed, "x86-2", SolverShow.LOCK + 0.05, 0.0) > on_x86, "once it locks: the scan line and the readout, as on a worker")
+
+
+func test_the_mesh_reaches_as_far_round_a_ring_as_it_has_nodes_and_the_hosts_lattice_follows_the_screens_effects() -> void:
+	equal(WorldView.mesh_steps(0), [])
+	equal(WorldView.mesh_steps(2), [], "two nodes: no line through what they stand round")
+	equal(WorldView.mesh_steps(3), [1])
+	equal(WorldView.mesh_steps(4), [1])
+	equal(WorldView.mesh_steps(5), [1, 2])
+	equal(WorldView.mesh_steps(36), [1, 2])
+	near(WorldView.host_mesh(0.0), 0.0, 1e-6, "--calm: no lattice at rest")
+	near(WorldView.host_mesh(Transmission.SCREEN_FX * 0.5), 0.5)
+	near(WorldView.host_mesh(Transmission.SCREEN_FX), 1.0)
+	near(WorldView.host_mesh(1.0), 1.0, 1e-6, "never more than the workers'")
+	near(WorldView.host_mesh(-1.0), 1.0, 1e-6, "a view never told: the usual")

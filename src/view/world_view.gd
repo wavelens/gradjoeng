@@ -906,12 +906,10 @@ func _solver(world: World) -> void:
 		var at: Vector3 = worker.position
 		if at.distance_to(centre) < World.SUN_RADIUS * 3.0:
 			continue  # not a planet on its ring yet (a worker still at the sun): nothing of the planner is drawn on the sun
-		vertices.append({"id": id, "at": at, "mark": solver.marks[id], "weight": weight, "angle": fposmod(atan2(at.z - centre.z, at.x - centre.x), TAU)})
+		vertices.append({"id": id, "at": at, "mark": solver.marks[id], "weight": weight, "size": WORKER_RADIUS, "angle": fposmod(atan2(at.z - centre.z, at.x - centre.x), TAU)})
 	vertices.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["angle"] < b["angle"])
 	var rest := SOLVER_REST * breath
-	var count := vertices.size()
-	for index in count:
-		var vertex: Dictionary = vertices[index]
+	for vertex in vertices:
 		var at: Vector3 = vertex["at"]
 		var weight: float = vertex["weight"] * level
 		var out := (at - centre)
@@ -929,12 +927,7 @@ func _solver(world: World) -> void:
 			var f1 := solver.flash(now, u1) * strength
 			if f0 > 0.0 or f1 > 0.0:  # the worker's own link is the spoke: only the solve's light runs along it
 				_solver_segment(from.lerp(to, u0), from.lerp(to, u1), _ink(tone, weight * f0 * 0.7), _ink(tone, weight * f1 * 0.7), _solver_line * 1.3, _solver_line * 1.3)
-		var lit := solver.flash(now, 1.0) * strength
-		var rim := rest + lit * 0.45
-		for step in ([1, 2] if count >= 5 else [1] if count >= 3 else []):
-			var other: Dictionary = vertices[(index + step) % count]
-			var edge := _ink(tone, weight * other["weight"] * level * rim * (1.0 if step == 1 else 0.55))
-			_solver_segment(at, other["at"], edge, edge, _solver_line)
+	_solver_lattice(vertices, tone, level * level, rest + solver.flash(now, 1.0) * strength * 0.45)
 	_solver_machine(world, vertices, level, k)
 	# what the plan changes
 	var released := []
@@ -984,7 +977,8 @@ func _solver(world: World) -> void:
 ## (kept, released, ahead); a bar over them says it holds work. While the node is under the
 ## reticle its connections are there, whole and bright: its spoke to the sun and its chords to
 ## the neighbours on the ring (the next and the one after, either side); they are gone when the
-## reticle moves on, and the rest of the lattice stays faint. The work the plan has to place is packets: a square at its type's token,
+## reticle moves on, and the rest of the lattice stays faint (_solver_scan, which draws the
+## same on a host of the fleet). The work the plan has to place is packets: a square at its type's token,
 ## then a straight line to a node of that type for a beat (SolverShow.LINKS of them at once at
 ## most), then a small square facing the eye in a slot under the node's frame (host_frame), then
 ## gone until its next turn; SolverShow.PACKETS of them
@@ -1042,23 +1036,8 @@ func _solver_machine(world: World, vertices: Array, level: float, k: float) -> v
 		_solver_chevrons(vertex["at"] - frame["right"] * half * 1.45, frame["right"], frame["up"], half * 0.34, mark.shift, level * vertex["weight"])
 	# the one reticle, on the node under assessment
 	if not scanned.is_empty():
-		var mark: SolverShow.Mark = scanned["mark"]
-		var at: Vector3 = scanned["at"]
-		_solver_reticle(at, host_frame(at, eye), mark, now - solver.scanned, solver.readout(now), level)
-		# its connections, there while it is under the reticle and gone when the reticle moves on: to the sun, to its neighbours on the ring
-		var lines := _ink(wire.lerp(Color.WHITE, 0.45), level * 1.3)
-		var out := at - centre
-		if out.length() > 0.001:
-			_solver_segment(centre + out.normalized() * World.SUN_RADIUS * SOLVER_HEX[1], at - out.normalized() * WORKER_RADIUS * 1.7, lines, lines, _solver_line * 1.8)
-		var place := vertices.find(scanned)
-		var count := vertices.size()
-		var seen := {place: true}
-		for step in ([1, -1, 2, -2] if count >= 5 else [1, -1] if count >= 3 else []):
-			var other := posmod(place + step, count)
-			if seen.has(other):
-				continue
-			seen[other] = true
-			_solver_segment(at, vertices[other]["at"], lines, lines, _solver_line * (1.8 if absi(step) == 1 else 1.3))
+		_solver_line = solver_line(eye.distance_to(scanned["at"]))
+		_solver_scan(vertices, scanned, now - solver.scanned, solver.readout(now), level)
 	if not SOLVER_PACKETS:
 		return
 	# the work beyond the packets shown: one bar at the dial, a mark for each step of how much
@@ -1144,18 +1123,78 @@ func _solver_reticle(at: Vector3, frame: Dictionary, mark: SolverShow.Mark, sinc
 			_solver_segment(at + up * half * 1.2 - right * half * 0.3, at + up * half * 1.2 + right * half * 0.3, ink, ink, _solver_line * 2.6)
 
 
-## The planner on the fleet's hosts (the plan's pools of hosts, SolverShow.host_marks), as on
-## the workers: a second reticle goes round the hosts of the pools one at a time, and while a
-## host is under it its connections are there, whole: to the sun and to the hosts beside it in
-## its pool; they are gone when the reticle moves on. A host the pool's release would take
+## A ring of planned nodes ({id, at, mark, weight, size}: where the node's body is, how much of
+## it is there and its radius), in their order round it: the workers round the sun, or the hosts
+## of the fleet that share a ring round their worker. The planner's lattice is the same on
+## either: at rest each node is joined to its neighbour and to the one after (mesh_steps), faint.
+func _solver_lattice(ring: Array, tone: Color, level: float, rim: float) -> void:
+	var count := ring.size()
+	var steps := mesh_steps(count)
+	for index in count:
+		var vertex: Dictionary = ring[index]
+		for step in steps:
+			var other: Dictionary = ring[(index + step) % count]
+			var edge := _ink(tone, vertex["weight"] * other["weight"] * level * rim * (1.0 if step == 1 else 0.55))
+			_solver_segment(vertex["at"], other["at"], edge, edge, _solver_line)
+
+
+## The node of `ring` under a reticle, on it for `since` seconds with `lit` marks of its readout
+## lit: the reticle (_solver_reticle) round the node's body, and its connections, there whole
+## while the reticle is on it and gone when it moves on: one line from the planner's home at the
+## sun to the body's edge, and one to each neighbour on its ring (the next and the one after,
+## either side: mesh_steps). A worker and a host of the fleet are drawn by this one path.
+func _solver_scan(ring: Array, scanned: Dictionary, since: float, lit: int, level: float) -> void:
+	var centre := World.server_position()
+	var at: Vector3 = scanned["at"]
+	var size: float = scanned.get("size", WORKER_RADIUS)
+	var shown: float = level * scanned["weight"]
+	_solver_reticle(at, moon_frame(at, eye, size), scanned["mark"], since, lit, shown)
+	var lines := _ink(Palette.SOLVER_WIRE.lerp(Color.WHITE, 0.45), shown * 1.3)
+	var out := at - centre
+	var home: float = World.SUN_RADIUS * SOLVER_HEX[1]
+	if out.length() > home + size * 1.7:
+		_solver_segment(centre + out.normalized() * home, at - out.normalized() * size * 1.7, lines, lines, _solver_line * 1.8)
+	var place := ring.find(scanned)
+	var count := ring.size()
+	var seen := {place: true}
+	for step in mesh_steps(count):
+		for way in [step, -step]:
+			var other := posmod(place + way, count)
+			if seen.has(other):
+				continue
+			seen[other] = true
+			_solver_segment(at, ring[other]["at"], lines, lines, _solver_line * (1.8 if step == 1 else 1.3))
+
+
+## How far round a ring of `count` planned nodes a node is joined: to its neighbour and to the
+## one after from five nodes, to its neighbour from three, to none under that (the line between
+## two nodes of a ring would cross what they stand round).
+static func mesh_steps(count: int) -> Array:
+	return [1, 2] if count >= 5 else [1] if count >= 3 else []
+
+
+## The planner on the fleet's hosts (the plan's pools of hosts, SolverShow.host_marks), by the
+## path that draws it on the workers (_solver_lattice, _solver_scan): the hosts that share a
+## ring round their worker (SolverShow.ring_of) are a ring of the lattice, faint at rest; a
+## second reticle goes round the hosts of the pools one at a time, and while a host is under it
+## its connections are there, whole: to the sun and to its neighbours on its ring; they are gone
+## when the reticle moves on. A host the pool's release would take
 ## wears the amber of a released node and, beside it, the chevrons of the pool's step down; a
 ## node a pool adds is a ghost beside the pool's hosts (HOST_GHOST of a worker's ghost), the
 ## first of them with the chevrons of the pool's step up. A pool
-## the plan leaves as it is shows the reticle and nothing else: a host that comes or goes by
+## the plan leaves as it is shows the lattice and the reticle and nothing else: a host that comes or goes by
 ## itself wears no chevron. The marks of a pool the server sets the autoscaler of are whole,
-## those of a plan that is advice only are dimmer (HOST_ADVICE).
+## those of a plan that is advice only are dimmer (HOST_ADVICE). The faint lattice between the
+## hosts follows the screen's effects (host_mesh): none of it on a still screen, where only the
+## host under the reticle has its lines.
 const HOST_ADVICE := 0.7
 const HOST_GHOST := 0.7
+
+
+## How strong the hosts' lattice shows at rest against the workers': 1 at the screen's usual
+## effects (Transmission.SCREEN_FX) and beyond, less under them, 0 on a still screen (`--calm`).
+static func host_mesh(screen_fx: float) -> float:
+	return clampf(screen_fx / Transmission.SCREEN_FX, 0.0, 1.0) if screen_fx >= 0.0 else 1.0
 
 
 func _solver_hosts(world: World, moons: FleetMoons) -> void:
@@ -1164,20 +1203,20 @@ func _solver_hosts(world: World, moons: FleetMoons) -> void:
 	var dressing := TreeLayout.dressing()
 	if dressing <= 0.0:
 		return
-	var centre := World.server_position()
 	var now := world.time
 	var level := SolverShow.smooth(solver.presence) * dressing
-	var by_pool := {}
+	var tone := Palette.SOLVER if solver.exact else Palette.SOLVER.lerp(Palette.SOLVER_RELEASE, 0.45)
+	var rings := {}
 	var scanned: Dictionary = {}
 	for id in solver.host_marks:
 		var mark: SolverShow.Mark = solver.host_marks[id]
 		var moon: FleetMoons.Moon = moons.moons.get(mark.host)
 		if moon == null or moon.alpha <= 0.0:
 			continue  # a host without a body in sight: nothing of the planner is drawn for it
-		var vertex := {"id": id, "at": moon.position, "mark": mark, "weight": moon.alpha, "size": moon_radius(moon), "ordinal": FleetMoons.ordinal_of(mark.host)}
-		if not by_pool.has(mark.pool):
-			by_pool[mark.pool] = []
-		by_pool[mark.pool].append(vertex)
+		var vertex := {"id": id, "at": moon.position, "mark": mark, "weight": moon.alpha, "size": moon_radius(moon), "ring": SolverShow.ring_of(moon), "slot": moon.shell_slot}
+		if not rings.has(vertex["ring"]):
+			rings[vertex["ring"]] = []
+		rings[vertex["ring"]].append(vertex)
 		if id == solver.host_scan_id:
 			scanned = vertex
 		if mark.release > 0.0:
@@ -1188,6 +1227,13 @@ func _solver_hosts(world: World, moons: FleetMoons) -> void:
 				var frame := moon_frame(moon.position, eye, vertex["size"])
 				var half: float = frame["half"]
 				_solver_chevrons(moon.position - frame["right"] * half * 1.45, frame["right"], frame["up"], half * 0.34, mark.shift, amount)
+	var rim := SOLVER_REST * (0.85 + 0.15 * sin(now * 0.9)) * host_mesh(_screen_fx)
+	for key in rings:
+		var ring: Array = rings[key]
+		ring.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["slot"] < b["slot"] if a["slot"] != b["slot"] else a["id"] < b["id"])
+		if rim > 0.0:
+			_solver_line = solver_line(eye.distance_to(ring[0]["at"]))
+			_solver_lattice(ring, tone, level, rim)
 	for key in solver.host_ghosts:
 		var ghost: SolverShow.Ghost = solver.host_ghosts[key]
 		if not ghost.placed:
@@ -1201,27 +1247,8 @@ func _solver_hosts(world: World, moons: FleetMoons) -> void:
 			_solver_chevrons(ghost.position - frame["right"] * half * 1.45, frame["right"], frame["up"], half * 0.34, ghost.shift, shown)
 	if scanned.is_empty():
 		return
-	var mark: SolverShow.Mark = scanned["mark"]
-	var at: Vector3 = scanned["at"]
-	var weight: float = scanned["weight"] * level
-	var frame := moon_frame(at, eye, scanned["size"])
-	_solver_line = solver_line(eye.distance_to(at))
-	_solver_reticle(at, frame, mark, now - solver.host_scanned, SolverShow.readout_since(now - solver.host_scanned, solver.host_dwell_of(solver.host_scan_id)), weight)
-	var lines := _ink(Palette.SOLVER_WIRE.lerp(Color.WHITE, 0.45), weight * 1.3)
-	var out := at - centre
-	if out.length() > World.SUN_RADIUS * SOLVER_HEX[1]:
-		_solver_segment(centre + out.normalized() * World.SUN_RADIUS * SOLVER_HEX[1], at - out.normalized() * scanned["size"] * 1.7, lines, lines, _solver_line * 1.8)
-	var pool: Array = by_pool[mark.pool]
-	pool.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["ordinal"] < b["ordinal"] if a["ordinal"] != b["ordinal"] else a["id"] < b["id"])
-	var place := pool.find(scanned)
-	var count := pool.size()
-	var seen := {place: true}
-	for step in ([1, -1] if count >= 2 else []):
-		var other := posmod(place + step, count)
-		if seen.has(other):
-			continue
-		seen[other] = true
-		_solver_segment(at, pool[other]["at"], lines, lines, _solver_line * 1.3)
+	_solver_line = solver_line(eye.distance_to(scanned["at"]))
+	_solver_scan(rings[scanned["ring"]], scanned, now - solver.host_scanned, SolverShow.readout_since(now - solver.host_scanned, solver.host_dwell_of(solver.host_scan_id)), level)
 
 
 ## host_frame for a host's moon of radius `size`: twice its body, or wider so that it is never

@@ -376,3 +376,37 @@ func test_a_released_worker_leaves_after_the_worlds_own_wait() -> void:
 		world.update(1.0)
 	check(not world.workers.has("w1"), "gone after 20 s")
 	equal(World.new().offline_visible, World.OFFLINE_VISIBLE_SECONDS, "five minutes unless said otherwise")
+
+
+func test_the_plan_sizes_the_slurm_partitions_as_pools_of_hosts() -> void:
+	var stats: Dictionary = run()["stats"]
+	check(stats["pool_adds"] >= 3 and stats["pool_releases"] >= 3, "plans that grow a partition and plans that shrink one: %s" % [stats])
+	var marked := 0
+	var ghosts := 0
+	var stepped := {}
+	for document in documents_of(run()["first"]):
+		var fleet := Fleet.parse(document)
+		equal(fleet.solver.pools.size(), 3, "the workers and a pool per partition")
+		check(not fleet.solver.pools[0].of_hosts(), "the first is the plan's own nodes")
+		var pools := fleet.solver.host_pools()
+		equal(pools.size(), 2)
+		var held := 0
+		for pool in pools:
+			check(pool.acting, "the server sets the partition's autoscaler by the plan")
+			check(pool.add == 0 or pool.release == 0, "a pool grows or shrinks, never both")
+			check(pool.nodes_planned >= 2 and pool.nodes_planned <= 36, "within the floor and the cap: %d" % pool.nodes_planned)
+			check(pool.release <= DemoFeed.STOPS and pool.add <= 9, "a few nodes a plan, so few marks at once: +%d -%d" % [pool.add, pool.release])
+			check(Solver.released_hosts(pool, fleet.hosts).size() <= pool.release)
+			stepped[pool.resize()] = true
+			for host in fleet.hosts:
+				held += 1 if pool.holds(host.arch) else 0
+		equal(held, fleet.hosts.size(), "every node of the fleet is a host of one pool")
+		var show := SolverShow.new()
+		show.observe(fleet.solver, 0.0, fleet.hosts)
+		equal(show.host_marks.size(), fleet.hosts.size(), "so the planner's lattice and its reticle take in every Slurm node")
+		for mark in show.host_marks.values():
+			marked += 1 if mark.wants_release else 0
+		ghosts += show.host_ghosts.size()
+	check(marked > 0, "hosts a release would take, over a loop: %d" % marked)
+	check(ghosts > 0, "nodes a pool adds, over a loop: %d" % ghosts)
+	check(stepped.has(0) and stepped.size() >= 3, "pools kept, stepped up and stepped down: %s" % [stepped.keys()])
