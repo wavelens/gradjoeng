@@ -15,6 +15,8 @@ signal event_received(event: Dictionary)
 signal effects_ready(effects: Array)
 signal fleet_ready(fleet: Fleet)
 signal events_ready(answer: Dictionary)
+## The scene's answer to a note posted beside its fleet feed (`post`), as FleetPoll.posted.
+signal posted(route: String, ok: bool, answer: Dictionary)
 
 ## The most seconds of the scene one frame steps (a stalled frame does not flood the next).
 const MAX_STEP := 2.0
@@ -49,6 +51,18 @@ func step(delta: float) -> void:
 		federation.advance(minf(delta * speed, MAX_STEP), _hosts)
 	for item in feed.advance(minf(delta * speed, MAX_STEP)):
 		deliver(item)
+
+
+## A note for the scene's feed, as FleetPoll.post sends one to a bridge: a request for the
+## server's machine (Dispatch.REQUEST_ROUTE, {type}) or its cancellation (Dispatch.CANCEL_ROUTE).
+## The scene keeps it and answers on the next frame; its next document shows it.
+func post(route: String, body: Dictionary = {}) -> void:
+	var answer := {"ok": false, "error": "the scene has no such route"}
+	if route == Dispatch.REQUEST_ROUTE:
+		answer = feed.request_server(str(body.get("type", "")))
+	elif route == Dispatch.CANCEL_ROUTE:
+		answer = feed.cancel_server()
+	posted.emit.call_deferred(route, bool(answer.get("ok", false)), answer)
 
 
 func deliver(item: Dictionary) -> void:

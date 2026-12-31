@@ -38,7 +38,7 @@ const FAILED := "failed"
 ## Seconds the LOCKED lamp shows before the handle springs back to the current detent.
 const LOCK_SECONDS := 2.5
 const SORTS: Array[String] = ["price", "vcpu", "memory", "name"]
-const KINDS := {"exec_hosts": "exec hosts", "node_group": "node group", "slurm_partition": "slurm partition"}
+const KINDS := {"exec_hosts": "exec hosts", "node_group": "node group", "slurm_partition": "slurm partition", "dispatch": "dispatch server"}
 
 var levers: Array[Dictionary] = []
 var error := ""
@@ -167,6 +167,41 @@ func pull(step: int) -> void:
 	_plan_asked = -INF
 	stage = REST if detent == current_detent() else "armed"
 	stage_for = 0.0
+
+
+## A pull the server already holds (a request written down and still pending, as a feed reports
+## it): the handle goes to that type and the lever waits for an operator. Nothing when the type
+## is not one of the lever's.
+func hold(type: String) -> void:
+	var at := types().find(type)
+	if at < 0:
+		return
+	if detent != at or stage != AWAITING:
+		stage_for = 0.0
+	detent = at
+	stage = AWAITING
+	whatif = {}
+	_asked = ""
+
+
+## The pull the server held is gone (cancelled, or carried out): a waiting lever is at rest again.
+func release() -> void:
+	if stage == AWAITING:
+		_rest()
+
+
+## The cursor goes to `type`'s row and picks it, as a click on the row would (the filter is
+## cleared so the row is listed); false when the lever has no such type.
+func pick(type: String) -> bool:
+	if types().find(type) < 0:
+		return false
+	filter = ""
+	var listed := rows()
+	for at in listed.size():
+		if listed[at]["type"] == type:
+			cursor = at
+	choose()
+	return true
 
 
 ## Enter: an armed lever with its what-if asks to confirm; a confirmed one applies when the

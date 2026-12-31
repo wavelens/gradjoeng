@@ -19,9 +19,14 @@ extends Control
 signal closed
 ## The second Enter on a lever the server lets apply: the owner sends it.
 signal apply_requested(lever: String, type: String)
+## Del on a lever that waits for an operator, where the owner lets a pull be taken back
+## (`requests`): the owner cancels it.
+signal cancel_requested(lever: String, type: String)
 
 const WIDTH := 820.0
 const HEIGHT := 430.0
+## The least height of a panel of requests: its readout's what-if and plan.
+const REQUEST_HEIGHT := 330.0
 const MARGIN := 10.0
 const PAD := 12.0
 const LIST := 540.0
@@ -39,10 +44,14 @@ const BAD := Color("ff6b6b")
 const BAR_COLORS := {"vcpu": Color("7fe7ff"), "mem": Color("c8a2ff"), "price": Color("ffd27f")}
 const LAMPS := {"yes": BAD, "no": LIT, "unknown": WARN}
 const HINTS := "v close · ←→ class · type to filter · tab sort · ↑↓ move · ⏎ pick, confirm · esc back"
+const REQUEST_HINTS := "t close · type to filter · tab sort · ↑↓ move · ⏎ pick, confirm, request · del cancels a request · esc back"
 ## Where a row's parts start (pixels from the list's left).
 const COLUMNS := {"mark": 2.0, "type": 14.0, "vcpu": 150.0, "mem": 248.0, "host": 352.0, "class": 428.0, "lamp": 520.0}
 
 var model := InstanceLever.new()
+## A panel whose apply only writes a request down (the dispatch server's, `t`): its third lamp
+## reads REQUESTED, a waiting lever says the request is pending, and Del takes it back.
+var requests := false
 var slide := RowSlide.new(ROW)
 var _inset := 0.0
 var _delta := 0.016
@@ -74,9 +83,15 @@ func _process(delta: float) -> void:
 	_delta = delta
 	model.update(delta)
 	var screen := get_viewport_rect().size
-	size = Vector2(minf(WIDTH, screen.x - 2.0 * MARGIN), minf(HEIGHT, screen.y - _inset - 2.0 * MARGIN - 120.0))
+	size = Vector2(minf(WIDTH, screen.x - 2.0 * MARGIN), minf(height_for(model.lever().get("allowed", []).size()), screen.y - _inset - 2.0 * MARGIN - 120.0))
 	position = Vector2(screen.x - size.x - MARGIN, screen.y - _inset - MARGIN - size.y)
 	queue_redraw()
+
+
+## The panel's height: HEIGHT, and for a panel of requests (one short list) only what its
+## `types` rows and the readout beside them need, so less of the view is covered.
+func height_for(types: int) -> float:
+	return clampf(types * ROW + 150.0, REQUEST_HEIGHT, HEIGHT) if requests else HEIGHT
 
 
 ## A key while the panel shows: true when taken.
@@ -100,6 +115,9 @@ func key(keycode: int) -> bool:
 			model.erase()
 		KEY_ENTER, KEY_KP_ENTER:
 			enter()
+		KEY_DELETE:
+			if not cancel():
+				return false
 		_:
 			return false
 	_follow = true
@@ -129,6 +147,15 @@ func enter() -> void:
 		model.choose()
 	elif model.press() == "apply":
 		apply_requested.emit(str(model.lever().get("id", "")), model.pulled_type())
+
+
+## Del: a request that waits for an operator is taken back (the owner sends the cancellation);
+## false when there is none to take back or this panel's pulls are not requests.
+func cancel() -> bool:
+	if not requests or model.stage != InstanceLever.AWAITING:
+		return false
+	cancel_requested.emit(str(model.lever().get("id", "")), model.pulled_type())
+	return true
 
 
 ## Esc: the filter clears first, then the sequence steps back; false when there was neither (the
@@ -173,7 +200,7 @@ func _draw() -> void:
 	var font := Hud.monospace()
 	draw_rect(Rect2(Vector2.ZERO, size), BACK)
 	draw_rect(Rect2(Vector2.ZERO, size), EDGE, false, 1.0)
-	draw_string(font, Vector2(PAD, PAD + 8.0), HINTS, HORIZONTAL_ALIGNMENT_LEFT, size.x - 2.0 * PAD, 9, Color(ACCENT, 0.85))
+	draw_string(font, Vector2(PAD, PAD + 8.0), REQUEST_HINTS if requests else HINTS, HORIZONTAL_ALIGNMENT_LEFT, size.x - 2.0 * PAD, 9, Color(ACCENT, 0.85))
 	_draw_keeper(font)
 	if model.levers.is_empty():
 		draw_string(font, Vector2(PAD, PAD + 34.0), model.error if model.error else "no levers on this control server", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, DIM)
@@ -392,7 +419,7 @@ func _draw_lamps(at: Vector2, font: Font) -> void:
 		draw_circle(Vector2(x + 5.0, at.y + 8.0), 5.0, Color(color, 1.0 if on else 0.25))
 		if here:
 			draw_arc(Vector2(x + 5.0, at.y + 8.0), 8.0, 0.0, TAU, 20, Color(color, 0.5), 1.0, true)
-		var word: String = InstanceLever.STAGES[index].to_upper()
+		var word: String = lamp_word(index)
 		draw_string(font, Vector2(x + 16.0, at.y + 12.0), word, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(color if on else DIM, 1.0 if on else 0.5))
 		x += font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x + 34.0
 	var word := note()
@@ -400,17 +427,23 @@ func _draw_lamps(at: Vector2, font: Font) -> void:
 		draw_string(font, Vector2(x + 6.0, at.y + 12.0), word, HORIZONTAL_ALIGNMENT_LEFT, size.x - x - PAD, 9, stage_color())
 
 
+## A stage lamp's word: the stage's own, and REQUESTED for the third where a pull is a request.
+func lamp_word(index: int) -> String:
+	var word: String = InstanceLever.STAGES[index]
+	return "REQUESTED" if requests and word == "applying" else word.to_upper()
+
+
 ## The stage's own word beside the lamps ("" for the plain stages).
 func note() -> String:
 	match model.stage:
 		InstanceLever.LOCKED:
-			return "LOCKED · this server only reads"
+			return "LOCKED · this feed takes no request" if requests else "LOCKED · this server only reads"
 		InstanceLever.AWAITING:
-			return "AWAITING OPERATOR"
+			return "PENDING · an operator resizes · del cancels" if requests else "AWAITING OPERATOR"
 		InstanceLever.FAILED:
-			return "FAILED"
+			return "FAILED · the request was not taken" if requests else "FAILED"
 		"confirm":
-			return "⏎ again applies"
+			return "⏎ again requests (nothing is resized from here)" if requests else "⏎ again applies"
 		"armed":
 			return "⏎ to confirm" if not model.whatif.is_empty() and not model.whatif.has("error") else ""
 	return ""

@@ -161,6 +161,10 @@ static func rows(world: World, fleet: Fleet, moons: FleetMoons, limit: int, link
 	var facts := "%d evaluations · %d workers" % [world.evaluations.size(), world.workers.size()]
 	if hosts:
 		facts += " · %d hosts" % hosts
+	if fleet and fleet.dispatch.known:
+		facts += " · on %s" % WorkerFacts.short_type(fleet.dispatch.instance_type)
+		if fleet.dispatch.pending():
+			facts += " → %s requested" % WorkerFacts.short_type(fleet.dispatch.requested)
 	_row(result, "sun", "", 0, "", world.title, Palette.kind("sun"), facts)
 	var jobs := _jobs(world)
 	var guests := {}

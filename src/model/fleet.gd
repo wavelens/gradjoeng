@@ -168,6 +168,8 @@ var healer := Healer.new()
 ## The federated instance the feed tells of (its `federation` object, or the document itself
 ## when it is one; unknown without).
 var federation := Federation.new()
+## The machine the Gradient server itself runs on (the feed's `dispatch` object; unknown without one).
+var dispatch := Dispatch.new()
 var polled_at := ""
 var label := ""
 ## The project this instance builds, as the feed names it (`project`, else its `label`): the
@@ -222,6 +224,7 @@ static func parse(snapshot: Variant) -> Fleet:
 	fleet.solver = Solver.parse(snapshot.get("solver"))
 	fleet.healer = Healer.parse(snapshot.get("healer"))
 	fleet.federation = Federation.parse(snapshot.get("federation") if snapshot.has("federation") else snapshot)
+	fleet.dispatch = Dispatch.parse(snapshot.get("dispatch"))
 	for row in _rows(snapshot.get("nodes")):
 		var host := Host.new()
 		host.name = str(row.get("name", ""))

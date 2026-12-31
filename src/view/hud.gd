@@ -65,6 +65,7 @@ var _controls: ControlsPanel
 var _list: CelestialList
 var _queue: QueuePanel = null
 var _lever: LeverPanel = null
+var _dispatch: LeverPanel = null
 var _flash: Label
 var _flash_until := 0.0
 var _inset := 0.0
@@ -324,7 +325,7 @@ func set_shift(shift: Vector3) -> void:
 ## controls panel and its tab, the list, a flashed hint).
 func occupied() -> Array[Rect2]:
 	var rects: Array[Rect2] = []
-	var boxes: Array = [_header, _feed, _traffic, _fleet, _controls, _list, _queue, _lever, _flash, _feeds_tab, _fleet_tab]
+	var boxes: Array = [_header, _feed, _traffic, _fleet, _controls, _list, _queue, _lever, _dispatch, _flash, _feeds_tab, _fleet_tab]
 	if _controls:
 		boxes.append(_controls.tab)
 	for box in boxes:
@@ -483,6 +484,12 @@ func attach_list(panel: CelestialList) -> void:
 ## Shows the instance-type lever on this layer, standing on the fleet band at the right.
 func attach_lever(panel: LeverPanel) -> void:
 	_lever = panel
+	add_child(panel)
+
+
+## Shows the dispatch server's instance-type panel on this layer, where the lever stands.
+func attach_dispatch(panel: LeverPanel) -> void:
+	_dispatch = panel
 	add_child(panel)
 
 
@@ -680,6 +687,8 @@ func draw(world: World, transmission: Transmission, camera: Camera3D, fleet: Fle
 		_queue.set_inset(bottom)
 	if _lever:
 		_lever.set_inset(bottom)
+	if _dispatch:
+		_dispatch.set_inset(bottom)
 	if _flash.visible:
 		var left := _flash_until - ApiSource.now()
 		_flash.modulate.a = clampf(left / FLASH_SECONDS * 2.0, 0.0, 1.0)

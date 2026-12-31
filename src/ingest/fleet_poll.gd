@@ -17,6 +17,9 @@ signal fleet_ready(fleet: Fleet)
 signal feed_absent(reason: String)
 ## The rows of a lean feed's routes: `kind` is "substitutions" (Fleet.Substitution) or "cached" (Fleet.Cached).
 signal rows_ready(kind: String, rows: Array)
+## A feed's answer to a note posted beside it (`post`): the route, whether it was taken (HTTP
+## 200 and `ok` not false) and the answer's document ({error} when there was none to read).
+signal posted(route: String, ok: bool, answer: Dictionary)
 
 const KEY := "fleet"
 const ROUTES := ["substitutions", "cached"]
@@ -67,6 +70,34 @@ func failing_for() -> float:
 
 func poll() -> void:
 	_request(KEY, Fleet.lean_url(_url) + ("&have=" + _digest if _digest and _last else ""))
+
+
+## Posts a small JSON note to a route beside the feed (Dispatch.REQUEST_ROUTE: a request for
+## the server's machine, which the feed only writes down) and tells the owner what the feed
+## said (`posted`); the feed is polled again at once so the document that shows it comes soon.
+func post(route: String, body: Dictionary = {}) -> void:
+	var request := HTTPRequest.new()
+	request.timeout = PollGuard.LONGEST_REQUEST
+	request.max_redirects = 0
+	add_child(request)
+	request.request_completed.connect(func(result: int, code: int, _headers: PackedStringArray, answer: PackedByteArray) -> void:
+		request.queue_free()
+		var document: Variant = EventDecoder.decode(answer.get_string_from_utf8()) if result == HTTPRequest.RESULT_SUCCESS else null
+		posted.emit(route, post_ok(result, code, document), document if document is Dictionary else {"error": "no answer (result %d, HTTP %d)" % [result, code]})
+		poll())
+	var error := request.request(Fleet.sibling_url(_url, route), PackedStringArray(["Content-Type: application/json"]), HTTPClient.METHOD_POST, JSON.stringify(body))
+	if error != OK:
+		request.queue_free()
+		posted.emit.call_deferred(route, false, {"error": error_string(error)})
+
+
+## Whether a posted note was taken: the request went through, the feed answered 200 and its
+## document does not say `ok: false`.
+static func post_ok(result: int, code: int, document: Variant) -> bool:
+	if result != HTTPRequest.RESULT_SUCCESS or code != HTTPClient.RESPONSE_OK or not document is Dictionary:
+		return false
+	var said: Variant = document.get("ok", true)
+	return not (said is bool and not said)
 
 
 ## The URL a route is asked at: beside the feed, from the newest row time seen.

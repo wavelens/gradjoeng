@@ -128,6 +128,11 @@ var celestial_list: CelestialList
 var queue_panel: QueuePanel
 var lever_panel: LeverPanel
 var _lever_asked := -INF
+## The machine the server runs on: the plate under the server, its instance-type panel (`t`) and
+## what keeps that panel's lever in step with the feed.
+var dispatch_overlay: DispatchOverlay
+var dispatch_panel: LeverPanel
+var dispatch_desk: DispatchDesk
 var events_poll: EventsPoll:
 	get:
 		return system.events_poll
@@ -267,6 +272,18 @@ func _ready() -> void:
 	lever_panel.apply_requested.connect(_on_lever_apply)
 	hud.attach_lever(lever_panel)
 	moon_overlay.shields.append(lever_panel)
+	dispatch_overlay = DispatchOverlay.new()
+	dispatch_overlay.shields = moon_overlay.shields
+	hud.attach_overlay(dispatch_overlay)
+	dispatch_panel = LeverPanel.new()
+	dispatch_panel.requests = true
+	dispatch_panel.closed.connect(func() -> void: hud.flash("t: instance type closed"))
+	dispatch_panel.apply_requested.connect(_on_dispatch_apply)
+	dispatch_panel.cancel_requested.connect(_on_dispatch_cancel)
+	dispatch_desk = DispatchDesk.new(dispatch_panel.model)
+	hud.attach_dispatch(dispatch_panel)
+	moon_overlay.shields.append(dispatch_panel)
+	controls_panel.server_type_picked.connect(_open_dispatch)
 	celestial_list = CelestialList.new()
 	celestial_list.visible = false
 	celestial_list.selected.connect(_on_celestial_selected)
@@ -379,6 +396,7 @@ func _apply_system_ui() -> void:
 	TreeLayout.clear()
 	_tree_placed = {}
 	hud.set_systems(_system_titles(), current, _system_tones())
+	_sync_dispatch()
 
 
 ## The band and its tab show only for a system with a fleet feed (FeedGate), and the band only
@@ -446,6 +464,7 @@ func _process(delta: float) -> void:
 	ring_labels.shift = _shift()
 	ring_labels.track(fleet_moons, rig, _focused_moons() if moon_overlay.visible else [], delta)
 	_track_costs()
+	_track_dispatch(delta)
 	_watch_link()
 	if control_poll:
 		control_state = controls.header(ApiSource.now())
@@ -492,6 +511,7 @@ func _paused_frame() -> void:
 	if cost_overlay.visible:
 		cost_overlay.tree = TreeLayout.blend > 0.5
 		cost_overlay.track(rig, _shift(), _cost_place)
+	_track_dispatch(real)
 	_update_highlight()
 	effects_overlay.show_effects(effects, _locate, ApiSource.now())
 	effects_overlay.show_selection(_selection_spot(), ApiSource.now())
@@ -675,7 +695,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_toggle_costs()
 		get_viewport().set_input_as_handled()
 		return
-	if _lever_typed(event.unicode, event.keycode) or _lever_key(event.keycode) or _queue_key(event.keycode) or hud.log_key(event.keycode, get_viewport().get_mouse_position()) or _list_key(event.keycode) or _control_key(event.keycode):
+	if _dispatch_typed(event.unicode, event.keycode) or _dispatch_key(event.keycode, false) or _lever_typed(event.unicode, event.keycode) or _lever_key(event.keycode) or _queue_key(event.keycode) or hud.log_key(event.keycode, get_viewport().get_mouse_position()) or _list_key(event.keycode) or _control_key(event.keycode) or _dispatch_key(event.keycode, true):
 		get_viewport().set_input_as_handled()
 		return
 	match event.keycode:
@@ -827,6 +847,9 @@ func _escape() -> void:
 		"lever":
 			if not lever_panel.escape():
 				lever_panel.toggle()
+		"dispatch":
+			if not dispatch_panel.escape():
+				dispatch_panel.toggle()
 
 
 func _panel_showing(name: String) -> bool:
@@ -841,6 +864,8 @@ func _panel_showing(name: String) -> bool:
 			return queue_panel.visible
 		"lever":
 			return lever_panel.visible
+		"dispatch":
+			return dispatch_panel.visible
 	return false
 
 
@@ -1097,6 +1122,7 @@ func _open_demo(options: Cli, star: StarSystem) -> void:
 	star.demo.effects_ready.connect(_on_effects.bind(star))
 	star.demo.fleet_ready.connect(_on_fleet.bind(star))
 	star.demo.events_ready.connect(_on_events.bind(star))
+	star.demo.posted.connect(_on_dispatch_posted.bind(star))
 	star.add_child(star.demo)
 
 
@@ -1132,6 +1158,7 @@ func _open_fleet(pair: Cli.Connection, star: StarSystem) -> void:
 	star.fleet_poll.fleet_ready.connect(_on_fleet.bind(star))
 	star.fleet_poll.rows_ready.connect(_on_fleet_rows.bind(star))
 	star.fleet_poll.feed_absent.connect(_on_feed_absent.bind(star))
+	star.fleet_poll.posted.connect(_on_dispatch_posted.bind(star))
 	star.add_child(star.fleet_poll)
 	if star.feed.shown():
 		_show_fleet_layers(star)
@@ -1207,6 +1234,7 @@ func _on_fleet(snapshot: Fleet, star: StarSystem) -> void:
 	star.merge_queues.observe(snapshot.queues, star.world, star.world.time)
 	star.view.queue_bodies = star.queue_bodies
 	if star == system:
+		_sync_dispatch()
 		controls_panel.set_fleet_jobs(snapshot.jobs)
 		celestial_list.queues = snapshot.queues
 		if fleet_panel:
@@ -1448,7 +1476,7 @@ func _update_highlight() -> void:
 		"worker":
 			controls_panel.show_card("worker", WorkerFacts.of(world, fleet, id))
 		"sun":
-			controls_panel.show_card("sun", ServerFacts.of(world, transmission))
+			controls_panel.show_card("sun", ServerFacts.of(world, transmission, fleet.dispatch, Time.get_unix_time_from_system()))
 		"exec":
 			controls_panel.show_card("exec", ExecFacts.of(world, id))
 		"cache":
@@ -1533,6 +1561,106 @@ func _poll_lever(real: float) -> void:
 func _on_lever_apply(_lever: String, _type: String) -> void:
 	lever_panel.model.observe_apply(false, {"stage": InstanceLever.FAILED})
 	hud.flash("lever: apply is not available from this console")
+
+
+## The machine the current system's server runs on, as its feed says now: the plate under the
+## server and the instance-type panel's lever follow it. A console that only views (`--view-only`)
+## sends no request, so its lever does not apply.
+func _sync_dispatch() -> void:
+	var dispatch := fleet.dispatch if system.feed.shown() else Dispatch.new()
+	if view_only:
+		dispatch.requests = false
+	var busy := 0
+	for evaluation in world.evaluations.values():
+		busy += 0 if evaluation.finished else 1
+	dispatch_desk.observe(dispatch, busy, ApiSource.now())
+	dispatch_overlay.show_plate(dispatch.plate(Time.get_unix_time_from_system()))
+
+
+## The plate's frame: the server's place on screen (none in the tree's rows), the pointer, and,
+## while the panel shows, the answers its armed pull waits for.
+func _track_dispatch(delta: float) -> void:
+	var spot := _locate("sun", "") if TreeLayout.blend < 0.5 else {}
+	dispatch_overlay.panel_open = dispatch_panel.visible
+	dispatch_overlay.beside = cost_overlay.visible
+	dispatch_overlay.track(spot.get("center", Vector2.ZERO), float(spot.get("radius", 0.0)), 0.0 if spot.is_empty() else 1.0 - clampf(TreeLayout.blend * 2.0, 0.0, 1.0), get_viewport().get_mouse_position(), delta)
+	if dispatch_panel.visible:
+		dispatch_desk.answer(Time.get_ticks_msec() / 1000.0)
+
+
+## Opens the dispatch server's instance-type panel (`t`, a click on the plate or on a type badge
+## of the server's card), on `type` when one is named; without a feed that says what the server
+## runs on it says so instead.
+func _open_dispatch(type: String = "") -> void:
+	if not dispatch_desk.dispatch.known:
+		hud.flash("t: this system's feed does not say what the server runs on")
+		return
+	if lever_panel.visible:
+		lever_panel.toggle()
+	if not dispatch_panel.visible:
+		dispatch_panel.toggle()
+		panels.opened("dispatch")
+		hud.flash("t: the dispatch server's instance type (enter picks, confirms, then requests; del cancels a request)")
+	if type and dispatch_panel.model.stage != InstanceLever.AWAITING:
+		dispatch_panel.model.pick(type)
+		dispatch_panel._follow = true
+
+
+## The dispatch panel's keys. While it shows (and the list's filter box does not hold the keys)
+## `t` closes it and its own keys go to it (`opening` false, asked first); `t` opens it when no
+## other panel took the key (`opening` true, asked last).
+func _dispatch_key(keycode: int, opening: bool) -> bool:
+	if celestial_list.visible:
+		return false
+	if opening:
+		if keycode != KEY_T:
+			return false
+		_open_dispatch()
+		return true
+	if not dispatch_panel.visible:
+		return false
+	if keycode == KEY_T:
+		dispatch_panel.toggle()
+		return true
+	return dispatch_panel.key(keycode)
+
+
+## While the dispatch panel shows, a typed character filters its list: true when taken.
+func _dispatch_typed(unicode: int, keycode: int) -> bool:
+	if not dispatch_panel.visible or celestial_list.visible or keycode == KEY_T:
+		return false
+	return dispatch_panel.typed(unicode)
+
+
+## The panel's second Enter: the request for the pulled type goes to the feed (the scene's own in
+## the demo), which writes it down. Nothing is resized from here.
+func _on_dispatch_apply(_lever: String, _type: String) -> void:
+	var type := dispatch_desk.sending(ApiSource.now())
+	_post_dispatch(Dispatch.REQUEST_ROUTE, {"type": type})
+
+
+## Del on a pending request: the cancellation goes to the feed.
+func _on_dispatch_cancel(_lever: String, _type: String) -> void:
+	dispatch_desk.cancelling(ApiSource.now())
+	_post_dispatch(Dispatch.CANCEL_ROUTE, {})
+
+
+func _post_dispatch(route: String, body: Dictionary) -> void:
+	if system.demo:
+		system.demo.post(route, body)
+	elif fleet_poll and not view_only:
+		fleet_poll.post(route, body)
+	else:
+		_on_dispatch_posted(route, false, {"error": "no fleet feed to ask"}, system)
+
+
+## The feed's answer to a request or a cancellation: the lever follows it and a line says so.
+func _on_dispatch_posted(route: String, ok: bool, answer: Dictionary, star: StarSystem) -> void:
+	if star != system or route not in [Dispatch.REQUEST_ROUTE, Dispatch.CANCEL_ROUTE]:
+		return
+	var line := dispatch_desk.requested(ok, answer, ApiSource.now()) if route == Dispatch.REQUEST_ROUTE else dispatch_desk.cancelled(ok, answer, ApiSource.now())
+	hud.flash(line)
+	star.world.note(line, "info" if ok else "bad")
 
 
 ## The queue inspector's keys: `w` opens or closes it (with a fleet feed); while it shows and
@@ -1626,6 +1754,9 @@ func _release_focus() -> void:
 ## A click on the view: the body under the pointer (the server, a worker, a cache, an evaluation or
 ## one of its builds) becomes the focus; the same body again releases it. Moons are the overlay's.
 func _click(point: Vector2) -> void:
+	if dispatch_overlay.hit(point):
+		_open_dispatch()
+		return
 	var row := _row_under(point)
 	if not row.is_empty():
 		_click_body(str(row["kind"]), str(row["id"]))

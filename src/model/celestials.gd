@@ -207,6 +207,10 @@ static func facts(world: World, entry: Entry, fleet: Fleet = null, moons: FleetM
 			for line in Substituters.tooltip(source):
 				if not line["text"] in lines:
 					lines.append(line["text"])
+	if fleet and entry.kind == "sun" and fleet.dispatch.known:
+		lines.append("runs on: %s · %d vcpu · %s GiB · %s" % [fleet.dispatch.instance_type, fleet.dispatch.vcpu, String.num(fleet.dispatch.mem_gb, 1).trim_suffix(".0"), Dispatch.price_text(fleet.dispatch.usd_h)])
+		if fleet.dispatch.pending():
+			lines.append("requested: %s (pending)" % fleet.dispatch.requested)
 	if fleet and (fleet.topology.known() or not fleet.topology.labels.is_empty()):
 		if entry.kind == "moon":
 			lines.append_array(moon_facts(world, fleet, moons, entry.id))

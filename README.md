@@ -103,7 +103,8 @@ What a loop shows:
 - six `builder` and four `heavy` workers the node planner sizes for the work, from a floor of two builders to the caps and back: plans that add and release, a worker started ahead, a type replaced by the other (upgrade and downgrade, twice each or more), a spend ceiling that binds, work without a node, the planner's fallback method;
 - a Slurm fleet of two partitions (36 `x86` and 18 `arm` nodes) behind three and two dispatching workers, each with its share of the nodes as moons, scaling out in bursts from a few idle nodes and draining again, its jobs fetching, copying, building and uploading, one node lost and back, the queue filling and emptying; an exec worker whose guests run a program for three evaluations; a proxy with a worker behind it; three evaluations read in shards;
 - the healer: four retries for three causes (a cut download, a lost node, an upload that timed out), which spends its hour's budget, a failure it declines, one a rule denies and one its spent budget leaves; ten evaluations pass, three fail, one is aborted;
-- a merge queue whose pull requests are the release and ci evaluations (merged into the wormhole, or turned back), the machines' cost for the cost view (`$`), and the operator's event stream with a line of every class.
+- a merge queue whose pull requests are the release and ci evaluations (merged into the wormhole, or turned back), the machines' cost for the cost view (`$`), and the operator's event stream with a line of every class;
+- the machine the server itself runs on, as a plate under it, and the request for another instance type (`t`): the scene's feed writes the request down and shows it pending, Del takes it back, and the scene's operator carries a request out a minute after it was made (the server then runs on that type).
 
 What it cannot show, for want of something to connect to: a link outage or a slow link, a stale or failing fleet feed, a refused token, a second star system, a control server's state and controls (ARMED, the instance-type panel `v`), a followed build log, and the healer's open breaker.
 
@@ -252,6 +253,27 @@ Switched off for now, until each is seen to be safe and in place from every came
 
 What is the plan's and what is the picture's: the plan says which type a class of work goes on and how many jobs, not which node takes which job, so a packet's type is the plan's and the worker of that type it stands at is the picture's (the packets go round the type's kept workers); the order the reticle goes round the nodes is the picture's too. Of a pool of hosts the plan says how many nodes it has, adds and releases, not which: the hosts marked for a release are the picture's (hosts of the pool without a running job, the last-numbered first, never one that runs a job), and so are the places of a pool's ghosts. `nodes[].worker_id` is the Gradient worker's id (the body the marks are drawn on; a node without a worker body is not drawn), `method` `exact` or the planner's fallback (the rings and the lattice turn warmer for a fallback). Everything but `known` and `planned_at` is optional: a feed with only the nodes and the types shows the rings, the tokens and the reticle.
 
+## Dispatch server
+
+With a fleet feed that carries a `dispatch` object, the server (the sun) wears the machine the Gradient server itself runs on, as a small plate under it: a chip glyph and the instance type, a pip per vcpu and the memory as a bar against the largest type it could run on. With the camera near the server or the pointer on the plate it opens up: the price per hour and the numbers beside the pips and the bar; resting the pointer on it adds the node, its node group, architecture, capacity type and zone. The server's card in the controls panel carries the same machine: the types it could run on as badges (the one in use in the accent, cheaper ones green, dearer ones amber), and its vcpus, memory and price as bars; the tree's row and the hover lines say it in a few words.
+
+`t` (or a click on the plate, or on a type badge of the card) opens the instance-type panel for it, the same list the worker classes have under `v`: every type it could run on with what it would change against the current one. Enter picks a row, Enter again asks to confirm, and a third Enter sends a **request**: `POST <feed>/dispatch/request` with `{"type": "..."}`, a route beside the fleet feed. The feed only writes the request down and serves it back as `requested`; nothing in this console, and nothing the feed is asked to do, resizes or restarts a server. A request shows as pending everywhere the machine does: the type asked for in amber after an arrow, the pips and the memory it would add (or give up) as outlines, a turning arc, the plate's edge pulsing, the badge outlined and an `ask` row on the card, the panel's third lamp (`REQUESTED`). It stays until Del in the panel takes it back (`POST <feed>/dispatch/cancel`), or until the feed reports the server on that type. A feed that takes no request (`requests` false or absent) shows the machine all the same and the panel answers `LOCKED`; so does `--view-only`.
+
+```json
+{
+  "dispatch": {
+    "known": true, "instance_type": "m8i.2xlarge", "vcpu": 8, "mem_gb": 32, "usd_h": 0.42,
+    "node": "system-1", "nodegroup": "system", "arch": "x86_64", "capacity": "on-demand", "zone": "zone-a",
+    "launched_at": 1767225600, "currency": "USD", "basis": "list price", "error": "",
+    "options": [{"type": "m8i.xlarge", "vcpu": 4, "mem_gb": 16, "usd_h": 0.21}, {"type": "m8i.4xlarge", "vcpu": 16, "mem_gb": 64, "usd_h": 0.84}],
+    "requests": true,
+    "requested": {"type": "m8i.4xlarge", "from": "m8i.2xlarge", "at": 1767225900}
+  }
+}
+```
+
+`options` are the types the server could run on (the current one is added when it is missing), `usd_h` 0 for a type without a known price, `requested` null (or absent) while nothing is asked for. The two routes answer `{"ok": true, "stage": "awaiting", "requested": {...}}` or `{"ok": false, "error": "..."}`.
+
 ## Healer
 
 With a fleet feed that carries a `healer` object (a service beside the instance that reads each failure and retries the ones that were the infrastructure's), the healer shows in the solar view, in light only. Its station hangs over the sun's pole, a cross in a ring that keeps its size at any zoom: nearly dark while it watches, bright while it acts. With its breaker open the cross becomes a bar and the station turns red; with the hour's retry budget spent, amber. A dot per retry the hour allows stands round it once one is used, the used ones lit.
@@ -365,6 +387,7 @@ With `--events-url` (or `--url` through a bridge that serves `/events`; a server
 | `m` | Show or hide the fleet moons (with a fleet feed) |
 | `$` | Show or hide the cost view (with a fleet feed that carries `cost`); see [Cost view](#cost-view) |
 | `c` | Show or hide the controls panel (with a control server) |
+| `t` | Show or hide the instance-type panel of the machine the server runs on (with a fleet feed that carries `dispatch`): Enter picks, confirms, then requests; Del cancels a pending request; see [Dispatch server](#dispatch-server) |
 | `l` | Show or hide the list: every selectable body with a filter box; `↑`/`↓` (`j`/`k` outside the box) move, `Enter` locks the camera on the row, `Tab` leaves the box, `Esc` closes |
 | `a` | Toggle ARMED (controls panel open) |
 | `d` `u` `i` `x` `k` `h` … | The controls' own keys (controls panel open): arm on the first press, fire on the second within the window. A control the server spells with a key of this table's own (`a` `b` `c` `f` `g` `l` `m` `q` `y`) yields: the key keeps its meaning, the control keeps its button and loses its key |

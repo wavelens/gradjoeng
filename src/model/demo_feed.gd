@@ -77,6 +77,21 @@ const FIXED := [
 	{"name": "edge-0", "cores": 4, "role": "edge", "via": "relay-a", "instance_type": "m8i.xlarge", "price": 0.21},
 ]
 const GUESTS := 3
+## The machine the server itself runs on (the feed's `dispatch`): the type it starts on, the
+## types it could run on, and how long the scene's operator takes to carry a request out (the
+## server then runs on the type asked for and the request is closed).
+const SERVER_TYPE := "m8i.2xlarge"
+const SERVER_OPTIONS := [
+	{"type": "m8i.xlarge", "vcpu": 4, "mem_gb": 16.0, "usd_h": 0.21},
+	{"type": "c8i.2xlarge", "vcpu": 8, "mem_gb": 16.0, "usd_h": 0.36},
+	{"type": "m8i.2xlarge", "vcpu": 8, "mem_gb": 32.0, "usd_h": 0.42},
+	{"type": "r8i.2xlarge", "vcpu": 8, "mem_gb": 64.0, "usd_h": 0.55},
+	{"type": "m8i.4xlarge", "vcpu": 16, "mem_gb": 64.0, "usd_h": 0.84},
+	{"type": "m8i.8xlarge", "vcpu": 32, "mem_gb": 128.0, "usd_h": 1.68},
+	{"type": "m8i.12xlarge", "vcpu": 48, "mem_gb": 192.0, "usd_h": 2.52},
+	{"type": "m8i.16xlarge", "vcpu": 64, "mem_gb": 256.0, "usd_h": 3.36},
+]
+const SERVER_MOVE := 60.0
 ## The waves of a loop: when, the task, the commit's subject and what the evaluation holds:
 ## `light` small steps, `render` steps, `x86` and `arm` builds for the Slurm partitions,
 ## `substituted` and `rebuilt` packages, `faults` (step -> how it fails), `exec` (a program run in
@@ -308,6 +323,11 @@ var _history := {}
 var _targets := [0, 0, 0, 0]
 var _package := 0
 var _stored := 0.0
+## The type the server runs on, and the request for another one ({} for none): {type, from, at
+## (unix seconds), asked (the scene's clock)}. Both outlive the loop.
+var server_type := SERVER_TYPE
+var server_request := {}
+var _fleet_soon := false
 
 
 func _init(p_seed: int = 0, p_epoch: float = 1767225600.0, p_utc_offset: int = 0) -> void:
@@ -391,7 +411,8 @@ func _tick() -> void:
 	_step_nodes()
 	if _due(BOARD_EVERY):
 		_board()
-	if _due(FLEET_EVERY):
+	if _due(FLEET_EVERY) or _fleet_soon:
+		_fleet_soon = false
 		_fleet()
 	_flush()
 
@@ -1493,11 +1514,61 @@ func _fleet() -> void:
 			"breaker": {"open": false, "open_until": 0, "consecutive": 0},
 			"budget": {"per_hour": HEALER_PER_HOUR, "used": _retries, "left": HEALER_PER_HOUR - _retries}, "actions": _actions.duplicate(true)},
 		"merge_queues": [_queue()],
+		"dispatch": server_machine(),
 		"cost": {"known": true, "currency": "USD", "basis": "list price", "error": "", "prices": {"instances": prices, "storage_gb_month": 0.023},
 			"machines": machines_rows + _ended.duplicate(true),
 			"caches": [{"name": PROJECT, "stored_bytes": int(3.2e11 + _stored), "sent_bytes_24h": int(6.0e10 + _stored * 0.6)}, {"name": STAGING, "stored_bytes": int(2.1e10 + _stored * 0.1), "sent_bytes_24h": int(2.0e9)}]},
 		"substitutions": _substitutions.duplicate(true), "substitution_sources": sources,
 		"cached": _cached.duplicate(true), "evaluations": _statuses.duplicate(true)}})
+
+
+## The machine the server runs on, as a fleet feed's `dispatch` object: the type, its size and
+## price, the node, the types it could run on, and the request for another one while it is open.
+## The scene's operator carries a request out SERVER_MOVE seconds after it was made.
+func server_machine() -> Dictionary:
+	if not server_request.is_empty() and clock - float(server_request["asked"]) >= SERVER_MOVE:
+		_say("operator", "ok", "the server moved from %s to %s as requested" % [server_type, server_request["type"]])
+		server_type = str(server_request["type"])
+		server_request = {}
+	var options := []
+	var current := {}
+	for row in SERVER_OPTIONS:
+		var option: Dictionary = row.duplicate()
+		option["current"] = option["type"] == server_type
+		options.append(option)
+		if option["current"]:
+			current = option
+	var asked: Variant = null
+	if not server_request.is_empty():
+		asked = {"type": server_request["type"], "from": server_request["from"], "at": server_request["at"]}
+	return {"known": true, "polled_at": _stamp(), "error": "", "pod": "server-0", "node": "system-1", "nodegroup": "system", "instance_type": server_type, "arch": "x86_64",
+		"capacity": "on-demand", "zone": "zone-a", "launched_at": int(epoch) - 86400 * 12, "vcpu": current["vcpu"], "mem_gb": current["mem_gb"], "usd_h": current["usd_h"],
+		"options": options, "currency": "USD", "basis": "list price", "requests": true, "requested": asked}
+
+
+## A request for the server to run on `type`, as a feed's `dispatch/request` route answers it:
+## written down (and shown as pending by the next document) when it is one of the options and
+## not the type the server runs on.
+func request_server(type: String) -> Dictionary:
+	if type == server_type:
+		return {"ok": false, "error": "the server already runs on %s" % type}
+	for row in SERVER_OPTIONS:
+		if row["type"] == type:
+			server_request = {"type": type, "from": server_type, "at": int(epoch + clock), "asked": clock}
+			_fleet_soon = true  # the next step answers with a document that shows it
+			_say("operator", "info", "%s requested for the server (now %s): pending" % [type, server_type])
+			return {"ok": true, "stage": "awaiting", "applies": false, "requested": {"type": type, "from": server_type, "at": int(epoch + clock)}}
+	return {"ok": false, "error": "not one of the listed instance types"}
+
+
+## The request is taken back, as a feed's `dispatch/cancel` route answers it.
+func cancel_server() -> Dictionary:
+	_fleet_soon = true
+	var had := not server_request.is_empty()
+	if had:
+		_say("operator", "info", "the request for %s was cancelled" % server_request["type"])
+	server_request = {}
+	return {"ok": true, "stage": "rest", "requested": null, "cancelled": had}
 
 
 ## The merge queue of the project's repository: a pull request per release and ci evaluation in
