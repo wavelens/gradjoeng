@@ -770,49 +770,6 @@ static func spin_sides(was: float, now_: float) -> int:
 	return sides if now_ > was else -sides
 
 
-## What the rings show of the pool at `index` of `readings` (the cursor's without one), as a
-## few words and numbers for the eye to check against the plan: the pool with its objective
-## and method, then a line for the money's ring, the time's and the nodes'. Every number is
-## the feed's; a number the feed does not carry is left out.
-func tiles(index: int = -1) -> Array[String]:
-	var lines: Array[String] = []
-	var at := cursor if index < 0 else index
-	if at >= readings.size():
-		return lines
-	var reading := readings[at]
-	var head := reading.pool
-	for word in [reading.objective, reading.method, "binds " + reading.binding if not reading.binding.is_empty() else ""]:
-		if not word.is_empty():
-			head += " · " + word
-	lines.append(head)
-	var money := "$%.2f/h" % reading.planned_per_hour
-	if reading.ceiling_per_hour > 0.0:
-		money += " of $%.2f ceiling" % reading.ceiling_per_hour
-	money += " · now $%.2f" % reading.actual_per_hour
-	if reading.ceiling_binds:
-		money += " · binds"
-	lines.append(money)
-	var time := "horizon ?"
-	if reading.horizon_secs >= 0.0:
-		time = "horizon %d s" % roundi(reading.horizon_secs)
-		if reading.target_secs > 0.0:
-			time += " of %d s target" % roundi(reading.target_secs)
-	if reading.boot_secs >= 0.0:
-		time += " · boot %d s" % roundi(reading.boot_secs)
-	lines.append(time)
-	var nodes := "+%d -%d of %d nodes" % [reading.add, reading.release, reading.nodes_now]
-	if reading.held >= 0:
-		nodes += " · held %d" % reading.held
-	if reading.jobs >= 0:
-		nodes += " · jobs %d" % reading.jobs
-	if reading.cpu >= 0.0 and reading.memory >= 0.0:
-		nodes += " · cpu %d%% mem %d%%" % [roundi(reading.cpu * 100.0), roundi(reading.memory * 100.0)]
-	if reading.unplaced > 0:
-		nodes += " · unplaced %d" % reading.unplaced
-	lines.append(nodes)
-	return lines
-
-
 ## The clicks a ring makes in one for `amount` (0..1) of its quantity in play: 1 to GEARS; 1 for
 ## an amount the feed does not carry (under 0).
 static func gear_of(amount: float) -> int:

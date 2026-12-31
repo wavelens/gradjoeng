@@ -826,15 +826,6 @@ const SOLVER_HEX := [1.7, 2.05]
 const SOLVER_APART := 0.04
 ## Whether the planner's rest plane faces the eye instead of lying in the orbits' plane (`--solver-dial`).
 var dial_facing := false
-## Whether the rings' readings stand beside them in words and numbers (the `n` key): the pool
-## whose turn it is, then a line for each ring in its tone (SolverShow.tiles), for checking the
-## rings against the plan by eye. SOLVER_TILE_TEXT is their size, SOLVER_TILE_OUT how far from
-## the sun's centre their left edge stands (in dial radii) and SOLVER_TILE_LINE the height of a
-## line of them (in heights of the text).
-var solver_tiles := false
-const SOLVER_TILE_TEXT := 2.2
-const SOLVER_TILE_OUT := 1.3
-const SOLVER_TILE_LINE := 2.0
 const SOLVER_RINGS := [1.48, 1.68, 1.3]
 const SOLVER_RING_TONES := [Color("a05bff"), Color("1fd0ff"), Color("ff4fb8")]
 const SOLVER_RING_LINES := 1.9
@@ -948,8 +939,6 @@ func _solver(world: World) -> void:
 			var turn_of := pools > 1 and (solver.open or Calm.on) and dial_pool(index, pools) == solver.cursor  # the marks of the pool whose turn it is stand out
 			var mark := Color(0.0, 0.0, 0.0, 0.6 * level) if pass_ == 0 else Color(marks.r, marks.g, marks.b, level * (1.0 if at_lug or turn_of else 0.5))
 			_hub_segment(home_point(centre, a, dial, face), home_point(centre, a, dial * (1.1 if turn_of else 1.06 if index % 4 == 0 else 1.03), face), mark, 2.6 if pass_ == 0 else 1.3)
-	if solver_tiles:
-		_solver_tiles(centre, dial)
 	var wire := Palette.SOLVER_WIRE
 	# the spend ceiling: a segmented ring outside the dial that blinks while it binds the plan
 	if solver.ceiling:
@@ -1389,23 +1378,6 @@ static func ring_axis(face: Dictionary, ring: int) -> Vector3:
 ## turn: each ring against the next (SolverShow.spin_at).
 static func ring_turn(ring: int, turn: float) -> float:
 	return -turn if ring == SolverShow.MONEY else turn + PI / 6.0 if ring == SolverShow.TIME else turn
-
-
-## The readings in words beside the dial (solver_tiles), facing the eye: the pool's line in the
-## wire's colour, then the money's, the time's and the nodes' in their rings' tones.
-func _solver_tiles(centre: Vector3, dial: float) -> void:
-	var lines := solver.tiles()
-	if lines.is_empty():
-		return
-	var frame := host_frame(centre, eye)
-	var right: Vector3 = frame["right"]
-	var up: Vector3 = frame["up"]
-	var tones := [Palette.SOLVER_WIRE, SOLVER_RING_TONES[SolverShow.MONEY], SOLVER_RING_TONES[SolverShow.TIME], SOLVER_RING_TONES[SolverShow.NODES]]
-	var pixel := LabelPool.PIXEL_SIZE * SOLVER_TILE_TEXT * LabelPool.scale_for(centre.distance_to(eye), labels.reference)
-	for index in lines.size():
-		var size := LabelPool.extent(lines[index], pixel)
-		var at := centre + right * (dial * SOLVER_TILE_OUT + size.x * 0.5) + up * size.y * SOLVER_TILE_LINE * (1.5 - index)
-		labels.show_text(lines[index], at, Color(tones[index].lightened(0.25), 1.0), SOLVER_TILE_TEXT, LabelPool.RANK_TAG, "solver:tile", "solver:tile:%d" % index)
 
 
 ## How many lines wide a ring of the planner's is where a line is drawn `k` times SOLVER_LINE

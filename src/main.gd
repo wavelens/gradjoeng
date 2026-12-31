@@ -747,9 +747,6 @@ func _unhandled_input(event: InputEvent) -> void:
 			_home_camera()
 		KEY_B:
 			_on_fleet_requested()
-		KEY_N:
-			for star in systems:
-				star.view.solver_tiles = not star.view.solver_tiles
 		KEY_P:
 			solver_console.wanted = not solver_console.wanted
 			if not solver_console.wanted:

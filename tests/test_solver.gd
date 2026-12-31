@@ -1279,7 +1279,7 @@ func test_what_a_plan_says_it_considered_is_taken_when_it_is_there() -> void:
 	show.observe(solver, 0.0)
 	equal(WorldView.ring_gauges(show)[SolverShow.NODES], [0.41, 0.63], "the nodes' two traces are the CPU time and the memory time the work takes")
 	equal(WorldView.ring_marks(show)[SolverShow.TIME], [0.25, 0.5], "the horizons tried are marks on the time's trace")
-	check(show.tiles()[0].ends_with("binds time") and show.tiles()[3].contains("cpu 41% mem 63%"))
+	equal([show.readings[0].binding, show.readings[0].cpu, show.readings[0].memory], ["time", 0.41, 0.63], "the bound that holds the plan and the shares, as the plan says them")
 
 
 func test_the_rings_stand_by_their_gauges_and_the_traces_show_the_shares() -> void:
@@ -1573,48 +1573,6 @@ func test_the_other_figures_have_their_events() -> void:
 	calm["solver"]["pools"][0]["planned_per_hour"] = 30.0
 	settled.observe(Fleet.parse(calm).solver, time)
 	equal(settled.settled, 0, "a plan that weighs another number is not settled")
-
-
-func test_the_tiles_say_what_the_rings_show_in_the_feeds_own_numbers() -> void:
-	var plan := weighed()
-	var show := SolverShow.new()
-	show.observe(Fleet.parse(plan).solver, 0.0)
-	var solver: Dictionary = plan["solver"]
-	for index in 3:
-		var pool: Dictionary = solver["pools"][index]
-		var lines := show.tiles(index)
-		equal(lines.size(), 4, "the pool, the money, the time, the nodes")
-		equal(lines[0], "%s · %s · %s" % [pool["name"], pool["objective"], pool["method"]])
-		equal(lines[1], "$%.2f/h of $%.2f ceiling · now $%.2f" % [pool["planned_per_hour"], pool["ceiling_per_hour"], pool["actual_per_hour"]])
-		equal(lines[2].get_slice(" · ", 0), "horizon %d s of %d s target" % [roundi(pool["horizon_secs"]), roundi(pool["other_horizon_secs"])])
-		check(lines[3].begins_with("+%d -%d of %d nodes · held %d · jobs %d" % [pool["add"], pool["release"], pool["nodes_now"], pool["held"], pool["jobs"]]), lines[3])
-	equal(show.tiles(0), ["workers · time · exact", "$12.00/h of $80.00 ceiling · now $13.50", "horizon 160 s of 600 s target", "+1 -1 of 5 nodes · held 3 · jobs 2"])
-	equal(show.tiles(1)[2], "horizon 300 s of 600 s target · boot 150 s")
-	equal(show.tiles(), show.tiles(0), "without a place: the pool whose turn it is")
-	equal(show.tiles(7).size(), 0)
-	equal(SolverShow.new().tiles().size(), 0)
-	var bare := SolverShow.new()
-	bare.observe(Fleet.parse(feed("a")).solver, 0.0)
-	equal(bare.tiles(), ["plan · cost · exact", "$0.00/h · now $0.00", "horizon ?", "+2 -1 of 3 nodes · held 2 · jobs 0"], "a feed that says less: nothing made up")
-	var world := World.new()
-	var view := WorldView.new()
-	view._ready()
-	view.solver = show
-	for step in 30:
-		show.update(0.1, step * 0.1)
-	view.draw(world, World.server_position() + Vector3(0, 30, 50))
-	var said := []
-	for asked in view.labels._asked:
-		if str(asked["key"]).begins_with("solver:tile"):
-			said.append(asked["text"])
-	equal(said.size(), 0, "nothing in words unless asked for")
-	view.solver_tiles = true
-	view.draw(world, World.server_position() + Vector3(0, 30, 50))
-	for asked in view.labels._asked:
-		if str(asked["key"]).begins_with("solver:tile"):
-			said.append(asked["text"])
-	equal(said, Array(show.tiles()), "with the tiles on, the view says the lines beside the rings")
-	view.free()
 
 
 func test_the_view_draws_three_rings_out_of_the_plane_while_open_and_flat_on_a_still_screen() -> void:
