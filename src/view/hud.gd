@@ -136,6 +136,16 @@ const FEED_SHARE := 0.55
 const FEED_MIN := 240.0
 ## Seconds between refills of a feed whose key (_feed_key) has not changed.
 const FEED_REFILL := 0.33
+## Seconds between two fills of the header's rows and the legend while what they are of stands
+## (the system, its feed's state, the control server's answer): their numbers and the clock are
+## read, not watched move, and building the rows and laying their labels out is paid per fill.
+const HEADER_REFILL := 0.1
+## Seconds between two layings-out of the feeds (their rows, widths, texts and places) while
+## what they are laid out from stands (_feeds_key) and they are not sliding: a line that comes in
+## changes the key and is laid out in its frame.
+const FEEDS_REFRESH := 0.25
+const SYSTEM_BOX_STEP := 8.0
+var _feeds_refresh := Refresh.new()
 var _feed_keys := {}
 var _feed_filled := {}
 var system_box := Rect2()
@@ -527,10 +537,12 @@ func attach_queue(panel: QueuePanel) -> void:
 ## under the window's top): the oldest lines are hidden first, the newest always shows. Nothing
 ## carries over: a height a feed grew to while its lines wrapped beside an open panel is gone
 ## once they unwrap, so the lines stay on the bottom edge however the panels came and went.
-func place_feeds() -> void:
+## `feed_heights` and `traffic_heights`: the rows' heights when the caller measured them in this
+## frame and has not filled the rows since (empty: they are measured here).
+func place_feeds(feed_heights: PackedFloat32Array = PackedFloat32Array(), traffic_heights: PackedFloat32Array = PackedFloat32Array()) -> void:
 	var bottom := -FEED_MARGIN - _inset
-	_show_rows(_headlines, mini(fit_rows(_heights(_headlines), feed_room()), _said(_headlines)))
-	_show_rows(_messages, mini(fit_rows(_heights(_messages), traffic_room()), _said(_messages)))
+	_show_rows(_headlines, mini(fit_rows(feed_heights if not feed_heights.is_empty() else _heights(_headlines), feed_room()), _said(_headlines)))
+	_show_rows(_messages, mini(fit_rows(traffic_heights if not traffic_heights.is_empty() else _heights(_messages), traffic_room()), _said(_messages)))
 	var feed_minimum := _feed.get_combined_minimum_size()
 	var traffic_minimum := _traffic.get_combined_minimum_size()
 	_fit(_feed, Control.PRESET_BOTTOM_LEFT, bottom_offsets(feed_minimum, bottom, FEED_MARGIN + _left_inset, false))
@@ -687,12 +699,14 @@ func _build_banner() -> void:
 func draw(world: World, transmission: Transmission, camera: Camera3D, fleet: Fleet = null, control: Dictionary = {}, feed_state: String = FeedGate.LIVE, controls_shown: bool = true) -> void:
 	_detections.track(world, camera)
 	set_title(world.title)
-	_last_rows = Header.rows(frozen_clock if frozen_clock else Time.get_time_string_from_system(), fleet, world, transmission, control, feed_state)
-	_fill_rows(_last_rows)
+	var real := Time.get_ticks_msec() / 1000.0
+	if _feed_due("header", [world.get_instance_id(), fleet.get_instance_id() if fleet else 0, feed_state, flat, controls_shown, frozen_clock, control.hash(), transmission.paused, transmission.connected], real, HEADER_REFILL):
+		_last_rows = Header.rows(frozen_clock if frozen_clock else Time.get_time_string_from_system(), fleet, world, transmission, control, feed_state)
+		_fill_rows(_last_rows)
+		var legend := Header.legend(world, flat, feed_state in [FeedGate.WAITING, FeedGate.LIVE], controls_shown)
+		if _legend.text != legend:
+			_legend.text = legend
 	_step_slide(_frame_delta())
-	var legend := Header.legend(world, flat, feed_state in [FeedGate.WAITING, FeedGate.LIVE], controls_shown)
-	if _legend.text != legend:
-		_legend.text = legend
 	var bottom := _fleet.height() if _fleet and _fleet.visible else (FLEET_TAB_SIZE.y + FEED_MARGIN if fleet_tab_shown() else 0.0)
 	_inset = bottom
 	_place_fleet_tab()
@@ -717,22 +731,29 @@ func draw(world: World, transmission: Transmission, camera: Camera3D, fleet: Fle
 		var left := _flash_until - ApiSource.now()
 		_flash.modulate.a = clampf(left / FLASH_SECONDS * 2.0, 0.0, 1.0)
 		_flash.visible = left > 0.0
-	var log := log_over_tree()
-	var clock := ApiSource.now() - world.time if log else -1.0
-	var feed_rows := mini(fit_rows(_heights(_headlines), feed_room()), LOG_ROWS if log else World.MAX_HEADLINES)
-	var traffic_rows := mini(fit_rows(_heights(_messages), traffic_room()), LOG_ROWS if log else World.MAX_MESSAGES)
-	var feed_offset := log_offset("feed", world.headlines, feed_rows) if log else 0
-	var traffic_offset := log_offset("traffic", world.messages, traffic_rows) if log else 0
-	_wanted["feed"] = natural_width(_headlines, world.headlines, feed_rows, feed_offset, world.describe, true)
-	_wanted["traffic"] = natural_width(_messages, world.messages, traffic_rows, traffic_offset, world.describe, false)
-	var real := Time.get_ticks_msec() / 1000.0
-	if _feed_due("feed", _feed_key(_headlines, world.headlines, feed_rows, feed_offset, feed_width(), log), real):
-		_fill(_headlines, world.headlines, world.time, HEADLINE_FADE, Palette.tone, world.describe, feed_width(), true, log, feed_offset, clock, false, feed_rows)
-		_show_quiet(world)
-	if _feed_due("traffic", _feed_key(_messages, world.messages, traffic_rows, traffic_offset, traffic_width(), log), real):
-		_fill(_messages, world.messages, world.time, MESSAGE_FADE, Palette.message, world.describe, traffic_width(), false, log, traffic_offset, clock, true, traffic_rows)
-	place_feeds()
-	_fold_feeds(_frame_delta())
+	var folding := not is_equal_approx(fold, 1.0 if feeds_folded else 0.0)
+	if _feeds_refresh.due(_feeds_key(world), real, FEEDS_REFRESH, folding):
+		var log := log_over_tree()
+		var clock := ApiSource.now() - world.time if log else -1.0
+		var feed_heights := _heights(_headlines)
+		var traffic_heights := _heights(_messages)
+		var feed_rows := mini(fit_rows(feed_heights, feed_room()), LOG_ROWS if log else World.MAX_HEADLINES)
+		var traffic_rows := mini(fit_rows(traffic_heights, traffic_room()), LOG_ROWS if log else World.MAX_MESSAGES)
+		var feed_offset := log_offset("feed", world.headlines, feed_rows) if log else 0
+		var traffic_offset := log_offset("traffic", world.messages, traffic_rows) if log else 0
+		if _feed_due("feed width", _lines_key(world, world.headlines, feed_rows, feed_offset), real):
+			_wanted["feed"] = natural_width(_headlines, world.headlines, feed_rows, feed_offset, world.describe, true)
+		if _feed_due("traffic width", _lines_key(world, world.messages, traffic_rows, traffic_offset), real):
+			_wanted["traffic"] = natural_width(_messages, world.messages, traffic_rows, traffic_offset, world.describe, false)
+		if _feed_due("feed", _feed_key(_headlines, world.headlines, feed_rows, feed_offset, feed_width(), log), real):
+			_fill(_headlines, world.headlines, world.time, HEADLINE_FADE, Palette.tone, world.describe, feed_width(), true, log, feed_offset, clock, false, feed_rows)
+			_show_quiet(world)
+			feed_heights = PackedFloat32Array()
+		if _feed_due("traffic", _feed_key(_messages, world.messages, traffic_rows, traffic_offset, traffic_width(), log), real):
+			_fill(_messages, world.messages, world.time, MESSAGE_FADE, Palette.message, world.describe, traffic_width(), false, log, traffic_offset, clock, true, traffic_rows)
+			traffic_heights = PackedFloat32Array()
+		place_feeds(feed_heights, traffic_heights)
+		_fold_feeds(_frame_delta())
 	if _banner:
 		_banner.visible = world.banner > 0.0
 		_banner.modulate.a = world.banner
@@ -908,11 +929,31 @@ func _feed_key(labels: Array[Label], lines: Array[Bodies.Headline], rows: int, o
 	return [lines.size(), lines[0].born if not lines.is_empty() else 0.0, rows, offset, width, plain, hovered, _pointer() if hovered >= 0 else Vector2.ZERO]
 
 
+## What the two feeds' rows, texts and places are of, as far as it is cheap to tell: whose lines
+## and how many, the newest of each, the window, the room the panels leave, the scroll, the fold,
+## the pointer (the row under it wraps) and the system's box on screen to SYSTEM_BOX_STEP pixels
+## (the bodies drift by fractions of a pixel a frame; the feeds' widths follow in steps). What
+## the key does not hold (a fade, a name learnt late) is caught FEEDS_REFRESH apart.
+func _feeds_key(world: World) -> Array:
+	return [world.get_instance_id(), world.headlines.size(), world.headlines[0].born if not world.headlines.is_empty() else 0.0,
+		world.messages.size(), world.messages[0].born if not world.messages.is_empty() else 0.0,
+		Vector2(_window_width(), _window_height()), _inset, _left_inset, _right_inset, _traffic_inset, _header_bottom(),
+		feeds_folded, feeds_tab, log_scroll.get("feed", 0), log_scroll.get("traffic", 0), _pointer(),
+		(system_box.position / SYSTEM_BOX_STEP).round(), (system_box.size / SYSTEM_BOX_STEP).round()]
+
+
+## What the width a feed's lines need depends on: whose lines they are, how many and the newest,
+## the rows shown and the scroll (a name learnt later changes a line's text: FEED_REFILL apart
+## the width is measured again whatever the key).
+func _lines_key(world: World, lines: Array[Bodies.Headline], rows: int, offset: int) -> Array:
+	return [world.get_instance_id(), lines.size(), lines[0].born if not lines.is_empty() else 0.0, rows, offset]
+
+
 ## Whether a feed's labels are refilled this frame: when its key changed, and FEED_REFILL apart
 ## otherwise (the fades and a peeked clock drift that little between fills). Filling lays the
 ## labels' text out again, the costly part of a frame at fleet scale.
-func _feed_due(which: String, key: Array, real: float) -> bool:
-	if _feed_keys.get(which) == key and real - float(_feed_filled.get(which, -INF)) < FEED_REFILL:
+func _feed_due(which: String, key: Array, real: float, every: float = FEED_REFILL) -> bool:
+	if _feed_keys.get(which) == key and real - float(_feed_filled.get(which, -INF)) < every:
 		return false
 	_feed_keys[which] = key
 	_feed_filled[which] = real

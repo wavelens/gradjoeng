@@ -48,6 +48,10 @@ var _hover_since := -1.0
 var _clock := 0.0
 var _pill := StyleBoxFlat.new()
 var _tip := StyleBoxFlat.new()
+## Seconds between two drawings of a plate that stands as it was drawn (Refresh): it is drawn at
+## once when its place (to half a pixel), its body or what it says changes.
+const REDRAW := 0.25
+var _refresh := Refresh.new()
 
 
 func _ready() -> void:
@@ -79,7 +83,11 @@ func track(centre: Vector2, reach: float, alpha: float, pointer: Vector2, delta:
 		_hover_since = _clock if _hover_since < 0.0 else _hover_since
 	else:
 		_hover_since = -1.0
-	queue_redraw()
+	var moving := _alpha > 0.0 and fx > 0.0 and TypePlate.pending(plate)  # a pending plate pulses and turns
+	var key := [(_rect.position * 2.0).round(), (_rect.size * 2.0).round(), _open, beside, roundf(_alpha * 255.0), (_centre * 2.0).round(), roundf(_reach * 2.0), plate.hash(),
+		_hover_since >= 0.0 and _clock - _hover_since >= DWELL, _covered(_rect.get_center()) if _alpha > 0.0 else false]
+	if _refresh.due(key, Time.get_ticks_msec() / 1000.0, REDRAW, moving):
+		queue_redraw()
 
 
 func _covered(point: Vector2) -> bool:

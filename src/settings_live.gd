@@ -112,6 +112,7 @@ func _process(_delta: float) -> void:
 	if main == null or desk == null:
 		return
 	_follow()
+	FramePace.apply(main.max_fps, _minimized())
 	if gear:
 		gear.lit = panel.visible
 		gear.unsaved = desk.enabled and desk.dirty()
@@ -229,6 +230,16 @@ func apply_flat() -> void:
 
 func apply_operator() -> void:
 	main.operator = desk.value("operator")
+
+
+## The most frames a second (`--max-fps`, FramePace): at once.
+func apply_max_fps() -> void:
+	main.max_fps = desk.value("max_fps")
+	FramePace.apply(main.max_fps, _minimized())
+
+
+func _minimized() -> bool:
+	return main.is_inside_tree() and main.get_window().mode == Window.MODE_MINIMIZED
 
 
 ## How long the startup screen waits for a first answer (`--startup-wait`): for the screen that

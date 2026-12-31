@@ -67,6 +67,7 @@ func _ready() -> void:
 
 
 func track(world: World, camera: Camera3D) -> void:
+	var had := not _targets.is_empty()
 	_targets.clear()
 	for worker in world.workers.values():
 		var radius: float = WorldView.worker_radius(worker) * (1.0 if worker.is_proxy_worker else worker.attach_amount)
@@ -75,7 +76,8 @@ func track(world: World, camera: Camera3D) -> void:
 		_add(camera, world, evaluation, WorldView.EVALUATION_RADIUS, "EVALUATION", world.whole_name(evaluation.id, evaluation.label))
 	for cache in world.caches.values():
 		_add(camera, world, cache, WorldView.CACHE_RADIUS, "CACHE", world.whole_name(cache.id, world.cache_label(cache)))
-	queue_redraw()
+	if had or not _targets.is_empty() or _tree_more > 0:
+		queue_redraw()  # a reticle moves in every frame; with none, and none before, the canvas stands empty
 
 
 ## Where the system's bodies are against their own origin (the galaxy's shift while a flight runs).

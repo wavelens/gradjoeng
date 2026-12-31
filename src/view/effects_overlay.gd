@@ -30,6 +30,7 @@ func _init() -> void:
 ## The effects playing now, located on screen by `locate(kind, id) -> {center, radius}` ({} off
 ## screen or gone); the overlay redraws.
 func show_effects(effects: BodyEffects, locate: Callable, now: float) -> void:
+	var had := not shapes.is_empty()
 	shapes.clear()
 	for playing in effects.playing:
 		var spot: Dictionary = locate.call(playing.kind, playing.id)
@@ -38,7 +39,8 @@ func show_effects(effects: BodyEffects, locate: Callable, now: float) -> void:
 		# a still screen: an effect is a ring that stands on its body for as long as it would play
 		shapes.append({"effect": "" if Calm.on else playing.effect, "color": playing.color, "progress": 0.0 if Calm.on else playing.progress(now),
 			"center": spot["center"], "radius": maxf(float(spot["radius"]), 6.0), "seed": float(playing.started)})
-	queue_redraw()
+	if had or not shapes.is_empty():
+		queue_redraw()  # an effect moves in every frame; with none, and none before, what is drawn stands
 
 
 ## The highlighted body (the one under the pointer, the list's row or the followed one), located on

@@ -65,6 +65,9 @@ var _hover_since := -1.0
 var _clock := 0.0
 var _pill := StyleBoxFlat.new()
 var _tip := StyleBoxFlat.new()
+## Seconds between two drawings of plates that stand as they were drawn (Refresh).
+const REDRAW := 0.25
+var _refresh := Refresh.new()
 
 
 func _ready() -> void:
@@ -307,7 +310,32 @@ func track(spots: Array[Dictionary], hard: Array[Rect2], soft: Array[Rect2], poi
 	if hover != _hover:
 		_hover = hover
 		_hover_since = _clock if hover else -1.0
-	queue_redraw()
+	if _refresh.due(_drawn_key(), Time.get_ticks_msec() / 1000.0, REDRAW, _moving()):
+		queue_redraw()
+
+
+## What the plates are drawn from, to half a pixel: a plate goes with its body, and a body
+## drifts by a fraction of a pixel in most frames, which draws the same picture.
+func _drawn_key() -> Array:
+	var key: Array = [money, _hover, _hover_since >= 0.0 and _clock - _hover_since >= DWELL]
+	for name in _shown:
+		var shown: Dictionary = _shown[name]
+		var rect: Rect2 = shown["rect"]
+		var centre: Vector2 = shown["centre"]
+		key.append_array([name, (rect.position * 2.0).round(), (rect.size * 2.0).round(), shown["level"], roundf(float(shown["alpha"]) * float(shown.get("sight", 1.0)) * 255.0),
+			(centre * 2.0).round(), roundf(float(shown["reach"]) * 2.0), shown["plate"].hash()])
+	return key
+
+
+## Whether a plate moves by itself: one whose body waits for another machine pulses and turns
+## (not on a still screen).
+func _moving() -> bool:
+	if fx <= 0.0:
+		return false
+	for name in _shown:
+		if TypePlate.pending(_shown[name]["plate"]):
+			return true
+	return false
 
 
 ## The plates in sight now: key -> {rect, level, plate, alpha}.

@@ -262,7 +262,7 @@ func test_an_empty_queue_is_a_lit_gate_with_its_name_on_the_plate_at_the_caches_
 	check(depth_label != null, "and the depth")
 	equal(name_label.modulate.a, 1.0, "the name at full strength")
 	var expected := LabelPool.PIXEL_SIZE * WorldView.CACHE_TEXT * LabelPool.scale_for(name_label.position.distance_to(view.labels.eye), view.labels.reference)
-	check(is_equal_approx(name_label.pixel_size, expected), "at the caches' label size")
+	check(is_equal_approx(LabelPool.pixel_of(name_label), expected), "at the caches' label size")
 	var under: Vector3 = lane.transform * Vector3(0, WarpGate.NAME_AT, 0)
 	check(name_label.position.distance_to(under) < 0.5, "under the gate: %s vs %s" % [name_label.position, under])
 	check(depth_label.position.y > lane.position.y, "the depth over the gate")

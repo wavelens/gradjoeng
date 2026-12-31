@@ -292,8 +292,10 @@ func band_reach() -> float:
 ## more for its bodies and the names under it. The tilt is the camera's, never less than the
 ## resting one (a lower camera only lifts the band on screen) and never more than TILT_MOST
 ## (from straight above nothing is above anything).
-func height_goal() -> float:
-	return band_height_for(band_goal() - BAND_CLEAR / 2.0, band_reach(), clampf(view_pitch, VIEW_PITCH, TILT_MOST))
+## `band`: band_goal() when the caller has it already (it is not cheap, and a frame asks for
+## several goals that stand on it).
+func height_goal(band: float = -1.0) -> float:
+	return band_height_for((band if band >= 0.0 else band_goal()) - BAND_CLEAR / 2.0, band_reach(), clampf(view_pitch, VIEW_PITCH, TILT_MOST))
 
 
 ## height_goal for a system whose edge is `edge` from the sun and a band of radius `reach` seen
@@ -307,8 +309,9 @@ static func band_height_for(edge: float, reach: float, tilt: float) -> float:
 ## The radius the system's outer edge eases to: outside the workers' ring and everything around a
 ## worker (half a pitch, or the fleet moons' reach), BAND_CLEAR beyond; never under its own least.
 func band_goal() -> float:
-	var ring := ring_goal()
-	var reach := ring + pitch_goal() / 2.0
+	var pitch := pitch_goal()
+	var ring := ring_for(ring_workers(), pitch)
+	var reach := ring + pitch / 2.0
 	if moons != null and not moons.moons.is_empty():
 		reach = maxf(reach, moons.extent_at(ring, workers.size()))
 	return maxf(Bodies.GATE_RING, reach + BAND_CLEAR)
@@ -359,8 +362,8 @@ func pop(held: float = 0.0) -> float:
 var wormhole_depth := MergeQueues.DEPTH_LEAST
 
 
-func wormhole_goal() -> float:
-	return MergeQueues.depth_for(band_goal(), clampf(view_pitch, VIEW_PITCH, TILT_MOST))
+func wormhole_goal(band: float = -1.0) -> float:
+	return MergeQueues.depth_for(band if band >= 0.0 else band_goal(), clampf(view_pitch, VIEW_PITCH, TILT_MOST))
 
 
 ## Where the wormhole is: beneath the sun.
@@ -465,9 +468,10 @@ func update(dt: float) -> void:
 	calm = 0.0 if _workers_busy() else calm + dt
 	drought += dt
 	_update_workers(dt)
-	band_radius = Spacing.step(band_radius, band_goal(), dt)
-	band_height = Spacing.step(band_height, height_goal(), dt)
-	wormhole_depth = Spacing.step(wormhole_depth, wormhole_goal(), dt)
+	var band := band_goal()
+	band_radius = Spacing.step(band_radius, band, dt)
+	band_height = Spacing.step(band_height, height_goal(band), dt)
+	wormhole_depth = Spacing.step(wormhole_depth, wormhole_goal(band), dt)
 	substituters.band = band_height
 	_settle_caches(dt)
 	for entry in substituters.entries.values():

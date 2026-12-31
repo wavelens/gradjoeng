@@ -65,6 +65,26 @@ var _holds := {}
 ## How many labels changed hands (won or lost a place) since the pool was made.
 var flips := 0
 var _discs: Array[Dictionary] = []
+## How many frames one sorting of the crowd stands for (who shows, who gives way, the boxes
+## placed() and discs() give): 1 sorts in every frame. The running console sorts every few
+## frames: the fades take a third of a second and a place is held for longer, so the screen
+## shows no difference, and projecting and sorting every label is the dearest part of a frame's
+## labels. A label that is new, or a different number of them, is sorted in its own frame.
+var sort_every := 1
+## How often the crowd was sorted since the pool was made.
+var sorts := 0
+var _since_sorted := 0
+var _sorted_count := -1
+## The labels that wait for one fading out in their place, as of the last sorting.
+var _waits := {}
+## The sizes of the texts measured so far, in the font they were measured in (a name is measured
+## several times in every frame and seldom changes); emptied when the font changes or it grows
+## past MEASURED_MOST texts.
+## The steps a label's strength (its colour's alpha) is drawn in.
+const SHADES := 255.0
+const MEASURED_MOST := 4096
+static var _measured := {}
+static var _measured_font: Font
 
 
 ## The pixel-size factor for a label `distance` away from the eye.
@@ -172,7 +192,15 @@ func discs() -> Array[Dictionary]:
 
 ## The size of a label's text in the world (its billboard's width and height).
 static func extent(text: String, pixel: float) -> Vector2:
-	return Hud.monospace().get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE) * pixel
+	var font := Hud.monospace()
+	if font != _measured_font or _measured.size() > MEASURED_MOST:
+		_measured_font = font
+		_measured.clear()
+	var size: Variant = _measured.get(text)
+	if size == null:
+		size = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE)
+		_measured[text] = size
+	return size * pixel
 
 
 func _project(at: Vector3) -> Vector3:
@@ -194,10 +222,22 @@ func placed() -> Dictionary:
 
 
 func commit() -> void:
+	var sighted := projector.is_valid() or (is_inside_tree() and get_viewport().get_camera_3d() != null)
+	if _stands(sighted):
+		# who shows and who gives way stands from the last sorting: the labels move with their
+		# bodies and go on fading, and the crowd is sorted again in a frame or two
+		_since_sorted += 1
+		_clock += delta
+		for ask in _asked:
+			ask["on"] = _holds[ask["key"]]
+		_settle(sighted)
+		return
+	_since_sorted = 1
+	_sorted_count = _asked.size()
+	sorts += 1
 	var rects: Array[Rect2] = []
 	var ranks := PackedFloat32Array()
 	var placed: Array[int] = []
-	var sighted := projector.is_valid() or (is_inside_tree() and get_viewport().get_camera_3d() != null)
 	var discs: Array[Dictionary] = []
 	_discs = discs
 	if sighted:
@@ -255,6 +295,35 @@ func commit() -> void:
 	for ask in _asked:
 		if not ask["on"] and ask.has("box") and _shown.get(ask["key"], 0.0) > 0.0:
 			leaving.append(Rect2(ask["box"]).grow(GAP / 2.0))
+	_waits = {}
+	if not leaving.is_empty():
+		var first := {}
+		for ask in _asked:
+			if first.has(ask["key"]):
+				continue
+			first[ask["key"]] = true
+			if ask["on"] and ask.has("box") and _shown.get(ask["key"], 0.0 if sighted else 1.0) < 1.0:
+				for box in leaving:
+					if box.intersects(ask["box"]):
+						_waits[ask["key"]] = true  # the label that gives way fades out first: two are never seen over one another, not even mid-fade
+						break
+	_settle(sighted)
+
+
+## Whether the last sorting of the crowd stands for this frame too: `sort_every` frames have not
+## passed, the same number of labels is asked for and each of them was there when it was sorted.
+func _stands(sighted: bool) -> bool:
+	if sort_every <= 1 or not sighted or _since_sorted >= sort_every or _asked.size() != _sorted_count:
+		return false
+	for ask in _asked:
+		if not _holds.has(ask["key"]):
+			return false
+	return true
+
+
+## Every label asked for eases towards shown or hidden (a label that waits for one fading out in
+## its place stays as it is) and is put where its body is now.
+func _settle(sighted: bool) -> void:
 	var seen := {}
 	_used = 0
 	for ask in _asked:
@@ -263,11 +332,8 @@ func commit() -> void:
 			continue
 		var was: float = _shown.get(key, 0.0 if sighted else 1.0)
 		var goal := 1.0 if ask["on"] else 0.0
-		if ask["on"] and was < 1.0 and ask.has("box"):
-			for box in leaving:
-				if box.intersects(ask["box"]):
-					goal = was  # the label that gives way fades out first: two are never seen over one another, not even mid-fade
-					break
+		if ask["on"] and was < 1.0 and _waits.has(key):
+			goal = was
 		var now := move_toward(was, goal, delta / FADE)
 		seen[key] = now
 		if now <= 0.0:
@@ -285,11 +351,22 @@ func _put(ask: Dictionary, strength: float) -> void:
 	var color: Color = ask["color"]
 	label.text = ask["text"]
 	label.position = ask["at"]
-	label.modulate = Color(color.r * dim, color.g * dim, color.b * dim, color.a * strength)
-	label.outline_modulate = Color(0, 0, 0, color.a * strength)
-	label.pixel_size = ask["pixel"]
+	# a label builds its mesh again for every new colour, and a body's light eases and breathes in
+	# every frame: its label's strength goes in SHADES steps, as fine as the screen's own
+	var alpha := roundf(color.a * strength * SHADES) / SHADES
+	label.modulate = Color(color.r * dim, color.g * dim, color.b * dim, alpha)
+	label.outline_modulate = Color(0, 0, 0, alpha)
+	# the size on screen is the node's scale, not the label's pixel size: a new pixel size makes
+	# the label build its mesh again, and the size follows the eye's distance in every frame
+	label.scale = Vector3.ONE * (float(ask["pixel"]) / PIXEL_SIZE)
 	label.visible = true
 	_used += 1
+
+
+## A world unit per pixel of a pooled label's text as it is drawn: its own pixel size (one for
+## every label) by its scale.
+static func pixel_of(label: Label3D) -> float:
+	return label.pixel_size * label.scale.x
 
 
 func _create() -> Label3D:
@@ -297,6 +374,7 @@ func _create() -> Label3D:
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.font = Hud.monospace()
 	label.font_size = FONT_SIZE
+	label.pixel_size = PIXEL_SIZE
 	label.outline_size = 12
 	label.double_sided = true
 	label.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

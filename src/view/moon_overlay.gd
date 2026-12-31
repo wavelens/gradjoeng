@@ -69,10 +69,12 @@ func track(moons: FleetMoons, fleet: Fleet, camera: Camera3D, substituters: Subs
 				_spots.append({"center": camera.unproject_position(motes[index] + shift), "radius": HIT, "moon": moon, "job": jobs[index]})
 	var mouse := get_viewport().get_mouse_position()
 	var tooltip := tooltip_under(mouse)
-	if tooltip != _tooltip:
+	var changed := tooltip != _tooltip
+	if changed:
 		_tooltip = tooltip
 		_tooltip_at = mouse
-	queue_redraw()
+	if changed or not _tooltip.is_empty():
+		queue_redraw()  # only the tooltip is drawn here: without one, and none before, nothing changes
 
 
 ## The spot under a point: the nearest mote within reach wins over the moon it circles.

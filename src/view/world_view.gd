@@ -1579,12 +1579,14 @@ static func _ink(color: Color, amount: float) -> Color:
 func _solver_circle(at: Vector3, radius: float, color: Color, width: float, segments: int, turn: float = 0.0, dashes: bool = false) -> void:
 	if color.a <= 0.002:
 		return
+	var step := TAU / segments
+	var from := at + Vector3(cos(turn), 0.0, sin(turn)) * radius
 	for index in segments:
-		if dashes and index % 2 == 1:
-			continue
-		var a := turn + index * TAU / segments
-		var b := turn + (index + 1) * TAU / segments
-		_solver_segment(at + Vector3(cos(a), 0.0, sin(a)) * radius, at + Vector3(cos(b), 0.0, sin(b)) * radius, color, color, width)
+		var b := turn + (index + 1) * step
+		var to := at + Vector3(cos(b), 0.0, sin(b)) * radius  # a segment starts where the one before ended
+		if not dashes or index % 2 == 0:
+			_solver_segment(from, to, color, color, width)
+		from = to
 
 
 ## A worker the plan releases: a turning dashed ring, two rings leaving it, motes rising from it.
@@ -1640,7 +1642,10 @@ func _solver_arc(from: Vector3, to: Vector3, lift: float, color_from: Color, col
 ## A segment of the planner's home (the hub batch): `lines` lines wide at each end by that end's
 ## own distance to the eye.
 func _hub_segment(from: Vector3, to: Vector3, color: Color, lines: float) -> void:
-	hub.segment(from, to, color, color, lines * solver_line(eye.distance_to(from)), lines * solver_line(eye.distance_to(to)))
+	# solver_line at each end, written out: this runs for every line of the planner in every frame
+	var near := SOLVER_PIXEL * eye.distance_to(from)
+	var far := SOLVER_PIXEL * eye.distance_to(to)
+	hub.segment(from, to, color, color, lines * clampf(SOLVER_LINE, SOLVER_PIXELS * near, SOLVER_PIXELS_MOST * near), lines * clampf(SOLVER_LINE, SOLVER_PIXELS * far, SOLVER_PIXELS_MOST * far))
 
 
 ## A segment of the planner's, `width` given against the line's width of the moment (_solver_line)
@@ -1649,7 +1654,9 @@ func _hub_segment(from: Vector3, to: Vector3, color: Color, lines: float) -> voi
 ## SOLVER_PIXELS_MOST pixels a line) instead of the band its far end's width would make of it.
 func _solver_segment(from: Vector3, to: Vector3, color_from: Color, color_to: Color, width: float, _width_to: float = -1.0) -> void:
 	var lines := minf(width / _solver_line, SOLVER_LINES_MOST) if _solver_line > 0.0 else 1.0
-	ribbons.segment(from, to, color_from, color_to, lines * solver_line(eye.distance_to(from)), lines * solver_line(eye.distance_to(to)))
+	var near := SOLVER_PIXEL * eye.distance_to(from)
+	var far := SOLVER_PIXEL * eye.distance_to(to)
+	ribbons.segment(from, to, color_from, color_to, lines * clampf(SOLVER_LINE, SOLVER_PIXELS * near, SOLVER_PIXELS_MOST * near), lines * clampf(SOLVER_LINE, SOLVER_PIXELS * far, SOLVER_PIXELS_MOST * far))
 
 
 ## The healer (HealerShow), in light only. Its station hangs over the sun's pole and faces the

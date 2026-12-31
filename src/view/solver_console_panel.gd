@@ -110,6 +110,17 @@ var _zoom := 1.0
 ## `open`) instead of the block; and a press of the mouse on either (the block opens the
 ## grid, the grid closes).
 var grid := false
+## Seconds between two looks at what the console's screens show now (Refresh): a look makes the
+## screens' pages again when the console has anything new and reads every screen's state, which
+## is what the console costs in a frame it is not drawn in.
+const WATCH := 0.05
+## Seconds between two makings of the screens' pages while the console has something new in
+## every frame (the target screen follows the scene's reticles step by step): every page of every
+## screen is made again each time, the dearest thing the console does. Another console's pages
+## are made at once.
+const PAGES := 0.15
+var _pages := Refresh.new()
+var _watch := Refresh.new()
 var open := false
 signal pressed
 var _field := DARK
@@ -172,11 +183,13 @@ func place(window: Vector2, scale: float, top: float, right_inset: float, left_i
 			return
 		position = Vector2.ZERO
 		size = window
+		if not _watch.due([console.get_instance_id(), _mode, size, _shown == ""], Time.get_ticks_msec() / 1000.0, WATCH):
+			return
 		var sheet := "%d|%d" % [console.get_instance_id(), console.revision]
-		if sheet != _revision:
+		if sheet != _revision and _pages.due(console.get_instance_id(), Time.get_ticks_msec() / 1000.0, PAGES):
 			_revision = sheet
 			_screens = console.screens()
-		var drawn := "%s|%s|%s|%s" % [sheet, window, flashing_low(), debug_line()]
+		var drawn := "%s|%s|%s|%s" % [_revision, window, flashing_low(), debug_line()]
 		if drawn != _shown:
 			_shown = drawn
 			queue_redraw()
@@ -190,11 +203,16 @@ func place(window: Vector2, scale: float, top: float, right_inset: float, left_i
 	var extent := full_size() if _mode == FULL else strip_size()
 	position = (Vector2(window.x - right_inset - MARGIN - extent.x, top) * _scale).round() / _scale  # the block starts on a pixel of the window
 	size = extent
+	# what the block shows moves in steps (a page cuts in, a row is marked, a chip blinks, the
+	# target screen follows the scene's reticles): the steps are looked for WATCH apart, and at
+	# once for another console, size or place
+	if not _watch.due([console.get_instance_id(), _mode, position, size, _shown == ""], Time.get_ticks_msec() / 1000.0, WATCH):
+		return
 	var revision := "%d|%d" % [console.get_instance_id(), console.revision]
-	if revision != _revision:
+	if revision != _revision and _pages.due(console.get_instance_id(), Time.get_ticks_msec() / 1000.0, PAGES):
 		_revision = revision
 		_screens = console.screens()
-	var shown := "%s|%s" % [revision, debug_line()]
+	var shown := "%s|%s" % [_revision, debug_line()]
 	for label in console.flashes:
 		shown += "|%s" % console.flashing(label, clock)
 	shown += "|%s" % flashing_low()

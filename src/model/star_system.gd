@@ -13,6 +13,8 @@ extends Node3D
 ## sources, switches between systems and keeps the current one at the origin.
 
 const SPACING := 320.0
+## How many frames the view's labels keep one sorting of their crowd (LabelPool.sort_every).
+const LABELS_SORT_EVERY := 3
 const LABEL_LIFT := 1.9
 const LABEL_SIZE := 168
 const LABEL_PIXEL := 0.022
@@ -385,6 +387,7 @@ func draw(eye: Vector3, moons_shown: bool, up: Vector3 = Vector3.UP, covered: Ar
 	var titles := _title_boxes()
 	view.labels.keep_out = covered + titles
 	view.labels.delta = delta
+	view.labels.sort_every = LABELS_SORT_EVERY
 	title_strength = title_fade(title_strength, not titles.is_empty() and view.labels.covered(titles[0]), delta)
 	view.draw(world, eye - global_position, fleet_moons if moons_shown else null)
 	view.transmit(transmission)

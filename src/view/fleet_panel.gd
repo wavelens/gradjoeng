@@ -121,6 +121,9 @@ var _hover := ""
 ## The ring labels of the hovered tile (RingLabels: the same arcs, texts and placing as the
 ## moons' labels), fading with the hover.
 var _labels := RingLabels.new()
+## Seconds between two drawings of the strip while nothing on it moves (Refresh).
+const STRIP_REFRESH := 0.1
+var _refresh := Refresh.new()
 
 
 func _init(interval: float) -> void:
@@ -423,7 +426,26 @@ func _process(delta: float) -> void:
 	if tooltip != _tooltip:
 		_tooltip = tooltip
 		_tooltip_at = mouse
-	queue_redraw()
+	if _refresh.due(_strip_key(), Time.get_ticks_msec() / 1000.0, STRIP_REFRESH, _moving(ApiSource.now())):
+		queue_redraw()
+
+
+## What the strip alone is drawn from, as far as it is cheap to tell: the fleet and when it came,
+## the window, the band's height, the view's mode and the trouble's seconds. The rest (the
+## meter, the charts, the ring's bar easing with the moons) is caught STRIP_REFRESH apart.
+func _strip_key() -> Array:
+	return [_fleet.get_instance_id(), _fleet.received, get_viewport_rect().size, flat, details, int(_outage), queue.get_instance_id() if queue else 0, moons.get_instance_id() if moons else 0]
+
+
+## Whether something on the band moves by itself or under the pointer, so that it is drawn in
+## every frame: the tiles while they show (their pucks pulse, their glows ease, the ring labels
+## fade), a tooltip, the pointer over the strip, and the heartbeat's blink after a poll.
+func _moving(now: float) -> bool:
+	if details or not _tooltip.is_empty() or _hover != "":
+		return true
+	if _strip_rect.has_point(get_viewport().get_mouse_position()):
+		return true
+	return now - _fleet.received < BLINK and not Calm.on
 
 
 ## The host whose tile is under the pointer ("" when none, or while the tiles are hidden): the

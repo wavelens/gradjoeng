@@ -18,6 +18,8 @@ var _buffer := PackedFloat32Array()
 ## Where the batch's view sits in the world, added to every point written (see above).
 var offset := Vector3.ZERO
 var _count := 0
+## How many instances the last commit showed (-1 before the first).
+var _committed := -1
 
 
 func _init(shader: Shader, mesh: Mesh = null) -> void:
@@ -75,23 +77,34 @@ func begin() -> void:
 	_count = 0
 
 
+## The writers below are the console's innermost loop (hundreds of instances in every frame):
+## each reserves its slot and writes its colours in place, without a call per step.
 func add(p_at: Vector3, radius: float, color: Color, custom: Color = Color(0, 0, 0, 0)) -> void:
-	var at := p_at + offset
-	var i := _reserve()
+	var i := _count * STRIDE
+	if i + STRIDE > _buffer.size():
+		_buffer.resize(maxi(64, (_count + 1) * 2) * STRIDE)
+	_count += 1
 	var size := radius * 2.0
 	_buffer[i] = size
 	_buffer[i + 1] = 0.0
 	_buffer[i + 2] = 0.0
-	_buffer[i + 3] = at.x
+	_buffer[i + 3] = p_at.x + offset.x
 	_buffer[i + 4] = 0.0
 	_buffer[i + 5] = size
 	_buffer[i + 6] = 0.0
-	_buffer[i + 7] = at.y
+	_buffer[i + 7] = p_at.y + offset.y
 	_buffer[i + 8] = 0.0
 	_buffer[i + 9] = 0.0
 	_buffer[i + 10] = size
-	_buffer[i + 11] = at.z
-	_tint(i, color, custom)
+	_buffer[i + 11] = p_at.z + offset.z
+	_buffer[i + 12] = color.r * dim
+	_buffer[i + 13] = color.g * dim
+	_buffer[i + 14] = color.b * dim
+	_buffer[i + 15] = color.a
+	_buffer[i + 16] = custom.r
+	_buffer[i + 17] = custom.g
+	_buffer[i + 18] = custom.b
+	_buffer[i + 19] = custom.a
 
 
 ## An instance with a frame (`basis`: vectors) at the point `origin`.
@@ -102,17 +115,37 @@ func add_frame(basis: Basis, origin: Vector3, color: Color, custom: Color = Colo
 ## An instance whose matrix carries points (`path`: a basis whose columns are points, as a comet's)
 ## and plain numbers (`facts`, in the origin column, as a comet's tail, progress and size).
 func add_path(path: Basis, facts: Vector3, color: Color, custom: Color = Color(0, 0, 0, 0)) -> void:
-	_write(shifted_points(path, offset), facts, color, custom)
+	_write(Basis(path.x + offset, path.y + offset, path.z + offset), facts, color, custom)
 
 
 func _write(basis: Basis, origin: Vector3, color: Color, custom: Color) -> void:
-	var i := _reserve()
-	for row in 3:
-		_buffer[i + row * 4] = basis.x[row]
-		_buffer[i + row * 4 + 1] = basis.y[row]
-		_buffer[i + row * 4 + 2] = basis.z[row]
-		_buffer[i + row * 4 + 3] = origin[row]
-	_tint(i, color, custom)
+	var i := _count * STRIDE
+	if i + STRIDE > _buffer.size():
+		_buffer.resize(maxi(64, (_count + 1) * 2) * STRIDE)
+	_count += 1
+	var x := basis.x
+	var y := basis.y
+	var z := basis.z
+	_buffer[i] = x.x
+	_buffer[i + 1] = y.x
+	_buffer[i + 2] = z.x
+	_buffer[i + 3] = origin.x
+	_buffer[i + 4] = x.y
+	_buffer[i + 5] = y.y
+	_buffer[i + 6] = z.y
+	_buffer[i + 7] = origin.y
+	_buffer[i + 8] = x.z
+	_buffer[i + 9] = y.z
+	_buffer[i + 10] = z.z
+	_buffer[i + 11] = origin.z
+	_buffer[i + 12] = color.r * dim
+	_buffer[i + 13] = color.g * dim
+	_buffer[i + 14] = color.b * dim
+	_buffer[i + 15] = color.a
+	_buffer[i + 16] = custom.r
+	_buffer[i + 17] = custom.g
+	_buffer[i + 18] = custom.b
+	_buffer[i + 19] = custom.a
 
 
 func _reserve() -> int:
@@ -140,6 +173,9 @@ func mirror(source: SpriteBatch) -> void:
 
 
 func commit() -> void:
+	if _count == 0 and _committed == 0:
+		return  # empty, as it was: the instances' buffer is not handed over again
+	_committed = _count
 	var capacity := _buffer.size() / STRIDE
 	if multimesh.instance_count != capacity:
 		multimesh.instance_count = capacity

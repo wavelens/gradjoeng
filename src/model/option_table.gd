@@ -121,6 +121,7 @@ static func _build() -> void:
 	_add("startup_wait", "--startup-wait", NUMBER, Startup.WAIT, GLOBAL, "console", "startup wait s", "startup_wait", {"low": 0.0, "high": Startup.WAIT_MOST, "step": 0.5})
 	_add("window_mode", "--window", CHOICE, "maximized", GLOBAL, "console", "window", "window", {"choices": Cli.WINDOWS.keys(), "says": {"--fullscreen": "fullscreen"}})
 	_add("size", "--size", TEXT, "1280x800", GLOBAL, "console", "size", "window", {"suggest": ["1280x800", "1600x900", "1920x1080", "2560x1440"], "form": "^[1-9][0-9]*x[1-9][0-9]*$"})
+	_add("max_fps", "--max-fps", WHOLE, FramePace.DEFAULT, GLOBAL, "console", "max fps", "max_fps", {"low": 0.0, "high": float(FramePace.MOST), "step": 10.0})
 	_add("banner", "--banner", BOOL, false, GLOBAL, "console", "banner", "banner", {"with": "banner_dect"})
 	_add("banner_dect", "", TEXT, "", GLOBAL, "console", "banner dect", "banner")
 	_add("music_dir", "--music-dir", DIRECTORY, "", GLOBAL, "console", "music dir", "music")

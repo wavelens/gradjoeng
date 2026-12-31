@@ -19,6 +19,8 @@ var facts: ImageTexture
 var _image: Image
 var _rows_data := PackedByteArray()
 var _rows := 0
+## The facts as the texture last took them.
+var _sent := PackedByteArray()
 
 
 func begin() -> void:
@@ -59,6 +61,9 @@ func commit() -> void:
 		_image = Image.create_from_data(ROW_TEXELS, height, false, Image.FORMAT_RGBA8, _rows_data)
 		facts = ImageTexture.create_from_image(_image)
 		material_override.set_shader_parameter("facts", facts)
-	else:
+	elif _rows_data != _sent:
 		_image.set_data(ROW_TEXELS, height, false, Image.FORMAT_RGBA8, _rows_data)
 		facts.update(_image)
+	else:
+		return  # the rings' facts are as the texture has them: nothing to upload
+	_sent = _rows_data.duplicate()

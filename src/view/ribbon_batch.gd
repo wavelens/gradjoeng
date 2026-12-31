@@ -24,22 +24,30 @@ func trail(points: PackedVector3Array, color: Color, width: float, first: int = 
 ## shader's UV.x at each end, `flag` a number the shader may read (model[3].y: the activity lane
 ## shader draws a segment flagged 1 solid, the rest dashed).
 func segment(p_from: Vector3, p_to: Vector3, color_from: Color, color_to: Color, width_from: float, width_to: float = -1.0, along: Vector2 = Vector2(0, 1), flag: float = 0.0) -> void:
-	var from := p_from + offset
-	var to := p_to + offset
-	var i := _reserve()
-	_buffer[i] = from.x
-	_buffer[i + 1] = to.x
+	var i := _count * STRIDE
+	if i + STRIDE > _buffer.size():
+		_buffer.resize(maxi(64, (_count + 1) * 2) * STRIDE)
+	_count += 1
+	_buffer[i] = p_from.x + offset.x
+	_buffer[i + 1] = p_to.x + offset.x
 	_buffer[i + 2] = width_from
 	_buffer[i + 3] = along.y
-	_buffer[i + 4] = from.y
-	_buffer[i + 5] = to.y
+	_buffer[i + 4] = p_from.y + offset.y
+	_buffer[i + 5] = p_to.y + offset.y
 	_buffer[i + 6] = width_from if width_to < 0.0 else width_to
 	_buffer[i + 7] = flag
-	_buffer[i + 8] = from.z
-	_buffer[i + 9] = to.z
+	_buffer[i + 8] = p_from.z + offset.z
+	_buffer[i + 9] = p_to.z + offset.z
 	_buffer[i + 10] = along.x
 	_buffer[i + 11] = 0.0
-	_tint(i, color_from, color_to)
+	_buffer[i + 12] = color_from.r * dim
+	_buffer[i + 13] = color_from.g * dim
+	_buffer[i + 14] = color_from.b * dim
+	_buffer[i + 15] = color_from.a
+	_buffer[i + 16] = color_to.r
+	_buffer[i + 17] = color_to.g
+	_buffer[i + 18] = color_to.b
+	_buffer[i + 19] = color_to.a
 
 
 func dashed(from: Vector3, to: Vector3, color: Color, width: float, dash: float, gap: float) -> void:

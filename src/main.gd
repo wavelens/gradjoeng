@@ -59,6 +59,8 @@ var rig: CameraRig
 var screen_fx := Transmission.SCREEN_FX
 ## `--view-only`: no control server is asked and the controls panel is not offered.
 var view_only := false
+## `--max-fps`: the most frames a second the console draws (FramePace), 0 for no cap.
+var max_fps := FramePace.DEFAULT
 var view: WorldView:
 	get:
 		return system.view
@@ -147,6 +149,20 @@ var solver_console: SolverConsolePanel
 var solver_grid: SolverConsolePanel
 var _plate_rows: Array[Dictionary] = []
 var _plate_tick := 0
+## The type plates' pace (_pace_types): the frames and seconds since they were placed, where the
+## eye and the galaxy were and how far the tree was folded in the frame before, and the boxes the
+## rings' numbers keep clear of as of the last placing.
+## How many frames apart the links' health is looked at (_watch_link).
+const LINK_EVERY := 6
+var _link_frame := -1
+const TYPES_EVERY := 2
+const REST_STEP := 0.002
+var _types_frame := 0
+var _types_delta := 0.0
+var _types_eye := Vector3.ZERO
+var _types_galaxy := Vector3.ZERO
+var _types_blend := 0.0
+var _plate_hard: Array[Rect2] = []
 const PLATE_NAMES := {"worker": "name:", "moon": "moon:", "federation": "federation:"}
 var events_poll: EventsPoll:
 	get:
@@ -275,6 +291,8 @@ func _ready() -> void:
 		push_warning("--font-dir %s: no font file of a face the console knows there; drawing in Iosevka" % options.font_dir)
 	view_only = options.view_only
 	operator = options.operator
+	max_fps = options.max_fps
+	FramePace.apply(max_fps)
 	var sky := SkyLook.from(Settings.load_sky(settings_path), options.sky_given)
 	for note in sky.notes:
 		print(note)
@@ -553,8 +571,10 @@ func _process(delta: float) -> void:
 	ring_labels.track(fleet_moons, rig, _focused_moons() if moon_overlay.visible else [], delta)
 	_track_costs()
 	_track_dispatch(delta)
-	_track_types(delta)
-	_watch_link()
+	_pace_types(delta)
+	_link_frame += 1
+	if _link_frame % LINK_EVERY == 0:
+		_watch_link()  # the links' state is counted in seconds: looked at a few times a second
 	if control_poll:
 		control_state = controls.header(ApiSource.now())
 	_update_highlight()
@@ -696,7 +716,8 @@ func _auto_fit() -> void:
 	if flat or TreeLayout.blend > 0.0 or focus.active() or not rig.is_inside_tree():
 		return
 	var moon_key: Array = fleet_moons.fit_key() if fleet_moons else [0, 0, 0, 0]
-	var key := moon_key + [mini(world.ring_workers(), 2), roundi(hud.band_inset() / 24.0), roundi(world.ring_goal() / FleetMoons.EXTENT_STEP), roundi(world.band_goal() / FleetMoons.EXTENT_STEP), roundi(world.height_goal() / FleetMoons.EXTENT_STEP), roundi(system_floor() / FleetMoons.EXTENT_STEP), roundi(system.federation_show.reach(World.server_position()) / FleetMoons.EXTENT_STEP), roundi(get_viewport().get_visible_rect().size.aspect() * 20.0)]
+	var band := world.band_goal()
+	var key := moon_key + [mini(world.ring_workers(), 2), roundi(hud.band_inset() / 24.0), roundi(world.ring_goal() / FleetMoons.EXTENT_STEP), roundi(band / FleetMoons.EXTENT_STEP), roundi(world.height_goal(band) / FleetMoons.EXTENT_STEP), roundi(system_floor() / FleetMoons.EXTENT_STEP), roundi(system.federation_show.reach(World.server_position()) / FleetMoons.EXTENT_STEP), roundi(get_viewport().get_visible_rect().size.aspect() * 20.0)]
 	if key == _fit_key:
 		return
 	_fit_key = key
@@ -1740,6 +1761,32 @@ func _track_dispatch(delta: float) -> void:
 ## feed names a machine for, where it is on screen, clear of the names, the panels, the bodies
 ## and the server's own plate; none in the tree's rows. With the cost view they are its price
 ## tags too (TypePlates.money).
+## The type plates in a frame of the running console. While the view is in hand (the camera
+## turns, zooms or flies, the tree folds) the plates are placed in every frame, as their bodies
+## are. At rest a body drifts by a fraction of a pixel a frame, and its plate is placed every
+## TYPES_EVERY frames (with the seconds since, so its fades run as they did); the rings' numbers
+## stand on rings that turn, so they are placed in every frame whatever the plates do.
+func _pace_types(delta: float) -> void:
+	_types_delta += delta
+	_types_frame += 1
+	var eye := rig.global_position
+	var in_hand := view_in_hand(eye, _types_eye, rig.distance) or galaxy.position != _types_galaxy or TreeLayout.blend != _types_blend
+	_types_eye = eye
+	_types_galaxy = galaxy.position
+	_types_blend = TreeLayout.blend
+	if in_hand or _types_frame % TYPES_EVERY == 0:
+		_track_types(_types_delta)
+		_types_delta = 0.0
+	else:
+		_track_ring_numbers(_plate_hard)
+
+
+## Whether the camera moved between two frames by more than its own slow sway: REST_STEP of its
+## distance from what it looks at (a drag, a zoom, a fit, a shake).
+static func view_in_hand(eye: Vector3, before: Vector3, distance: float) -> bool:
+	return eye.distance_to(before) > REST_STEP * maxf(distance, 1.0)
+
+
 func _track_types(delta: float) -> void:
 	if _plate_tick % FACTS_EVERY == 0:
 		_plate_rows.assign(fleet.machine_types.rows(world, fleet, fleet_moons if moon_overlay.visible else null, system.federation_show) if system.feed.shown() else [])
@@ -1772,6 +1819,7 @@ func _track_types(delta: float) -> void:
 				hard.append(box)
 		hard.append_array(cost_overlay.tag_boxes())
 	type_plates.track(spots, hard, soft, get_viewport().get_mouse_position(), sight, delta)
+	_plate_hard = hard
 	_track_ring_numbers(hard)
 	var priced := {}
 	for key in type_plates.shown() if cost_overlay.visible else {}:

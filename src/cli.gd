@@ -5,7 +5,7 @@
 class_name Cli
 extends RefCounted
 
-const USAGE := "usage: gradjoeng (--file FILE | --url URL | --demo [federation] [--demo-seed N] [--demo-speed SPEED] | --splash [TEXT]) [--token-file FILE | --token TOKEN] [--hide-private-names] [--dispatch-key-file FILE] [--operator NAME] [--screen-fx 0..1 | --calm] [--solver-dial plane|facing] [--font-width narrow|regular] [--font-dir DIR] [--music-dir DIR] [--comets N] [--sky classic|indigo|violet|teal|ember|amber|emerald|silver|plain] [--sky-color RRGGBB] [--sky-accent RRGGBB] [--sky-hue -1..1] [--sky-nebula 0..2] [--sky-band 0..2] [--sky-stars 0..2] [--sky-star-light 0..2] [--sky-twinkle 0..1] [--view-only] [--poll SECONDS] [--startup-wait SECONDS] [--fleet-url URL] [--fleet-poll SECONDS] [--control-url URL] [--control-poll SECONDS] [--events-url URL] [--url URL [--token-file FILE | --token TOKEN] [...]]... [--speed SPEED] [--size WIDTHxHEIGHT] [--banner DECT] [--window windowed|maximized|fullscreen | --fullscreen] [--flat|--tree] [--no-saved-settings] [--print-settings] [--settings-file FILE]"
+const USAGE := "usage: gradjoeng (--file FILE | --url URL | --demo [federation] [--demo-seed N] [--demo-speed SPEED] | --splash [TEXT]) [--token-file FILE | --token TOKEN] [--hide-private-names] [--dispatch-key-file FILE] [--operator NAME] [--screen-fx 0..1 | --calm] [--solver-dial plane|facing] [--font-width narrow|regular] [--font-dir DIR] [--music-dir DIR] [--comets N] [--max-fps N] [--sky classic|indigo|violet|teal|ember|amber|emerald|silver|plain] [--sky-color RRGGBB] [--sky-accent RRGGBB] [--sky-hue -1..1] [--sky-nebula 0..2] [--sky-band 0..2] [--sky-stars 0..2] [--sky-star-light 0..2] [--sky-twinkle 0..1] [--view-only] [--poll SECONDS] [--startup-wait SECONDS] [--fleet-url URL] [--fleet-poll SECONDS] [--control-url URL] [--control-poll SECONDS] [--events-url URL] [--url URL [--token-file FILE | --token TOKEN] [...]]... [--speed SPEED] [--size WIDTHxHEIGHT] [--banner DECT] [--window windowed|maximized|fullscreen | --fullscreen] [--flat|--tree] [--no-saved-settings] [--print-settings] [--settings-file FILE]"
 ## The feeds a bridge serves beside the Gradient API, under the one `--url`, unless given on their own.
 const FLEET_PATH := "/fleet"
 const CONTROL_PATH := "/control"
@@ -51,6 +51,8 @@ var music_dir := ""
 const COMETS := 4.0
 const COMETS_MOST := 16.0
 var comets := COMETS
+## `--max-fps`: the most frames a second the console draws (FramePace), 0 for no cap.
+var max_fps := FramePace.DEFAULT
 var _comets_given := false
 ## The sky's look (`--sky` and the `--sky-*` flags, SkyLook): the flags as typed, in order, for
 ## the console to lay over the settings file's, and the look they give by themselves. A sky flag
@@ -337,6 +339,10 @@ func _assign(flag: String, value: String, pair: Connection) -> void:
 			_comets_given = true
 			if comets < 1.0 or comets > COMETS_MOST:
 				error = "--comets needs a number from 1 to %d" % int(COMETS_MOST)
+		"--max-fps":
+			max_fps = value.to_int()
+			if not value.is_valid_int() or max_fps < 0 or max_fps > FramePace.MOST:
+				error = "--max-fps needs a whole number from 0 (no cap) to %d" % FramePace.MOST
 		"--poll":
 			pair.poll = _read_positive_number(flag, value)
 		"--startup-wait":
