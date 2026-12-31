@@ -546,6 +546,7 @@ func test_the_dial_lies_in_the_orbits_plane_from_every_camera_and_its_rings_lie_
 	show.observe(Fleet.parse(far).solver, 0.0)
 	for frame in 40:
 		show.update(0.1, frame * 0.1)
+	world.time = 4.0  # drawn when the show was run to: the last click is over
 	check(show.lean_at(4.0) > 0.0, "the two plans stand apart")
 	check(not show.open, "the solve is over and the plan keeps the fleet: the rings are shut")
 	var view := WorldView.new()
@@ -587,6 +588,7 @@ func test_the_dial_faces_the_eye_from_every_side_when_asked_to() -> void:
 	show.observe(Fleet.parse(feed("a", false)).solver, 0.0)
 	for frame in 40:
 		show.update(0.1, frame * 0.1)
+	world.time = 4.0  # drawn when the show was run to: the last click is over
 	var view := WorldView.new()
 	view._ready()
 	view.solver = show
@@ -1388,12 +1390,59 @@ func test_after_the_solve_the_rings_go_back_into_the_plane_one_after_the_other()
 	for step in 40:
 		show.update(0.05, time)
 		time += 0.05
-	check(show.spin[0] > turned[0] and show.spin[1] > turned[1] and show.spin[2] > turned[2], "at rest all three turn in the plane, every click")
-	var first := [show.spin_at(0, time), show.spin_at(1, time), show.spin_at(2, time)]
-	show.update(SolverShow.TICK, time + SolverShow.TICK)
-	var later := time + SolverShow.TICK + SolverShow.CLICK
-	check(show.spin_at(SolverShow.NODES, later) > first[SolverShow.NODES] and show.spin_at(SolverShow.TIME, later) > first[SolverShow.TIME], "the innermost and the outermost one way")
-	check(show.spin_at(SolverShow.MONEY, later) < first[SolverShow.MONEY], "the one between them the other way")
+	equal(show.spin, turned, "at rest no ring turns")
+	var stood := show.clicks
+	var first := [show.spin_at(0, time), show.spin_at(1, time), show.spin_at(2, time), show.tumble_at(0, time), show.tumble_at(1, time)]
+	for step in 100:
+		show.update(0.05, time)
+		time += 0.05
+	equal([show.spin_at(0, time), show.spin_at(1, time), show.spin_at(2, time), show.tumble_at(0, time), show.tumble_at(1, time)], first, "five seconds on every ring is where it was")
+	equal(show.clicks, stood, "and no click was made")
+	check(not show.working(time), "the planner is at rest")
+
+
+## At rest the dial is a still picture: with a plan that keeps the fleet and no new plan, every
+## stroke of the rings and the dial's marks is the same seconds apart, nothing breathes and a
+## ring that is bound does not blink; a new plan sets the rings clicking again.
+func test_at_rest_the_rings_and_the_dial_are_drawn_the_same_seconds_apart() -> void:
+	var bound := feed("a", false)
+	bound["solver"]["ceiling_binds"] = true
+	var show := SolverShow.new()
+	show.observe(Fleet.parse(bound).solver, 0.0)
+	var world := World.new()
+	for frame in 80:
+		world.update(0.1)
+		show.update(0.1, world.time)
+	check(not show.open and not show.working(world.time) and show.ceiling, "at rest, the ceiling binding")
+	var view := WorldView.new()
+	view._ready()
+	view.solver = show
+	var eye := World.server_position() + Vector3(0, 60, 104)
+	var frames := []
+	for shot in 4:
+		view.draw(world, eye)
+		frames.append([view.hub._count, view.hub._buffer.slice(0, view.hub._count * SpriteBatch.STRIDE)])
+		for frame in 13:  # 1.3 s: not a multiple of the old click, breath or blink
+			world.update(0.1)
+			show.update(0.1, world.time)
+	check(frames[0][0] > 0, "the dial is drawn")
+	for shot in range(1, 4):
+		equal(frames[shot][0], frames[0][0])
+		check(frames[shot][1] == frames[0][1], "every stroke of the rings and the dial is the same %.1f s later" % (shot * 1.3))
+	var clicks := show.clicks
+	show.observe(Fleet.parse(feed("b", false)).solver, world.time)
+	for frame in 12:
+		world.update(0.1)
+		show.update(0.1, world.time)
+	check(show.clicks > clicks and show.open and show.working(world.time), "a new plan and the rings click again")
+	view.draw(world, eye)
+	check(view.hub._buffer.slice(0, view.hub._count * SpriteBatch.STRIDE) != frames[0][1], "and are drawn where they moved to")
+	view.free()
+	var none := SolverShow.new()
+	none.observe(Fleet.parse({"polled_at": "x"}).solver, 0.0)
+	for frame in 40:
+		none.update(0.1, frame * 0.1)
+	equal([none.clicks, none.working(4.0)], [0, false], "a feed without a planner: nothing clicks")
 
 
 func test_a_spin_says_that_a_pools_number_changed_between_two_plans() -> void:

@@ -811,7 +811,7 @@ const SOLVER_HEX := [1.7, 2.05]
 ##
 ## Their rest plane is the plane the bodies orbit in (dial_frame), parallel with the system from
 ## every camera; with `dial_facing` it is the plane that faces the eye instead. At rest all
-## three lie in it and turn in it in clicks, each against the next. While the planner solves or
+## three lie in it and stand still (no turn, no breath, no blink: SolverShow.working). While the planner solves or
 ## its plan changes the fleet they are at work (SolverShow.open): the nodes' ring stays in the
 ## rest plane, where the nodes are, and turns about the plane's axis; the money's ring turns
 ## about the plane's first axis and the time's about its second (ring_frame), each with a
@@ -820,7 +820,7 @@ const SOLVER_HEX := [1.7, 2.05]
 ## spend of the ceiling, the horizon of the target), pool by pool, and so is every spin
 ## (SolverShow._click, SolverShow.program). The axes are the rest plane's: nothing follows the camera.
 ## How far the rings leave the plane follows the screen's effects (host_mesh: whole at the
-## usual effects, a rocking under them, flat with `--calm`, where they turn as at rest).
+## usual effects, a rocking under them, flat with `--calm`).
 ## The time's ring stands off by up to SOLVER_APART of its radius, by how far the plans under
 ## the two objectives stand apart: it grows in its own plane.
 const SOLVER_APART := 0.04
@@ -909,7 +909,8 @@ func _solver(world: World) -> void:
 	var level := SolverShow.smooth(solver.presence) * dressing
 	var strength := solver.strength() if SOLVER_FLASH else 0.0
 	var tone := Palette.SOLVER if solver.exact else Palette.SOLVER.lerp(Palette.SOLVER_RELEASE, 0.45)
-	var breath := 0.85 + 0.15 * sin(now * 0.9)
+	var working := solver.working(now)
+	var breath := 0.85 + 0.15 * sin(now * 0.9) if working else 1.0  # at rest nothing of the planner's breathes or blinks
 	# the three quantities' rings: in the rest plane at rest, each about its own axis while the planner works
 	var core := minf(SOLVER_HOME * breath + solver.flash(now, 0.0) * strength * 0.4, 1.0)
 	var lean := solver.lean_at(now)
@@ -919,7 +920,7 @@ func _solver(world: World) -> void:
 	var face := dial_frame(centre, eye, dial_facing)
 	var apart := 1.0 + SOLVER_APART * clampf(lean / SolverShow.LEAN, 0.0, 1.0)
 	var sweep := host_mesh(_screen_fx)
-	var blink := 1.0 if fposmod(now, 0.5) < 0.3 else 0.3
+	var blink := 1.0 if not working or fposmod(now, 0.5) < 0.3 else 0.3
 	var gauges := ring_gauges(solver)
 	var gauge_marks := ring_marks(solver)
 	var pools := solver.readings.size()
@@ -952,7 +953,7 @@ func _solver(world: World) -> void:
 	var wire := Palette.SOLVER_WIRE
 	# the spend ceiling: a segmented ring outside the dial that blinks while it binds the plan
 	if solver.ceiling:
-		var bound := _ink(Palette.SOLVER_RELEASE, level * (1.0 if fposmod(now, 0.5) < 0.3 else 0.3))
+		var bound := _ink(Palette.SOLVER_RELEASE, level * blink)
 		for index in range(0, 48, 2):
 			_solver_segment(home_point(centre, index * TAU / 48.0, dial * SOLVER_CEILING, face), home_point(centre, (index + 1) * TAU / 48.0, dial * SOLVER_CEILING, face), bound, bound, _solver_line * 1.6)
 	# (a solve has no wave over the plane: the plane is crowded enough)
@@ -1289,7 +1290,7 @@ func _solver_hosts(world: World, moons: FleetMoons) -> void:
 				var frame := moon_frame(moon.position, eye, vertex["size"])
 				var half: float = frame["half"]
 				_solver_chevrons(moon.position - frame["right"] * half * 1.45, frame["right"], frame["up"], half * 0.34, mark.shift, amount)
-	var rim := SOLVER_REST * (0.85 + 0.15 * sin(now * 0.9)) * host_mesh(_screen_fx)
+	var rim := SOLVER_REST * (0.85 + 0.15 * sin(now * 0.9) if solver.working(now) else 1.0) * host_mesh(_screen_fx)
 	for key in rings:
 		var ring: Array = rings[key]
 		ring.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["slot"] < b["slot"] if a["slot"] != b["slot"] else a["id"] < b["id"])

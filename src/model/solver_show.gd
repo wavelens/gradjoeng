@@ -15,8 +15,8 @@ extends RefCounted
 ##
 ## Between solves the planner is a machine at work, and everything shown is something the plan
 ## holds. Nothing flies along a path. Its three rings are the three quantities a plan trades
-## (MONEY, TIME, NODES): at rest they lie in one plane and turn against each other in clicks all
-## the time (turn()), the faster the more the plan would change the spend; for a solve and while
+## (MONEY, TIME, NODES): at rest they lie in one plane and stand still (nothing of them moves until the next
+## plan); for a solve and while
 ## the plan changes the fleet they are at work: they open one after the other and take turns
 ## about their own axes (_click), a ring by how much its quantity is in play and each plan a
 ## little differently (program()); the time's stands off by how far the plans under the two
@@ -236,11 +236,11 @@ var ceiling := false
 ## turning about its own axis, or lie in it one inside the other (see _click). `spin` is a
 ## ring's turn in its own plane and `tumble` the turn of that plane about the ring's axis, a
 ## line in the rest plane: both in clicks, with where they were a click ago (the motion between
-## is snap()). `gear` is how many clicks a ring makes in one at rest, by `amounts` (how much the
+## is snap()). `gear` is a ring's quantity as 1 to GEARS, by `amounts` (how much the
 ## plan would change the spend, the horizon's share of the target, how much of the fleet the
 ## plan moves: 0..1; -1 for one the feed says nothing of: gear 1); a ring whose quantity is
 ## `bound` in any pool (the spend ceiling binds, work has no node) shows in the bound's colour,
-## turns no click at rest and is not spun. `driven` is the ring of the quantity the plan
+## and is not spun. `driven` is the ring of the quantity the plan
 ## minimises (-1 unknown).
 var open := false
 var opened := -INF
@@ -636,12 +636,9 @@ static func clicks_for(reading: Solver.Reading) -> Array[int]:
 ## before the rings go on. A ring whose reading is what it already shows makes no move, so a
 ## click may move nothing. In a pool whose objectives differ in cost the money's ring and the time's move in
 ## one click (PAIR). When the planner is at rest again the rings that are out go back into the
-## plane, one a click, and the rest turn as at rest.
+## plane, one a click, a spin that still waits is made, and then nothing moves and no click is
+## counted until the next plan: the rings stand where they stopped.
 func _click(now: float) -> void:
-	clicks += 1
-	clicked = now
-	spin_from = spin.duplicate()
-	tumble_from = tumble.duplicate()
 	var want := solving(now) or _rebalances
 	if want != open:
 		open = want
@@ -649,6 +646,13 @@ func _click(now: float) -> void:
 			opened = now
 		else:
 			closed = now
+	if not want and spins.is_empty() and not out[MONEY] and not out[TIME]:
+		cursor = 0
+		return
+	clicks += 1
+	clicked = now
+	spin_from = spin.duplicate()
+	tumble_from = tumble.duplicate()
 	if not want and not spins.is_empty() and not spinning(now):
 		var next: Array = spins.pop_front()
 		if not bound[next[0]]:
@@ -659,9 +663,6 @@ func _click(now: float) -> void:
 			if out[ring]:
 				_stand(ring, 0)
 				break
-		for ring in RINGS:
-			if not bound[ring] and not out[ring]:
-				spin[ring] += gear[ring] if ring == NODES else 1
 		beat += 1
 		return
 	if figure == WHEEL and beat < WHEEL_BEATS * RINGS:
@@ -717,6 +718,12 @@ func spin_ring(ring: int, sides: int, now: float) -> void:
 	whirl[ring] += sides * PIVOT
 	whirled[ring] = now
 	whirl_secs[ring] = SPIN_SECS + SPIN_SIDE_SECS * absi(sides)
+
+
+## Whether the rings are at work at `now`: a plan is being shown, or a click or a spin is
+## under way. Otherwise nothing of the rings moves, breathes or blinks.
+func working(now: float) -> bool:
+	return _known and (open or out[MONEY] or out[TIME] or not spins.is_empty() or spinning(now) or now - clicked < CLICK)
 
 
 ## Whether a ring is being spun at `now`.
