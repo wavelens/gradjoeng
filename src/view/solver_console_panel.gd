@@ -120,6 +120,8 @@ func mode() -> int:
 ## (the HUD's pixels) drawn at `scale`, with `left_inset` taken at the left.
 func place(window: Vector2, scale: float, top: float, right_inset: float, left_inset: float) -> void:
 	_mode = mode_for(scale, window.x - right_inset - left_inset, wanted, console != null and console.solver != null)
+	if _mode == FULL and right_inset > 0.0:
+		_mode = STRIP  # beside an open controls panel the block would stand over the middle of the view
 	visible = _mode != HIDDEN
 	if not visible:
 		return
@@ -643,12 +645,12 @@ func _lamps(body: Rect2, page: Dictionary, ink: Color) -> void:
 		_text(row["cells"][1], Vector2(body.position.x, top + height - 2.0), body.size.x, color, TEXT, false, HORIZONTAL_ALIGNMENT_RIGHT)
 
 
-## The node under each reticle of the scene, a block each: the body's type as a square in its
-## type's tone inside a small reticle that closes on it as the scene's does (wide as it
+## The node under each reticle of the scene, a block each, in flat strokes of the screen's one
+## ink on whole pixels: a square for the body inside a small reticle that closes on it as the scene's does (wide as it
 ## arrives, then locked), the body's name, and, once the scene's brackets show it, the plan's
 ## word for the body (a release in amber, a node started ahead in green); under them the type,
-## the pool and the load, with the readout's marks filling as the scene's do; and a row of
-## marks for the reticle's round, the body's own one tall.
+## the pool and the load, with the readout's marks filling as the scene's do (a mark not yet
+## read is a dot on the line); and a row of marks for the reticle's round, the body's own one tall.
 func _target(body: Rect2, page: Dictionary, ink: Color, bound: bool) -> void:
 	var rows: Array = page["rows"]
 	var height := floorf(body.size.y / 2.0)
@@ -656,9 +658,9 @@ func _target(body: Rect2, page: Dictionary, ink: Color, bound: bool) -> void:
 		var row: Dictionary = rows[index]
 		var top := body.position.y + index * height
 		var tone := tone_ink("warn", ink, bound) if row["word"] == "release" else GOOD_INK if row["word"] == "ahead" else ink
-		var chip := Rect2(body.position.x + 3.0, top + 3.0, 5.0, 5.0)
-		draw_rect(chip, MachineTypes.tone(row["type"]) if not str(row["type"]).is_empty() else Color(ink, 0.4))
-		_brackets(chip.grow(2.0 + roundf(maxf(float(row["lock"]) - 1.0, 0.0) * 3.0)), Color.WHITE, 2.0)
+		var chip := Rect2(roundf(body.position.x) + 3.0, roundf(top) + 3.0, 5.0, 5.0)
+		draw_rect(chip, ink)
+		_brackets(chip.grow(2.0 if float(row["lock"]) <= 1.0 else 4.0), ink, 2.0)
 		var word: String = str(row["word"]).to_upper() if row["decided"] else ""
 		var word_width := wide(word, TEXT, true)
 		if not word.is_empty():
@@ -667,7 +669,11 @@ func _target(body: Rect2, page: Dictionary, ink: Color, bound: bool) -> void:
 		_text(clip(row["name"], room, func(text: String) -> float: return wide(text, TEXT, true)), Vector2(body.position.x + 14.0, top + 9.0), -1.0, tone if row["decided"] else ink, TEXT, true)
 		var pips := SolverShow.READOUT * 3.0
 		for pip in SolverShow.READOUT:
-			_box(Rect2(body.end.x - pips + pip * 3.0, top + 12.0, 2.0, 6.0), ink if pip < int(row["lit"]) else Color(ink, 0.35), pip < int(row["lit"]))
+			var x := roundf(body.end.x - pips + pip * 3.0)
+			if pip < int(row["lit"]):
+				draw_rect(Rect2(x, roundf(top) + 12.0, 2.0, 6.0), ink)
+			else:
+				draw_rect(Rect2(x, roundf(top) + 17.0, 2.0, 1.0), ink)
 		var facts := ""
 		for part in [WorkerFacts.short_type(str(row["type"])), SolverConsole.tag(str(row["pool"])), str(row.get("cpu", "")), str(row.get("jobs", ""))]:
 			if not part.is_empty():
@@ -675,23 +681,26 @@ func _target(body: Rect2, page: Dictionary, ink: Color, bound: bool) -> void:
 		_text(clip(facts, body.size.x - pips - COLUMN_GAP, func(text: String) -> float: return wide(text, TEXT - 1)), Vector2(body.position.x, top + 18.0), -1.0, ink, TEXT - 1)
 		var count := maxi(int(row["count"]), 1)
 		var step := body.size.x / count
-		for place in count:
-			var x := roundf(body.position.x + place * step) + 0.5
-			if place == int(row["index"]):
-				draw_rect(Rect2(x - 0.5, top + 20.0, maxf(minf(step - 1.0, 4.0), 2.0), 5.0), Color.WHITE)
-			elif step >= 2.0:
-				draw_line(Vector2(x, top + 22.0), Vector2(x, top + 25.0), Color(ink, 0.55), 1.0)
+		var base := roundf(top) + 25.0
 		if step < 2.0:
-			draw_line(Vector2(body.position.x, top + 24.5), Vector2(body.end.x, top + 24.5), Color(ink, 0.55), 1.0)
+			draw_rect(Rect2(roundf(body.position.x), base - 1.0, roundf(body.size.x), 1.0), ink)
+		for place in count:
+			var x := roundf(body.position.x + place * step)
+			if place == int(row["index"]):
+				draw_rect(Rect2(x, base - 5.0, clampf(floorf(step) - 1.0, 2.0, 4.0), 5.0), ink)
+			elif step >= 2.0:
+				draw_rect(Rect2(x, base - 2.0, 1.0, 2.0), ink)
 
 
-## A bracket of `arm` at each corner of `box`.
+## A bracket of `arm` at each corner of `box`: two strokes a pixel wide, on whole pixels, in
+## one flat tone.
 func _brackets(box: Rect2, color: Color, arm: float) -> void:
-	for corner in [[box.position, Vector2(1, 1)], [Vector2(box.end.x, box.position.y), Vector2(-1, 1)], [box.end, Vector2(-1, -1)], [Vector2(box.position.x, box.end.y), Vector2(1, -1)]]:
-		var at: Vector2 = corner[0]
-		var way: Vector2 = corner[1]
-		draw_line(at, at + Vector2(arm * way.x, 0.0), color, 1.0)
-		draw_line(at, at + Vector2(0.0, arm * way.y), color, 1.0)
+	var from := box.position.round()
+	var to := box.end.round()
+	for x in [from.x, to.x - 1.0]:
+		for y in [from.y, to.y - 1.0]:
+			draw_rect(Rect2(x if x == from.x else x - arm, y, arm + 1.0, 1.0), color)
+			draw_rect(Rect2(x, y if y == from.y else y - arm, 1.0, arm + 1.0), color)
 
 
 ## The lines as they are, newest first, each wrapped to the screen and in its tone, as many as
