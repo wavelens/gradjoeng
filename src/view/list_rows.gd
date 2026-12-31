@@ -99,7 +99,7 @@ func _gui_input(event: InputEvent) -> void:
 
 func _draw() -> void:
 	var font := Hud.monospace()
-	var advance := font.get_string_size("0", HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE).x
+	var advance := Fonts.advance(font, FONT_SIZE)
 	var columns := PackedFloat32Array([ICON_COLUMN + CHIP_COLUMN])
 	for width in COLUMNS:
 		columns.append(columns[columns.size() - 1] + (width + GAP) * advance)

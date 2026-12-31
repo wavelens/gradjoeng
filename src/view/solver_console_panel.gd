@@ -39,11 +39,16 @@ const ROW := 10.0
 const SCALE := 9.0
 ## The name column of a row of bars, nodes or lamps.
 const NAME := 17.0
-## The console's text is the client's face (Iosevka) set narrower: NARROW of its cut width.
-## The release the client ships has no narrower cut than its regular one, so the screens draw
-## it narrowed; a face cut narrow would take its place here at 1.
-const NARROW := 0.85
-static var narrow := NARROW
+## The console's text is the client's face (Iosevka) in its narrow set. Where that set is not
+## in use (its files are not there, or `--font-width regular`) the screens still draw their
+## text narrowed, glyphs and advances alike, to NARROW of the face's width: the tables are
+## laid out for it.
+const NARROW := Fonts.NARROW_WIDTH
+## A width a test or a shot sets in place of that rule (under 0: the rule).
+static var narrow_override := -1.0
+static var narrow: float:
+	get:
+		return narrow_override if narrow_override > 0.0 else 1.0 if Fonts.condensed() else NARROW
 ## How long the reticle's marks at a screen's edges are on a page of rows and figures.
 const EDGE_MARK := 4.0
 ## The least room between two columns of a table.

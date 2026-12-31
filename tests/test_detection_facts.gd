@@ -121,7 +121,7 @@ func test_the_pill_widens_for_a_long_name_and_wraps_past_its_widest() -> void:
 	var held := DetectionOverlay.layout("WORKER", "connected", NAMES["WORKER"][2], PackedStringArray(), 600.0)
 	check(held["name"].size() >= 2 and held["size"].y > DetectionOverlay.PILL_HEIGHT and held["size"].x <= 270.0, "past the pill's share of the screen it wraps: %s" % held)
 	var narrow := DetectionOverlay.layout("EVALUATION", "building", NAMES["EVALUATION"][2], PackedStringArray(), 400.0)
-	equal(narrow["size"].x, 180.0, "a narrow screen holds the pill to its share")
+	check(narrow["size"].x <= 180.0 and narrow["size"].x >= 170.0 and narrow["name"].size() >= 2, "a narrow screen holds the pill to its share (the wrapped lines may need a little less than all of it): %s" % narrow)
 	equal(" ".join(narrow["name"]).replace(" ", ""), NAMES["EVALUATION"][2].replace(" ", ""), "and the name still shows whole: %s" % narrow["name"])
 
 

@@ -12,6 +12,14 @@ extends RefCounted
 const FAMILY := "Iosevka"
 const REGULAR := "Iosevka-Regular.ttf"
 const BOLD := "Iosevka-Bold.ttf"
+## The narrow set of the two faces (the Nix package makes it from them: the same outlines and
+## advances at NARROW_WIDTH of their width), drawn with when `width` asks for it and the files
+## are there; without them the regular and the bold as they are cut.
+const NARROW_REGULAR := "Iosevka-Narrow-Regular.ttf"
+const NARROW_BOLD := "Iosevka-Narrow-Bold.ttf"
+const NARROW_WIDTH := 0.85
+const WIDTHS := ["narrow", "regular"]
+const ADVANCE_RUN := 40
 const ENV_DIR := "GRADJOENG_FONT_DIR"
 ## The system faces the fallback asks for, in order.
 const FALLBACK := ["Iosevka", "DejaVu Sans Mono", "monospace"]
@@ -25,6 +33,10 @@ static var _regular: Font
 static var _bold: Font
 static var _title: Font
 static var _source := ""
+static var _condensed := false
+## The width the console draws its text in (`--font-width`): `narrow`, the default, or
+## `regular`. Set before the first text is drawn, or followed by reset().
+static var width := "narrow"
 
 
 ## The paths a font file may be at, in the order they are tried.
@@ -77,24 +89,41 @@ static func narrow() -> bool:
 	return source() != SYSTEM_SOURCE
 
 
+## What a letter of `font` at `size` advances by in a run of text. One letter measured alone is
+## a whole number of pixels, a run is not (the narrow set's letters advance by parts of a
+## pixel), so whatever counts letters into a width asks here.
+static func advance(font: Font, size: int) -> float:
+	return maxf(font.get_string_size("0".repeat(ADVANCE_RUN), HORIZONTAL_ALIGNMENT_LEFT, -1, size).x / ADVANCE_RUN, 1.0)
+
+
+## Whether the faces in use are the narrow set (asked for, and its files found).
+static func condensed() -> bool:
+	_load()
+	return _condensed
+
+
 ## Drops the cache: the next call loads again (tests change the environment between calls).
 static func reset() -> void:
 	_regular = null
 	_bold = null
 	_title = null
 	_source = ""
+	_condensed = false
 
 
 static func _load() -> void:
 	if _regular != null:
 		return
-	var found := load_from(candidates(REGULAR))
+	var found := load_from(candidates(NARROW_REGULAR), PackedStringArray()) if width == "narrow" else {"source": SYSTEM_SOURCE}
+	_condensed = found["source"] != SYSTEM_SOURCE
+	if not _condensed:
+		found = load_from(candidates(REGULAR))
 	_regular = found["font"]
 	_source = found["source"]
 	if _source == SYSTEM_SOURCE:
 		_bold = _embolden(_regular)
 	else:
-		var bold_found := load_from(candidates(BOLD), PackedStringArray())
+		var bold_found := load_from(candidates(NARROW_BOLD if _condensed else BOLD), PackedStringArray())
 		_bold = bold_found["font"] if bold_found["source"] != SYSTEM_SOURCE else _embolden(_regular)
 	var title := FontVariation.new()
 	title.base_font = _bold

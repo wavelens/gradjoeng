@@ -5,7 +5,7 @@
 class_name Cli
 extends RefCounted
 
-const USAGE := "usage: gradjoeng (--file FILE | --url URL | --demo [federation] [--demo-seed N] [--demo-speed SPEED]) [--token-file FILE | --token TOKEN] [--hide-private-names] [--dispatch-key-file FILE] [--operator NAME] [--screen-fx 0..1 | --calm] [--solver-dial plane|facing] [--comets N] [--sky classic|indigo|violet|teal|ember|amber|emerald|silver|plain] [--sky-color RRGGBB] [--sky-accent RRGGBB] [--sky-hue -1..1] [--sky-nebula 0..2] [--sky-band 0..2] [--sky-stars 0..2] [--sky-star-light 0..2] [--sky-twinkle 0..1] [--view-only] [--poll SECONDS] [--fleet-url URL] [--fleet-poll SECONDS] [--control-url URL] [--control-poll SECONDS] [--events-url URL] [--url URL [--token-file FILE | --token TOKEN] [...]]... [--speed SPEED] [--size WIDTHxHEIGHT] [--banner DECT] [--fullscreen] [--flat|--tree]"
+const USAGE := "usage: gradjoeng (--file FILE | --url URL | --demo [federation] [--demo-seed N] [--demo-speed SPEED]) [--token-file FILE | --token TOKEN] [--hide-private-names] [--dispatch-key-file FILE] [--operator NAME] [--screen-fx 0..1 | --calm] [--solver-dial plane|facing] [--font-width narrow|regular] [--comets N] [--sky classic|indigo|violet|teal|ember|amber|emerald|silver|plain] [--sky-color RRGGBB] [--sky-accent RRGGBB] [--sky-hue -1..1] [--sky-nebula 0..2] [--sky-band 0..2] [--sky-stars 0..2] [--sky-star-light 0..2] [--sky-twinkle 0..1] [--view-only] [--poll SECONDS] [--fleet-url URL] [--fleet-poll SECONDS] [--control-url URL] [--control-poll SECONDS] [--events-url URL] [--url URL [--token-file FILE | --token TOKEN] [...]]... [--speed SPEED] [--size WIDTHxHEIGHT] [--banner DECT] [--fullscreen] [--flat|--tree]"
 ## The feeds a bridge serves beside the Gradient API, under the one `--url`, unless given on their own.
 const FLEET_PATH := "/fleet"
 const CONTROL_PATH := "/control"
@@ -33,6 +33,8 @@ var flat := false
 var screen_fx := Transmission.SCREEN_FX
 ## `--solver-dial`: the rest plane of the node planner's three hexagons is the orbits' plane (`plane`) or faces the viewer (`facing`).
 var solver_dial := "plane"
+## `--font-width`: the width of the console's text, `narrow` (the default) or `regular`.
+var font_width := "narrow"
 ## How many comets a flow sends (`--comets`, World.comets): COMETS unless given, and 1 (one
 ## comet per message, the short trail) with `--calm`.
 const COMETS := 4.0
@@ -296,6 +298,11 @@ func _assign(flag: String, value: String, pair: Connection) -> void:
 			if not value.is_valid_float() or not is_finite(scale) or scale < 0.0 or scale > 1.0:
 				error = "--screen-fx needs a number from 0 to 1"
 			screen_fx = scale
+		"--font-width":
+			if value not in Fonts.WIDTHS:
+				error = "--font-width needs narrow or regular"
+			else:
+				font_width = value
 		"--solver-dial":
 			if value not in ["plane", "facing"]:
 				error = "--solver-dial needs plane or facing"

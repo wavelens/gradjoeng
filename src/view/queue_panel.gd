@@ -434,7 +434,7 @@ static func shown_name(name: String) -> String:
 static func name_in(name: String, width: float, font: Font, font_size: int) -> String:
 	if font.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x <= width:
 		return name
-	var glyph := maxf(font.get_string_size("M", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x, 1.0)
+	var glyph := Fonts.advance(font, font_size)
 	return LabelPool.brief(name, maxi(int(width / glyph), 8))
 
 

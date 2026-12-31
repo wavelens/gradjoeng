@@ -120,7 +120,7 @@ func _draw() -> void:
 		draw_circle(from, 2.5, tone)
 		draw_circle(to, 2.5, tone)
 	var font := Fonts.regular()
-	var glyph := maxf(font.get_string_size("M", HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_PX).x, 1.0)
+	var glyph := Fonts.advance(font, FONT_PX)
 	var lift := (font.get_ascent(FONT_PX) - font.get_descent(FONT_PX)) / 2.0
 	var last := Vector2.ZERO
 	for row in rows:
@@ -157,7 +157,7 @@ func row_at(point: Vector2) -> Dictionary:
 	if alpha <= 0.0:
 		return {}
 	var slots := TreeLayout.slots
-	var glyph := maxf(Fonts.regular().get_string_size("M", HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_PX).x, 1.0)
+	var glyph := Fonts.advance(Fonts.regular(), FONT_PX)
 	for row in rows:
 		if not slots.has(row["key"]):
 			continue
@@ -180,7 +180,7 @@ func row_at(point: Vector2) -> Dictionary:
 ## longest row drawn there (0 without rows), so a box beside those rows is off their text.
 func column_right(column: int, from: float = -INF, to: float = INF) -> float:
 	var slots := TreeLayout.slots
-	var glyph := maxf(Fonts.regular().get_string_size("M", HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_PX).x, 1.0)
+	var glyph := Fonts.advance(Fonts.regular(), FONT_PX)
 	var right := 0.0
 	for row in rows:
 		if int(row.get("column", 0)) != column or not slots.has(row["key"]):

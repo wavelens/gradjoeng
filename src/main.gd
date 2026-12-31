@@ -238,6 +238,9 @@ func _ready() -> void:
 		_add_system(StarSystem.new(index, options.pairs[index]))
 	screen_fx = options.screen_fx
 	Calm.on = screen_fx <= 0.0
+	if Fonts.width != options.font_width:
+		Fonts.width = options.font_width
+		Fonts.reset()
 	view_only = options.view_only
 	operator = options.operator
 	var sky := SkyLook.from(Settings.load_sky(settings_path), options.sky_given)
