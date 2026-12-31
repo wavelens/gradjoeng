@@ -58,6 +58,12 @@ const COLUMN_GAP := 6.0
 const GUTTER := 6.0
 ## The most a changed thing's mark (a line under it) is wide.
 const MARK_MOST := 16.0
+## The grid: the room it leaves at the window's edges, the sheet under it, the columns it may
+## have (least, most) and the most its tiles are enlarged.
+const GRID_MARGIN := 14.0
+const GRID_SHEET := Color(0.01, 0.01, 0.03, 0.93)
+const GRID_COLUMNS := [4, 9]
+const GRID_ZOOM := 3.0
 const INK := Color("d0f0f9")
 const DARK := Color(0.035, 0.04, 0.06)
 const BEZEL_FILL := Color(0.02, 0.02, 0.06, 0.9)
@@ -96,6 +102,16 @@ var _revision := ""
 ## The screen being drawn: its field, how much of its page is built, the changed thing the
 ## reticle is on (by its place on the page) and whether it shows in inverse, and where the
 ## changed things were drawn.
+## Where and how large what is drawn now stands (_begin): the block's tiles at their own
+## size, the grid's larger.
+var _origin := Vector2.ZERO
+var _zoom := 1.0
+## Whether this panel is the grid (every page of every screen, over the whole window, while
+## `open`) instead of the block; and a press of the mouse on either (the block opens the
+## grid, the grid closes).
+var grid := false
+var open := false
+signal pressed
 var _field := DARK
 var _build := 1.0
 var _active := ""
@@ -105,8 +121,15 @@ var _spots := {}
 
 func _init() -> void:
 	name = "SolverConsole"
-	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mouse_filter = Control.MOUSE_FILTER_STOP  # a press on the console is the console's, never the view's under it
 	visible = false
+
+
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if not event.pressed:
+			pressed.emit()  # on the release, so the whole click is the console's: a grid that closed on the press would leave its release to the view under it
+		accept_event()
 
 
 ## The block's size and the strip's.
@@ -142,6 +165,22 @@ func place(window: Vector2, scale: float, top: float, right_inset: float, left_i
 	if not is_equal_approx(scale, _scale):
 		_scale = maxf(scale, 0.01)
 		_shown = ""
+	if grid:
+		_mode = FULL if open and wanted and console != null and console.solver != null else HIDDEN
+		visible = _mode != HIDDEN
+		if not visible:
+			return
+		position = Vector2.ZERO
+		size = window
+		var sheet := "%d|%d" % [console.get_instance_id(), console.revision]
+		if sheet != _revision:
+			_revision = sheet
+			_screens = console.screens()
+		var drawn := "%s|%s|%s|%s" % [sheet, window, flashing_low(), debug_line()]
+		if drawn != _shown:
+			_shown = drawn
+			queue_redraw()
+		return
 	_mode = mode_for(scale, window.x - right_inset - left_inset, wanted, console != null and console.solver != null)
 	if _mode == FULL and right_inset > 0.0:
 		_mode = STRIP  # beside an open controls panel the block would stand over the middle of the view
@@ -227,6 +266,9 @@ func _chip_blinks(index: int) -> bool:
 func _draw() -> void:
 	if console == null or _mode == HIDDEN:
 		return
+	if grid:
+		_draw_grid()
+		return
 	draw_rect(Rect2(Vector2.ZERO, size), BEZEL_FILL)
 	draw_rect(Rect2(Vector2(0.5, 0.5), size - Vector2.ONE), BEZEL_EDGE, false, 1.0)
 	for index in _screens.size():
@@ -234,6 +276,9 @@ func _draw() -> void:
 		var label: String = screen["label"]
 		var now := state(index)
 		var flash := not Calm.on and console.flashing(label, clock)
+		if _mode != STRIP:
+			_tile(Rect2(Vector2(BEZEL + (index % COLUMNS) * (SCREEN.x + GAP), BEZEL + (index / COLUMNS) * (SCREEN.y + GAP)), SCREEN), index, now, flash)
+			continue
 		var field: Color = DARK if screen["state"] == "dark" else WARN if screen["state"] == "warn" else FIELDS[label]
 		var ink := INK
 		if _mode == STRIP:
@@ -248,28 +293,96 @@ func _draw() -> void:
 			if not now["changed"].is_empty():
 				_mark(Rect2(chip.position + Vector2(3.0, 0.0), chip.size - Vector2(6.0, 2.0)), ink)
 			continue
-		if flash:
-			ink = field
-			field = INK
-		var rect := Rect2(Vector2(BEZEL + (index % COLUMNS) * (SCREEN.x + GAP), BEZEL + (index / COLUMNS) * (SCREEN.y + GAP)), SCREEN)
-		draw_rect(rect, field)
-		if screen["state"] == "dark":
-			_text(label, rect.position + Vector2(3.0, ROW), rect.size.x, Color(INK, 0.22), LABEL, true)
-			continue
-		_field = field
-		_build = now["build"]
-		_active = now["changed"][now["pointer"]] if now["pointer"] >= 0 else ""
-		_lit = now["lit"]
-		_spots = {}
-		bad_low = label == "PRF" and flashing_low()
-		_page(rect, label, screen["pages"][now["page"]], ink, field, screen["state"] == "warn" and not flash)
-		bad_low = false
-		var pointer := ink
-		for place_index in mini(now["marked"], now["changed"].size()):
-			if _spots.has(now["changed"][place_index]) and not str(now["changed"][place_index]).begins_with("l"):  # a new line's mark is its bar
-				_mark(_spots[now["changed"][place_index]], pointer)
-		if _spots.has(_active):
-			_reticle(rect, _spots[_active], pointer, screen["pages"][now["page"]]["kind"] in ["plot", "scatter", "grid"])
+
+
+## One screen in `rect`: the page and the moment `now` says (state), in inverse while `flash`.
+func _tile(rect: Rect2, index: int, now: Dictionary, flash: bool) -> void:
+	var screen := _screens[index]
+	var label: String = screen["label"]
+	var field: Color = DARK if screen["state"] == "dark" else WARN if screen["state"] == "warn" else FIELDS[label]
+	var ink := INK
+	if flash:
+		ink = field
+		field = INK
+	draw_rect(rect, field)
+	if screen["state"] == "dark":
+		_text(label, rect.position + Vector2(3.0, ROW), rect.size.x, Color(INK, 0.22), LABEL, true)
+		return
+	_field = field
+	_build = now["build"]
+	_active = now["changed"][now["pointer"]] if now["pointer"] >= 0 else ""
+	_lit = now["lit"]
+	_spots = {}
+	bad_low = label == "PRF" and flashing_low()
+	_page(rect, label, screen["pages"][now["page"]], ink, field, screen["state"] == "warn" and not flash)
+	bad_low = false
+	for place_index in mini(now["marked"], now["changed"].size()):
+		if _spots.has(now["changed"][place_index]) and not str(now["changed"][place_index]).begins_with("l"):  # a new line's mark is its bar
+			_mark(_spots[now["changed"][place_index]], ink)
+	if _spots.has(_active):
+		_reticle(rect, _spots[_active], ink, screen["pages"][now["page"]]["kind"] in ["plot", "scatter", "grid"])
+
+
+## Every page of every screen, in the screens' order: [{screen (its place among the screens),
+## page (-1 for a dark screen's one tile)}]: what the grid shows.
+func grid_tiles() -> Array[Dictionary]:
+	var tiles: Array[Dictionary] = []
+	for index in _screens.size():
+		var pages: Array = _screens[index]["pages"]
+		if pages.is_empty():
+			tiles.append({"screen": index, "page": -1})
+		for page in pages.size():
+			tiles.append({"screen": index, "page": page})
+	return tiles
+
+
+## How `count` tiles stand in `area`: {columns, rows, zoom, origin}: the number of columns
+## (GRID_COLUMNS: least to most) at which the tiles are largest, a tile SCREEN and GAP times
+## `zoom`, the grid in the middle of `area`; the tiles are never drawn larger than GRID_ZOOM.
+static func grid_layout(count: int, area: Rect2) -> Dictionary:
+	var best := {"columns": 1, "rows": maxi(count, 1), "zoom": 0.0, "origin": area.position}
+	var cell := SCREEN + Vector2(GAP, GAP)
+	for columns in range(GRID_COLUMNS[0], GRID_COLUMNS[1] + 1):
+		var rows := ceili(float(maxi(count, 1)) / columns)
+		var zoom := minf(minf((area.size.x + GAP) / (columns * cell.x), (area.size.y + GAP) / (rows * cell.y)), GRID_ZOOM)
+		if zoom > best["zoom"] + 0.001:
+			best = {"columns": columns, "rows": rows, "zoom": zoom, "origin": area.position}
+	var extent := Vector2(best["columns"] * cell.x - GAP, best["rows"] * cell.y - GAP) * float(best["zoom"])
+	best["origin"] = (area.position + (area.size - extent) * 0.5).round()
+	return best
+
+
+## The grid: a dark sheet over the whole window with every page of every screen on it
+## (grid_tiles), each drawn whole and larger (grid_layout), live: the same pages the block
+## cuts between, with their figures as they are now, the changed things underlined, what
+## stands badly flashing as on the block (not on a still screen), the node under the reticle
+## following the scene. The page each screen shows on the block at this moment wears a frame.
+func _draw_grid() -> void:
+	draw_rect(Rect2(Vector2.ZERO, size), GRID_SHEET)
+	var tiles := grid_tiles()
+	var layout := grid_layout(tiles.size(), Rect2(Vector2(GRID_MARGIN, GRID_MARGIN), size - Vector2(GRID_MARGIN, GRID_MARGIN) * 2.0))
+	var cell := (SCREEN + Vector2(GAP, GAP)) * float(layout["zoom"])
+	for place in tiles.size():
+		var tile := tiles[place]
+		var index: int = tile["screen"]
+		var at: Vector2 = layout["origin"] + Vector2((place % int(layout["columns"])) * cell.x, (place / int(layout["columns"])) * cell.y)
+		var showing := state(index)
+		var pages: Array = _screens[index]["pages"]
+		var none: Array[String] = []
+		var changed: Array[String] = SolverConsole.highlights(pages[tile["page"]], console.changed) if tile["page"] >= 0 else none
+		_begin(at, layout["zoom"])
+		_tile(Rect2(Vector2.ZERO, SCREEN), index, {"page": tile["page"], "build": 1.0, "changed": changed, "pointer": -1, "lit": false, "marked": changed.size()}, false)
+		if tile["page"] >= 0 and tile["page"] == showing["page"]:
+			draw_rect(Rect2(Vector2(-1.5, -1.5), SCREEN + Vector2(3.0, 3.0)), INK, false, 1.0)
+		_begin(Vector2.ZERO, 1.0)
+
+
+## Sets where and how large what follows is drawn: `origin` in the panel, everything `zoom`
+## times its size (strokes and boxes by the canvas, text by its own size: _text).
+func _begin(origin: Vector2, zoom: float) -> void:
+	_origin = origin
+	_zoom = zoom
+	draw_set_transform(origin, 0.0, Vector2(zoom, zoom))
 
 
 ## Notes where the thing at `place` of the page was drawn, and answers the colour to draw it
@@ -341,9 +454,11 @@ static func tone_ink(tone: String, ink: Color, bound: bool) -> Color:
 ## Text in the console's narrow set of the face (NARROW): drawn narrower than the face is cut,
 ## glyphs and advances alike, in `width` of the screen's own pixels.
 func _text(text: String, at: Vector2, width: float, color: Color, font_size: int = TEXT, bold: bool = false, align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT) -> void:
-	draw_set_transform(Vector2(at.x, 0.0), 0.0, Vector2(narrow, 1.0))
-	draw_string(Hud.monospace(heavy(bold, font_size)), Vector2(0.0, at.y), text, align, width / narrow if width > 0.0 else -1.0, font_size, color)
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	var drawn := maxi(roundi(font_size * _zoom), 1)  # larger text is set larger, not stretched: it stays sharp
+	var fit := font_size * _zoom / drawn
+	draw_set_transform(_origin + Vector2(at.x, 0.0) * _zoom, 0.0, Vector2(narrow * fit, fit))
+	draw_string(Hud.monospace(heavy(bold, font_size)), Vector2(0.0, at.y * _zoom / fit), text, align, width * _zoom / (narrow * fit) if width > 0.0 else -1.0, drawn, color)
+	draw_set_transform(_origin, 0.0, Vector2(_zoom, _zoom))
 
 
 ## How wide `text` is as _text draws it.
@@ -793,12 +908,14 @@ func _target(body: Rect2, page: Dictionary, ink: Color, bound: bool) -> void:
 
 ## The whole pixel of the window nearest to `at` (a place inside the console).
 func _px(at: Vector2) -> Vector2:
+	if not is_equal_approx(_zoom, 1.0):
+		return at  # the grid's tiles stand where the canvas scales them
 	return ((position + at) * _scale).round() / _scale - position
 
 
 ## A stroke's width: a whole number of the window's pixels, one at least, in the console's own.
 func stroke() -> float:
-	return maxf(roundf(_scale), 1.0) / _scale
+	return maxf(roundf(_scale * _zoom), 1.0) / (_scale * _zoom)
 
 
 ## The cells of a reticle's round of `count` bodies in a row `width` wide, as [x, width] each

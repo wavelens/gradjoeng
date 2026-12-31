@@ -642,3 +642,68 @@ func test_what_stands_badly_flashes_between_two_levels_and_is_steady_on_a_still_
 	panel.clock = 100.0 + 1.5 * SolverConsolePanel.BAD_BEAT
 	check(not panel.flashing_low(), "nothing stands badly: nothing flashes")
 	panel.free()
+
+
+func test_the_grid_shows_every_page_of_every_screen_as_large_as_the_window_allows() -> void:
+	var panel := SolverConsolePanel.new()
+	panel.grid = true
+	panel.console = seen([plan("a"), plan("b", {"performance": measured(), "trace": {"gap": 0.5}})])
+	panel.console.say("solver  plan  keep 2", "info")
+	panel.place(Vector2(1152.0, 720.0), 1.0, 0.0, 0.0, 0.0)
+	check(not panel.visible, "closed: nothing of it is there, and nothing of the view under it is taken")
+	panel.open = true
+	panel.place(Vector2(1152.0, 720.0), 1.0, 0.0, 0.0, 0.0)
+	equal([panel.visible, panel.position, panel.size, panel.mouse_filter], [true, Vector2.ZERO, Vector2(1152.0, 720.0), Control.MOUSE_FILTER_STOP], "open: over the whole window, and a press anywhere is its own")
+	var tiles := panel.grid_tiles()
+	var pages := 0
+	for row in panel.console.screens():
+		pages += maxi(row["pages"].size(), 1)
+	equal(tiles.size(), pages, "a tile for every page of every screen, a dark screen's one tile too")
+	equal([tiles[0], tiles[1], tiles.back()["screen"]], [{"screen": 0, "page": 0}, {"screen": 0, "page": 1}, SolverConsole.LABELS.size() - 1], "in the screens' order, each screen's pages one after the other")
+	for window: Vector2 in [Vector2(1152.0, 720.0), Vector2(1152.0, 648.0), Vector2(1600.0, 900.0), Vector2(900.0, 1200.0)]:
+		var area := Rect2(Vector2(14.0, 14.0), window - Vector2(28.0, 28.0))
+		var layout: Dictionary = SolverConsolePanel.grid_layout(tiles.size(), area)
+		var cell: Vector2 = (SolverConsolePanel.SCREEN + Vector2(SolverConsolePanel.GAP, SolverConsolePanel.GAP)) * float(layout["zoom"])
+		check(int(layout["columns"]) * int(layout["rows"]) >= tiles.size(), "room for every tile")
+		var last: Vector2 = layout["origin"] + Vector2(int(layout["columns"]) * cell.x, int(layout["rows"]) * cell.y) - Vector2(SolverConsolePanel.GAP, SolverConsolePanel.GAP) * float(layout["zoom"])
+		check(layout["origin"].x >= area.position.x - 1.0 and layout["origin"].y >= area.position.y - 1.0 and last.x <= area.end.x + 1.0 and last.y <= area.end.y + 1.0, "inside the window (%s): %s" % [window, layout])
+		check(float(layout["zoom"]) > 1.0, "larger than on the block (%s): %.2f" % [window, layout["zoom"]])
+	check(SolverConsolePanel.grid_layout(tiles.size(), Rect2(0.0, 0.0, 1600.0, 900.0))["zoom"] > SolverConsolePanel.grid_layout(tiles.size(), Rect2(0.0, 0.0, 1152.0, 648.0))["zoom"], "a larger window: larger tiles")
+	equal(SolverConsolePanel.grid_layout(1, Rect2(0.0, 0.0, 4000.0, 4000.0))["zoom"], SolverConsolePanel.GRID_ZOOM, "never larger than the most")
+	panel.console = null
+	panel.place(Vector2(1152.0, 720.0), 1.0, 0.0, 0.0, 0.0)
+	check(not panel.visible, "no plan: no grid")
+	panel.free()
+
+
+func test_a_press_on_the_console_opens_the_grid_and_a_press_or_escape_closes_it() -> void:
+	var main: Node3D = load("res://src/main.gd").new()
+	main.solver_console = SolverConsolePanel.new()
+	main.solver_grid = SolverConsolePanel.new()
+	main.solver_grid.grid = true
+	main.solver_console.pressed.connect(func() -> void: main.solver_grid.open = true)
+	main.solver_grid.pressed.connect(func() -> void: main.solver_grid.open = false)
+	var down := InputEventMouseButton.new()
+	down.button_index = MOUSE_BUTTON_LEFT
+	down.pressed = true
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.pressed = false
+	main.solver_console._gui_input(down)
+	check(not main.solver_grid.open, "the button down alone opens nothing: the click is whole at its release")
+	var other := InputEventMouseButton.new()
+	other.button_index = MOUSE_BUTTON_WHEEL_UP
+	other.pressed = true
+	main.solver_console._gui_input(other)
+	check(not main.solver_grid.open, "the wheel over the console opens nothing")
+	main.solver_console._gui_input(press)
+	check(main.solver_grid.open, "a press on the console opens the grid")
+	main.solver_grid._gui_input(press)
+	check(not main.solver_grid.open, "a press on the grid (anywhere: it covers the window) closes it")
+	main.solver_console._gui_input(press)
+	main._escape()
+	check(not main.solver_grid.open, "escape closes it, before anything else")
+	check(main.solver_console.mouse_filter == Control.MOUSE_FILTER_STOP and not main.solver_console.visible, "the console takes presses on its own rectangle only, and none while it is not shown")
+	main.solver_console.free()
+	main.solver_grid.free()
+	main.free()

@@ -141,6 +141,8 @@ var type_plates: TypePlates
 var ring_numbers: RingNumbers
 ## The node planner's console at the top right (`p`).
 var solver_console: SolverConsolePanel
+## The grid a press on the console opens: every page of every screen, large.
+var solver_grid: SolverConsolePanel
 var _plate_rows: Array[Dictionary] = []
 var _plate_tick := 0
 const PLATE_NAMES := {"worker": "name:", "moon": "moon:", "federation": "federation:"}
@@ -293,6 +295,11 @@ func _ready() -> void:
 	moon_overlay.shields.append(lever_panel)
 	solver_console = SolverConsolePanel.new()
 	hud.attach_console(solver_console)
+	solver_grid = SolverConsolePanel.new()
+	solver_grid.grid = true
+	hud.attach_console_grid(solver_grid)
+	solver_console.pressed.connect(func() -> void: solver_grid.open = true)
+	solver_grid.pressed.connect(func() -> void: solver_grid.open = false)
 	type_plates = TypePlates.new()
 	type_plates.fx = screen_fx
 	hud.attach_overlay(type_plates)
@@ -512,6 +519,9 @@ func _process(delta: float) -> void:
 		celestial_list.refresh(world, fleet_moons, ApiSource.now())
 	hud.set_system_box(_system_box())
 	solver_console.console = system.solver_console if system.feed.shown() else null
+	solver_grid.console = solver_console.console
+	solver_grid.clock = world.time
+	solver_grid.wanted = solver_console.wanted
 	system.solver_console.aim(SolverConsole.target_rows(system.solver_show.targets(world.time), world, fleet))
 	solver_console.clock = world.time
 	hud.draw(world, transmission, rig, fleet if system.feed.shown() else null, control_state, system.feed.state(), control_poll != null and not view_only)
@@ -554,6 +564,9 @@ func _paused_frame() -> void:
 		controls_panel.refresh(ApiSource.now(), control_poll.failing_for() if control_poll else 0.0)
 	hud.set_system_box(_system_box())
 	solver_console.console = system.solver_console if system.feed.shown() else null
+	solver_grid.console = solver_console.console
+	solver_grid.clock = world.time
+	solver_grid.wanted = solver_console.wanted
 	solver_console.clock = world.time
 	hud.draw(world, transmission, rig, fleet if system.feed.shown() else null, control_state, system.feed.state(), control_poll != null and not view_only)
 
@@ -877,6 +890,9 @@ func _home_camera() -> void:
 ## (the list, the controls panel, the fleet band's details, folded back to the strip). With nothing open it does
 ## nothing; it never quits (`q` does).
 func _escape() -> void:
+	if solver_grid.open:
+		solver_grid.open = false  # the console's grid is the topmost thing while it is open
+		return
 	if controls_panel.visible and controls_panel.desk.pending:
 		controls_panel.desk.cancel(ApiSource.now())
 		return

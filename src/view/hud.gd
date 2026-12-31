@@ -69,6 +69,7 @@ var _list: CelestialList
 var _queue: QueuePanel = null
 var _lever: LeverPanel = null
 var _console: SolverConsolePanel = null
+var _console_grid: SolverConsolePanel = null
 var _flash: Label
 var _flash_until := 0.0
 var _inset := 0.0
@@ -506,6 +507,12 @@ func attach_console(panel: SolverConsolePanel) -> void:
 	add_child(panel)
 
 
+## Shows the grid of the node planner's console on this layer, over everything, while it is open.
+func attach_console_grid(panel: SolverConsolePanel) -> void:
+	_console_grid = panel
+	add_child(panel)
+
+
 ## Shows the queue inspector on this layer, standing on the fleet band.
 func attach_queue(panel: QueuePanel) -> void:
 	_queue = panel
@@ -701,6 +708,9 @@ func draw(world: World, transmission: Transmission, camera: Camera3D, fleet: Fle
 	if _lever:
 		_lever.set_inset(bottom)
 	_detections.set_shields(_rects([_console]))
+	if _console_grid:
+		_console_grid.place(Vector2(_window_width(), _window_height()), get_window().size.x / _window_width() if get_window() else 1.0, 0.0, 0.0, 0.0)
+		_console_grid.move_to_front()
 	if _console:
 		_console.place(Vector2(_window_width(), _window_height()), get_window().size.x / _window_width() if get_window() else 1.0, CONSOLE_TOP, _right_inset, maxf(_left_inset, _header.size.x + HEADER_AT.x if _header else 0.0))
 	if _flash.visible:
