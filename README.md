@@ -1,798 +1,463 @@
 <h1 align="center">Gradjöng</h1>
 
-<p align="center"><b>Gradient CI, live in 3D.</b> Every evaluation, build and cache push as a body in orbit.</p>
+<p align="center"><b>A live 3D view of a <a href="https://github.com/wavelens/gradient">Gradient</a> build cluster.</b><br>
+Every evaluation, build, worker and cache is a body in orbit. A planner console, an on-call view and a cost view sit on top.</p>
 
 <p align="center">
-  <a href="https://github.com/wavelens/gradient">⚙️ Gradient</a>
-  •
-  <a href="https://wavelens.github.io/gradient">📖 Documentation</a>
-  •
-  <a href="https://matrix.to/#/#gradient-ci:matrix.org">💬 Matrix Chat</a>
+  <a href="https://github.com/wavelens/gradient">Gradient</a> ·
+  <a href="https://wavelens.github.io/gradient">Documentation</a> ·
+  <a href="https://matrix.to/#/#gradient-ci:matrix.org">Matrix chat</a>
 </p>
 
-https://github.com/user-attachments/assets/bd733d97-fd8b-4439-b880-04387ba1e073
-
-A Godot view of a [Gradient](https://github.com/wavelens/gradient) instance: the server as a sun, workers on a ring around the server, proxies as asteroids close to their workers, evaluations and builds orbiting as cel-shaded bodies, binary caches above and proto traffic as comets. The caches and the sources substituted from hang above the system on one band (the instance's caches on its far half, the sources on its near half) that rises with the system's reach, so that from the camera's tilt and from any side they are seen above the workers' ring, never over it; the merge queues' gates stand on a ring of their own at the system's edge. Nothing shares a place: the workers' ring widens with their count and with the moons around them, a worker's moons and a lane's evaluations space themselves evenly, and when a count changes every body eases to its new place (a new one grows in where it belongs). Names never overlap either: where two would, the lesser gives way and fades out until there is room (a worker or a cache keeps its name before an evaluation, an evaluation before a job), and a long job name is cut by its middle. A name keeps clear of its own body at every zoom, and one wider than the room its body has (a job's on a crowded worker, an evaluation's in a full lane) is left out: the body is its glyph and its card has the name. A worker's load is its colour, not a number beside its name. A crowd of evaluations spreads over up to six lanes and evenly round each. The sun's name stands above the cache band (above the far edge of the system without one), where no body is under it (should one come under it from another angle, it steps back to a faint mark). A worker's moons stand on the near arc of their orbit and sway there, so none is under the worker's name. A label that takes another's place waits for it to fade out. A busy stream does not make the scene twitch: every body holds a place of its own (an evaluation a slot of its lane, a moon a slot of its worker's arc) that does not depend on who else is there, the lanes turn together as one slow wheel, ring and orbit sizes grow in steps and do not flip at a step's edge, a name keeps the place it won (or stays away once it lost it) for a moment, the busier the stream the less a single event flashes (the sun and the workers glow steadily under a flood), the camera shakes at most once in a while for a run of failures, only the two newest evaluations are identified at a time and a new body sweeps the screen only when it is the only one, and the feeds refill three times a second. The moons' arc faces the camera wherever the system is seen from. In the tree view a new body's pill stands in the gutter beside its column, at most three at once and the rest counted (`+2 more`), and the rows end above the bottom tabs. An evaluation is named by what it builds, not by its task: the attributes it was asked for, from the API's own page for it (`api/v1/evals/{id}`: the wildcard, else the entry points), shortened (`packages.x86_64-linux.hello` is `hello`, `apps.x86_64-linux.ci-*` is `ci-*`, a whole family stays `packages.*`), two at most and the rest counted; one whose request names nothing is its source (`shop @ 9f1c2d3`), else `<task kind> <short id>`, never the bare task name, and a name the job board gives it later by its task does not take that back. A task of its own stays as a small tag on its card and in its list row; the catch-all `build-request` task every ad-hoc request shares is never shown, neither as a name (`request 4f1e2d3c` until the page answers) nor as a tag. The source (`<repository> @ <commit>`) stands beside it when the page has it; the page is not asked with `--hide-private-names`. An evaluation that is building wears a breathing ring of circling sparks instead of a word; a build substituted from a cache of the instance streaks in from that cache, one substituted from elsewhere streaks in from its source's own body in the same band, a stack of platters (not a satellite) in its own colour that lights as the streak leaves (the API reports the transition, not the substitution in flight nor its source: the fleet feed names the source, see below). The streak lands where the download goes, a nix store, and no store belongs to an evaluation: on the fleet host (moon) whose log the feed saw the copy in (`host` on the row), else on the host building for the evaluation now (the one of the derivation's `system` when the row says it, so an aarch64 path lands on the arm host; the only host when there is one), else, while nothing builds for it yet, on the worker evaluating it, and only without any of those on the build's own dot; a host's activity ring bursts as a path lands and its tree row counts them (`5 fetched`). There is no fixed list of sources: a source gets its stack and the next colour of a palette the first time a substitution from it is seen, keeps them for the session and carries its name under the stack; the legend behind the header lists every source seen with its count, and hovering a stack lists what came from it. There may be any number of merge queues (the fleet feed's `merge_queues`, one per GitHub-connected project). In the solar system a queue shows through its pull requests: every evaluation that stands for a queued pull request (the entry's `evaluation`, the one `pr_tasks` names for its number, and every evaluation of the entry's task) wears its place in its queue as a small number beside it (1 is next to merge, each queue counts for itself) in the queue's colour, and that tag outranks every name when room is short; each queue's colour comes from its name alone (a palette told apart with any colour vision), so it is the same on every run, and the fleet band shows a ring per queue in its colour with how many wait. There is one wormhole, beneath the system and centred under the sun: as deep as it takes to be seen below the lowest workers from the camera's tilt (the mirror of the cache band above), the frame making room for it while it is opening, open or closing (a dormant one costs the system no size), three suns wide when open and invisible while nothing merges. The tags are dark digits on a chip of the queue's colour, at a size that reads at any zoom. When a pull request merges it opens as that queue's: it blooms out of a point like a flower unfurling, a turning rim of petals in gold and violet round a swirl in the queue's colour and a bright throat, with one soft flare over the scene; the pull request's evaluation flies into the throat and is gone, and the mouth folds back to a point. Two queues merging at once are served one after the other, the mouth staying open and its tint crossing from one queue's colour to the next's; there are never two mouths. A pull request dropped from its queue makes its evaluation flash and stay where it is. In the tree view the same places are small badges in the queue's colour on the evaluations' rows, and the queues keep their gates there: each queue's row glyph is a warp gate facing the sun: two tapered pylons with lit caps and a lamp each holding a hub ring between them on rods, the hub lit in the head entry's state colour (merging, ready, checks, queued, stuck), with a ring of segments turning one way outside it and a smaller one turning the other way inside, running lights chasing around the rim, four emitters flickering at the diagonals with spokes reaching in, and the portal membrane inside (at rest, with nothing queued and no warp or drop-out under way, an indigo portal in repose: a well with depth, two layers of cloud laid on a slow log-spiral with soft arms through them, a lighter violet-blue halo inside, a soft rim, a breath every five seconds and motes drifting in from the rim, the gate's glow dot centred on its eye; at work, the gate's colour of the moment with a swirl that turns faster as the queue works, ripples running inward, a bright rim and a soft core; the two crossfade over half a second; the rest look's colours are `WarpGate.IDLE_TINT` and `IDLE_CORE`), a light at the portal; nothing on the gate is a box (cylinders, spheres, tori, arcs and the portal's disc), so no part reads as a stray rectangle from any angle; the depth over the right pylon's cap, beside the ships' lane, and the project's name beneath the gate at full strength and the caches' label size; an empty queue is as visible as a full one (the gate holds the queue's colour at a steady light and a slow turn). The gate has a mode: idle (nothing queued), queued (the chase runs, the lights come up), merging (the head is merging: fast and bright), and from the console's AUTOVON state for its repository, paused (amber, a slow blink), override (a flash override running: red, the emitters strobe and the lamps alternate) and direct (the console armed with a direct merge ready: the accent colour, the hub charging); the whole gate lights as the queue changes. Far from the eye the gate's lights switch off, but its moving parts (the turning rings, the running lights, the emitters, the portal's swirl) run at every zoom the console reaches, and a warp's burst grows with the distance so it still reads when the gate is a few pixels; only the tree view stills them. The queue itself is drawn physically: a line of ships behind the gate at the hub's height, running straight away from the sun along the gate's axis so every ship points at the hub and a merge flies through the ring's centre, one ship per queued pull request in queue order (the head nearest the gate), each a body of its own (a capsule hull with a nose cone and a canopy, twin nacelles with engines that glow and flare with the ship's speed, a wake behind them while it moves) in its entry's state colour, lit by the scene, with its number beneath, a state dot above and a faint trail that lengthens with the wait (an hour fills it); a new ship comes from further down the line and the ships ease forward as the line moves. Each ship is joined by dashed lines to its build activity: its evaluations (the entry's own, the one the feed's `pr_tasks` names for its number, and every evaluation of its task the view has a body for), the workers evaluating or building for them, and the fleet hosts with a running job for them; the dashes march from the ship to the activity in the entry's state colour, dim while only a finished evaluation lingers and full while the activity runs, and a pull request without activity has no line. What becomes of an entry that leaves comes from the feed (`left`, below), never guessed: merged, the ship accelerates through the hub toward the sun with a streak while the gate bursts (a shock ring expands from the hub, the portal flares, every light flares), then it is gone; removed (the pull request closed, or still open), it drops out sideways and fades in its state's colour while the gate sputters (the emitters and the portal flicker, the running lights blink red); with no word, it fades where it is. A ship is hoverable (a hover box beside it with the entry's facts after a third of a second; a click on the box copies them; the hover changes nothing else), clickable (the entry is picked on the server with its queue, as a click on the lane tile does, and the camera follows the pull request's evaluation when the view has it, else the ship itself, whose gate the panel then shows), listed under `l` and a row of the tree under its gate (`Enter` does what the click does); a ship that leaves while followed hands the camera to its gate. The gate is there whether or not a queued pull request's evaluation is in sight, hoverable, clickable and followed like any body (the whole gate is the target: its pylons, its hub and portal, the depth over it and the name under it, not the hub's disc alone; a ship in line keeps its own smaller target), a row of the tree, and it carries the queue's card and the AUTOVON controls on the panel. A build the feed has not named within 90 s (the bridge sweeps its database every 10 s, a sweep can take a minute, and the feed is polled every 5 s) streaks in from the `unresolved` beacon under a `feed/<build>` label of its own; a row that names it later moves the streak to its source, and the `unresolved` beacon leaves once it has no streak left, or none for two minutes while the feed counts no unresolved substitution of its own. A source that is a binary cache the view draws (the feed ties it to one by id, or its name is the cache's) gets no stack of its own: the cache body is the one body, streaks leave from it and light it, its facts carry the source's counts and the names that came from it, and events naming the source play on it; a source seen before its cache body or its name is folded in when they come.
-
-## Usage
+![The system view: a sun for the Gradient server, workers on a ring around it with their build hosts as moons, evaluations in orbit, the title card at the top left and the planner console at the top right](docs/img/system.webp)
 
 ```sh
-# Replay a recorded event log at 4x speed
-nix run . -- --file events/1.log --speed 4
-
-# Live view of a Gradient instance
-nix run . -- --url https://gradient.example.com --token-file token.txt --poll 5
-
-# Live view through a local bridge that also serves the fleet band, the controls and the event feed on one port
-nix run . -- --url http://127.0.0.1:8080 --token-file token.txt
-
-# Several Gradient instances at once, each a star system of its own (the flags after a --url belong to it)
-nix run . -- --url http://127.0.0.1:8080 --token-file token-a.txt --url http://127.0.0.1:8081 --token-file token-b.txt
-
-# The built-in demo: no server, no bridge, no network
-nix run . -- --demo
-
-# Godot editor binary instead of the release build
-nix run .#gradjoeng -- --file events/1.log
+nix run github:wavelens/gradjoeng -- --demo     # no cluster needed
 ```
 
-## Startup screen
+Every frame on this page was made without a cluster: the built-in demo, invented names, no network.
 
-From its first frame the console shows the logo on the dark sky colour, its three rings clicking
-round as the node planner's do, one or two of them at rest at a time. A click is a twelfth of a
-turn, so a ring at rest has a corner or a side straight up and the three nest about one centre
-and the same lines, as in the logo. Under it stands a row a
-system: its name and a mark for each feed it waits for, `API` (the event stream up and a first
-answer of the polls) and `FLT` (the fleet feed's first document). A mark is a hollow box with a
-bar stepping across it while the feed connects, a green box with a tick once its data is in, and
-a red box with a cross when it cannot be reached, with the reason beside the row. The screen
-never waits for every feed: it fades to the live view when every feed has had data, or a second
-after the first one had some, or after `--startup-wait` seconds (4 unless told) when nothing
-answers at all; a click or Escape puts it away sooner. A fleet feed that was only probed for
-and is not there is not waited for. `--file` and `--demo` wait for nothing, so the screen fades
-at once. On a still screen (`--calm`) the rings stand and the screen goes without a fade.
+## What you see
 
-### Links that are down
+| | |
+|---|---|
+| **Sun** | the Gradient server |
+| **Planets on the ring** | workers; colour is CPU load |
+| **Moons** | the build hosts behind a worker (a Slurm partition, say), each with a ring of what it does now |
+| **Bodies in orbit near the sun** | evaluations, each with a dot per build |
+| **Stacks above** | binary caches and the sources substituted from |
+| **Comets** | traffic: dispatches, cache writes, substitutions |
+| **Top left** | the title card: fleet, feed, evaluations, builds, link, clock |
+| **Top right** | the planner console (below) and the chrome: findings, settings, controls |
+| **Bottom** | headlines (left), traffic (right), the fleet band |
 
-A link that is down never holds the console up and never hides a cluster that answers. A
-connection refused, a port that takes the connection and drops it (a tunnel with nothing behind
-it) and a proxy's `502` are all the same thing: the link is down. With several clusters the
-console starts on the first one that answered when the one it would stand on is down. A cluster
-that is down shows a red pip on the title card, `NO SIGNAL` on the card's link row and under its
-sun, and goes dim; a fleet feed that stopped answering dims its moons and tiles and the card's
-`feed` row counts `feed down Ns`. What is on screen of a link that is down is its last answer,
-shown as old, never as live.
+Stills do not show the motion. [The first recording](https://github.com/user-attachments/assets/bd733d97-fd8b-4439-b880-04387ba1e073) does, of an earlier version.
 
-Every link (the API's polls, the event stream, the fleet feed, the control server, the
-operator's events) is tried again in the background, each after a pause that doubles with every
-failure up to 30 s, so a dead port costs a handful of connections a minute. When one link of a
-cluster answers again the others of that cluster are tried at once, so a cluster that comes
-back joins the running console whole within moments, with no restart; a cluster that was down
-at the start has its token checked when its server first answers. The same when a link drops
-while the console runs. Each cluster stands by itself: none waits for another.
+### The planner console
 
-Godot's own boot splash is the same logo (`src/splash.png`) on the same colour.
+With a node planner in the feed, eight small screens stand at the top right. Each is one flat colour with a three-letter label and cuts from page to page when a plan lands. A click opens every page of every screen at once:
 
-`--splash [TEXT]` shows only this screen, for as long as the process lives.
+![The planner console opened as a grid: every page of the eight screens MNY, TIM, NOD, MTH, DMD, PRF, MSG and TGT, as bars, plots and tables in flat colours](docs/img/planner-console.webp)
 
-## App picker
+| Screen | Answers |
+|---|---|
+| `MNY` | What does the fleet cost an hour, planned and now, against its ceiling? |
+| `TIM` | Within how many seconds is the work at hand done, against the target? |
+| `NOD` | Which nodes does the plan keep, add and release, per type and pool? |
+| `MTH` | How was the plan solved (exact or fallback), and what did the other objective offer? |
+| `DMD` | How much work waits, and what do the autoscalers ask for and have? |
+| `PRF` | Is the planner doing its job: wait, money, fit, solver health? |
+| `MSG` | What did the planner last say? |
+| `TGT` | Which node is under the reticle now, and what is the plan's word for it? |
 
-On Linux the package ships a desktop entry and its icon (`share/applications/gradjoeng.desktop`,
-`share/icons/hicolor`), so after `nix profile install .` the desktop's app picker lists Gradjöng.
-The entry starts the program with no arguments; a launcher with your own `--url` and
-`--token-file` is a desktop entry of your own whose `Exec` names them (`Icon=gradjoeng` finds
-the same icon). The entry's `StartupWMClass` is `org.godotengine.Godot`, the id Godot gives
-every project's window on Wayland, so the dock shows this entry's icon for the running window.
+`MNY`, `TIM` and `NOD` wear the colours of the three hexagon rings round the sun (violet, cyan, pink): the same three quantities, drawn in the scene. A bound screen turns amber, as `MNY` is above while a spend ceiling binds. What stands badly on `PRF` flashes red. Details: [docs/planner.md](docs/planner.md).
 
-On macOS the `release` package holds `Applications/gradjoeng.app` with the same icon, but a Nix
-profile is not a place Launchpad or Spotlight look: copy or alias the bundle into `~/Applications`
-to have it listed. `icons/gradjoeng.icns` is there for a bundle of your own.
+### The other views
 
-The icon's source is `icons/gradjoeng.svg` (`icon.svg` is the same drawing for Godot); the sized
-PNGs, the `.icns` and the `.ico` under `icons/` are rendered from it. The 16 and 32 pixel sizes
-come from `icons/gradjoeng-small.svg`, the same drawing with heavier rings.
+<table>
+<tr>
+<td width="50%"><img src="docs/img/resolve.webp" alt="The resolve view: four findings at the left with the worst first, the picked finding's evidence as bars, and the levers below in three columns: look, with a way back, no way back"><br><b>Resolve</b> (<code>!</code>): what is wrong now, the evidence, and the levers that answer it. Nothing changes without a reason, a preview and a confirmation.</td>
+<td width="50%"><img src="docs/img/tree.webp" alt="The tree view: the same cluster as an indented tree of workers, hosts, caches and evaluations in two columns, in muted colours"><br><b>Tree</b> (<code>f</code>): the same bodies as one indented tree, no flash. For reading, not watching.</td>
+</tr>
+<tr>
+<td><img src="docs/img/cost.webp" alt="The cost view: a price tag per hour under every machine, and a box under the sun with the burn per hour, the money spent today and a line per instance type"><br><b>Cost</b> (<code>$</code>): what each machine costs an hour, the burn, the money per evaluation. Estimates at list price, not a bill.</td>
+<td><img src="docs/img/queue.webp" alt="The queue inspector: a chart per partition, filter chips, and one row per scheduler job with bars for its wait, cpus and memory"><br><b>Queue inspector</b> (<code>w</code>): every scheduler job as a row, with filters by partition, state and pending reason.</td>
+</tr>
+<tr>
+<td><img src="docs/img/settings.webp" alt="The settings panel on its look page: sky swatches, sliders for the sky and the screen effects, the font width, and save, revert and defaults at the foot"><br><b>Settings</b> (<code>s</code>): every option of the command line, live, on four pages. <code>save</code> makes the next bare start come up the same.</td>
+<td><img src="docs/img/startup.webp" alt="The startup screen: the logo, three hexagon rings round a sun, on a dark sky with one line of text under it"><br><b>Startup</b>: the rings click round until each feed has had data. A link that is down never holds the view up.</td>
+</tr>
+</table>
+
+Also there: the list of every body with a filter (`l`), the controls panel (`c`), the instance-type panel (`v`), several clusters side by side (`,` `.`), and a music button.
+
+## Quick start
+
+Needs [Nix](https://nixos.org) with flakes. Nothing else is installed.
+
+**1. The demo.** No server, no token, no network:
+
+```sh
+nix run github:wavelens/gradjoeng -- --demo
+```
+
+On aarch64-linux use `nix run github:wavelens/gradjoeng#gradjoeng -- --demo` ([why](#platforms)).
+
+**2. A replay** of a recorded event log, from a clone:
+
+```sh
+git clone https://github.com/wavelens/gradjoeng && cd gradjoeng
+nix run . -- --file events/1.log --speed 4
+```
+
+**3. A live Gradient instance.** Create an API key as a Gradient superuser (`Settings -> API Keys`), set `readSuperuser` on it, pin it to no project or cache, and put it in a file, one line:
+
+```sh
+nix run github:wavelens/gradjoeng -- --url https://gradient.example.com --token-file token.txt
+```
+
+That is the whole Gradient view. Every request is a read.
+
+**4. With a bridge.** The fleet, the planner, the costs and the levers come from [feeds beside Gradient](#data-sources) that a bridge of your own serves. A bridge that serves them under the server's own URL needs no more flags; `/fleet`, `/control` and `/events` are probed:
+
+```sh
+nix run github:wavelens/gradjoeng -- --url http://127.0.0.1:8080 --token-file token.txt
+```
+
+Feeds that live elsewhere are named, with who sits at the console for anything that changes something:
+
+```sh
+nix run github:wavelens/gradjoeng -- \
+  --url http://127.0.0.1:8080 --token-file token.txt \
+  --fleet-url http://127.0.0.1:8081/fleet \
+  --control-url http://127.0.0.1:8082 \
+  --events-url http://127.0.0.1:8081/events \
+  --operator ops
+```
+
+**5. Several clusters**, each a star system of its own. The flags after a `--url` belong to it:
+
+```sh
+nix run github:wavelens/gradjoeng -- \
+  --url http://127.0.0.1:8080 --token-file token-a.txt \
+  --url http://127.0.0.1:8090 --token-file token-b.txt
+```
+
+**6. No arguments.** A first bare start opens the settings panel on its clusters page. Fill it in, `save`, and every later bare start comes up that way.
+
+## Keys
+
+| Key | Does |
+|---|---|
+| Drag, wheel | Orbit and zoom. The camera is always centred on a body |
+| Click | Follow the body under the pointer; again to let go |
+| `Home`, `0` | The resting view of the whole system |
+| `,` `.` | Previous, next cluster |
+| `Space` | Pause everything; resume reads the current state again |
+| `f` | Tree view |
+| `l` | List of every body, with a filter box |
+| `!` | Resolve view; `#` opens it on the planner's inputs |
+| `p` | Planner console |
+| `$` | Cost view |
+| `w` | Queue inspector |
+| `b` | Fleet band: strip, or strip with host tiles |
+| `m` | Fleet moons |
+| `g` | Headline and traffic feeds |
+| `c` | Controls panel; `a` arms it; a control's own key arms, then fires |
+| `v` | Instance-type panel |
+| `t` | The server's machine and the types it could run on |
+| `s` | Settings |
+| `z` `n` | Music: play or hold, next track |
+| `[` `]` `\` | Page the output pane; follow the log's end |
+| `y` | Copy the shown card's id (controls panel open) |
+| `+` `-` | Replay speed |
+| `F11` | Fullscreen |
+| `Esc` | Close the topmost open thing. Never quits |
+| `q` | Quit |
+
+Panels have keys of their own; each shows them as a strip at its edge. The long table is in [docs/scene.md](docs/scene.md#keys-in-full).
 
 ## Options
 
-| Flag | Default | Description |
-|---|---|---|
-| `--file FILE` | | Event log to replay; exclusive with `--url` and `--demo` |
-| `--demo` | off | The built-in scene instead of a server or a replay; exclusive with `--file`, `--url` and the feed flags; see [Demo](#demo) |
-| `--demo federation` | off | The built-in scene with a federation on its fleet: every host runs an instance of its own; see [Federation](#federation) |
-| `--splash [TEXT]` | off | Only the [startup screen](#startup-screen), in a window of its own, with `TEXT` as one short line under the logo: no source is opened and no server asked. For a launcher that has something to wait for before the console can start. |
-| `--demo-seed N` | `0` | The scene's seed: the same seed plays the same scene |
-| `--demo-speed SPEED` | `1` | How fast the scene runs against the clock |
-| `--url URL` | | Gradient instance to stream events from; through a bridge that serves the fleet feed, the control server and the event feed beside the Gradient API, this one URL is enough: they default to `<url>/fleet`, `<url>/control` and `<url>/events`. Repeatable: every further `--url` starts another connection, and the token, poll and feed flags typed after it belong to that one (see [Star systems](#star-systems)) |
-| `--token-file FILE` | | File containing the API token, exclusive with `--token`; see [API Key](#api-key) |
-| `--token TOKEN` | | API token, for `--url` only. Prefer `--token-file`, since other users on the computer can see it in the process list. |
-| `--dispatch-key-file FILE` | | File with the key the fleet feed of that connection wants with a request for the server's machine (one line); it is read at the start, sent in the `X-Dispatch-Key` header of those requests alone and never shown or logged. Without it, a feed that wants a key shows as `locked`; see [Dispatch server](#dispatch-server) |
-| `--operator NAME` | | Who sits at this console: sent as `by` with a request for the server's machine and its cancellation (plain letters, digits, `. _ @ -` and spaces, at most 40 characters). Nothing is sent without it. |
-| `--hide-private-names` | off | Show only the names of public projects and caches when `--url` is present. |
-| `--poll SECONDS` | `5` | Interval for worker load and network polling |
-| `--startup-wait SECONDS` | `4` | How long the [startup screen](#startup-screen) waits for a first answer of any feed before the console starts without one, from `0` (at once) to `60`. A feed that is down then joins the running console when it answers; see [Links that are down](#links-that-are-down). |
-| `--speed SPEED` | `1` | Replay speed of `--file` |
-| `--screen-fx N` | `0.4` | How much the screen moves by itself, from `0` (a still screen) to `1`: the lens's tears, its rows' wobble and its grain, and the camera's shake. The tears come in bursts of a fifth of a second, when the link's state changes or the stream is heavy, at most one in ten seconds; they are not held for as long as the link is slow or busy. The lens's still parts (the curve, the fringe, the vignette, the scan lines) stay. |
-| `--view-only` | off | Nothing of a control server: none is asked, the controls panel and its key `c` are not offered, and nothing about a control server is shown. Without the flag, a control server that has never answered since the start shows as one dim line on the panel (`view only: no control server`); errors, addresses and counts of seconds are for a server that did answer and then went away. |
-| `--solver-dial plane\|facing` | `plane` | The rest plane of the node planner's three hexagons, with the dial's marks and the ceiling's ring: `plane` is the plane of the orbits, parallel with the system (seen on edge from a camera in that plane); `facing` is the plane square to the line of sight, so at rest they face the viewer from everywhere. The axes the hexagons turn about while the planner works are that plane's own either way. See [Node planner](#node-planner). |
-| `--font-width narrow\|regular` | `narrow` | The width of every text: `narrow` draws the narrow set of the face where it is installed (see [Typeface](#typeface)), `regular` the face as it is cut. |
-| `--font-dir DIR` | `$GRADJOENG_EXTRA_FONT_DIR` | A directory of font files of your own. With Berkeley Mono's files in it (`BerkeleyMono-UltraCondensed.ttf` and `BerkeleyMono-Bold-UltraCondensed.ttf`, or other cuts of it) every text is drawn in that face; the console brings no such file and never fetches one: see [Typeface](#typeface). Without them the console draws in Iosevka. |
-| `--music-dir DIR` | `$GRADJOENG_MUSIC_DIR` | A directory of audio files of your own (`.ogg` in Ogg Vorbis, `.mp3`), played behind the console one after the other in the order of their names, and round again. The console brings no music and never fetches any; without a directory, or with nothing in it that can be read, there is none and no button. See [Music](#music). |
-| `--calm` | off | A still screen, the same as `--screen-fx 0`, for a recording or a long watch: a change of state still shows, and at once (a body at its new place, a new colour, a new number), and nothing loops, pulses, blinks, drifts or travels by itself: no comet, spark, flare or wave flies (what it carried has arrived), no ring, light, dash or reticle turns, blinks, marches or scans, and the camera does not sway. The bodies stand on their orbits too (before, `--calm` left the scene's own motion going; it does not any more), so two pictures a few seconds apart differ only by what changed in between. What is left is the mark of a change, which fades once (a flash on a body, a body that comes or goes). |
-| `--comets N` | `4` | How many comets a flow of data sends, from `1` to `16`. `1` is one comet per worker message, per substituted build and per cache write, with a short trail. More sends that many down each of those flows a moment apart, so a flow reads as a stream, with trails about 2.6 times as long, and puts streams on the flows that had none: every dispatch (server to worker), every build that ends well (its dot to the server), every build an evaluation's graph adds (server to evaluation) and every build stored in a cache (its dot to the cache). At most 1400 comets fly at once; past that the extra ones are left out. |
-| `--max-fps N` | `60` | The most frames a second the console draws, from `0` (no cap) to `360`. The display's vertical sync is the first limit, but it is the window system's to give: where it does not take (some compositors, a covered window) or the display is faster than the view needs, the main loop would otherwise run as fast as one core lets it, and the console would hold that core for nothing. `60` draws every animation as smoothly as a 60 Hz display shows it; a higher number is smoother on a faster display and costs the processor in proportion, a lower one is cheaper. A minimized window is drawn 5 times a second whatever the number (the feeds are still read). Also in the [settings panel](#settings) (`max fps`), where a change takes at once. |
-| `--sky NAME` | `classic` | The sky behind the scene, by name: `classic` (the grey-blue band and its stars, as it always was), a colour scheme of the celestial sky (`indigo`, `violet`, `teal`, `ember`, `amber`, `emerald`, `silver`) or `plain` (one dark colour, nothing drawn: for a recording or a slow GPU). `crimson`, `gold` and `mono` are other names for `ember`, `amber` and `silver`. See [Sky](#sky). |
-| `--sky-color RRGGBB` | the scheme's | Your own base colour for a celestial sky (six hex digits, `#` optional); the nebulae, the band and the stars follow it. Held dark, whatever is given. With `--sky plain` it is the plain colour. |
-| `--sky-accent RRGGBB` | the scheme's | Your own colour for the nebulae; their filaments' edge follows it. |
-| `--sky-hue N` | `0` | Turns the scheme's colours, from `-1` (an eighth of the colour wheel one way: indigo to blue) to `1` (the other way: indigo to violet-magenta). |
-| `--sky-nebula N` | `1` | The nebulae's strength, from `0` (none) to `2`. |
-| `--sky-band N` | `1` | The galactic band's strength with its dust lanes, from `0` (none) to `2`. |
-| `--sky-stars N` | `1` | How many stars, from `0` (none) to `2` (twice as many). |
-| `--sky-star-light N` | `1` | How bright the stars are, from `0` to `2`. |
-| `--sky-twinkle N` | `0.5` | How far the bright stars breathe, from `0` (still) to `1`. It is scaled by `--screen-fx`, so `--calm` stills it. |
-| `--window MODE` | `maximized` | How the window stands: `windowed`, `maximized` or `fullscreen` |
-| `--size WxH` | `1280x800` | The window's size when it is `windowed`; given without `--window` it asks for a window of that size |
-| `--fullscreen` | off | `--window fullscreen` |
-| `--no-saved-settings` | off | Neither read nor write the settings file for this run; see [Settings](#settings) |
-| `--print-settings` | off | Print every option with its value and where that comes from (the built-in value, the settings file, the command line), then quit |
-| `--settings-file FILE` | `gradjoeng.cfg` in the user data directory | Another settings file for this run |
-| `--banner DECT` | hidden | "See your Nix Flake building" banner with Matrix and Dect number after idle time; `""` omits the Dect |
-| `--fleet-url URL` | `<url>/fleet`, probed | JSON feed of the build fleet behind the workers (a Slurm cluster, for example), shown as moons and a band under the Gradient view; with `--url` alone the server's `/fleet` is probed and the fleet layers stay off unless it answers as a feed; see [Fleet feed](#fleet-feed) |
-| `--fleet-poll SECONDS` | `5` | Interval for the fleet feed |
-| `--control-url URL` | `<url>/control`, probed | A control server for the fleet, whose ARMED state the header shows; with `--url` alone the server's `/control` is probed and the controls stay off unless it answers; see [Control server](#control-server) |
-| `--events-url URL` | `<url>/events`, probed | The operator's event stream, merged into the headline feed and played as effects on the bodies it names; with `--url` alone the server's `/events` is probed; see [Event stream](#event-stream) |
-| `--control-poll SECONDS` | `5` | Interval for the control server's state |
-| `--flat` (or `--tree`) | remembered | Start in the tree view; see [Tree view](#tree-view) |
+Every option is a flag, a row of the settings panel and a key of the settings file. The tables are the rows of `src/model/option_table.gd`; `--print-settings` prints each with its value and where that comes from.
 
-## Sky
+**Clusters (repeat after each `--url`)**
 
-Without a flag the sky is the classic one: a dim grey-blue galactic band and its stars. `--sky` with a scheme's name gives the celestial sky instead, drawn by the same shader with no texture: a deep base in the scheme's colour, a faint galactic band with dust lanes that crosses the resting view from corner to corner, two nebulae (a soft body with thin filaments at its rim) and a star field of small sharp stars, most of them faint, with a few bright ones in a colour temperature each. It is a background: every scheme is far darker than the bodies, the comets and the lines in front of it, and the schemes whose hue the scene uses for a state (`ember` beside the red of a failure, `emerald` beside the green of a finished build, `amber` beside an evaluation, `teal` beside the workers) are darker and greyer than the others. Nothing in it is random: the same flags give the same sky on every run. A still grain a fraction of a display step wide keeps its slow gradients from banding.
+| Flag | Value | Default | In `gradjoeng.cfg` | What it does |
+|---|---|---|---|---|
+| `--url` | `URL` |  | `[cluster.N] url` | A Gradient server. Repeatable: each `--url` starts another cluster, and the cluster flags typed after it belong to it. |
+| `--token-file` | `FILE` |  | `[cluster.N] token_file` | File with that server's API token, one line. |
+| `--token` | `TOKEN` |  | never saved | The token itself. Shows in the process list; never saved. Prefer `--token-file`. |
+| `--fleet-url` | `URL` |  | `[cluster.N] fleet_url` | Fleet feed. Without it `<url>/fleet` is probed once. |
+| `--control-url` | `URL` |  | `[cluster.N] control_url` | Control server. Without it `<url>/control` is probed once. |
+| `--events-url` | `URL` |  | `[cluster.N] events_url` | Operator event stream. Without it `<url>/events` is probed once. |
+| `--dispatch-key-file` | `FILE` |  | `[cluster.N] dispatch_key_file` | File with the key sent as `X-Dispatch-Key` with any request that changes something. Only the path is kept. |
+| `--hide-private-names` |  | off | `[cluster.N] hide_private_names` | Show only the names of public projects and caches. |
+| `--poll` | `1`..`60` | `5` | `[cluster.N] poll` | Seconds between polls of the Gradient boards. |
+| `--fleet-poll` | `1`..`60` | `5` | `[cluster.N] fleet_poll` | Seconds between polls of the fleet feed. |
+| `--control-poll` | `1`..`60` | `5` | `[cluster.N] control_poll` | Seconds between polls of the control server. |
 
-`--sky` picks the scheme and the `--sky-*` flags tune it (the [options](#options) table has the ranges). A sky flag never stops the launch: a name or a colour that is none keeps what was set and says so in the terminal, and a number outside its range is held at the range's end. The only thing in a celestial sky that moves is the bright stars' twinkle (nothing moves in the classic or the plain one); it follows `--screen-fx` and stops with `--calm` or `--sky-twinkle 0`, and the sky is then drawn into its reflection map once instead of every frame. `--sky-color` or `--sky-accent` without `--sky` gives a celestial sky in those colours. The classic sky takes `--sky-band` and `--sky-star-light` and none of the colours or the other numbers; `--sky plain` takes `--sky-color`. The tree view keeps its own plain background.
+**Look**
 
-The same settings stand in the settings file (`gradjoeng.cfg` in Godot's user data directory, beside the remembered tree view), written there by the [settings panel](#settings) or by hand; a flag wins over it:
+| Flag | Value | Default | In `gradjoeng.cfg` | What it does |
+|---|---|---|---|---|
+| `--sky` | `classic` `indigo` `violet` `teal` `ember` `amber` `emerald` `silver` `plain` | `classic` | `[sky] scheme` | The sky behind the scene. `plain` draws nothing: for a recording or a slow GPU. |
+| `--sky-color` | `RRGGBB` |  | `[sky] color` | Base colour of a scheme sky, `RRGGBB`. |
+| `--sky-accent` | `RRGGBB` |  | `[sky] accent` | Nebula colour, `RRGGBB`. |
+| `--sky-hue` | `-1`..`1` | `0` | `[sky] hue` | Turns the scheme's colours. |
+| `--sky-nebula` | `0`..`2` | `1` | `[sky] nebula` | Nebula strength. |
+| `--sky-band` | `0`..`2` | `1` | `[sky] band` | Galactic band strength. |
+| `--sky-stars` | `0`..`2` | `1` | `[sky] stars` | How many stars. |
+| `--sky-star-light` | `0`..`2` | `1` | `[sky] star_light` | How bright the stars are. |
+| `--sky-twinkle` | `0`..`1` | `0.5` | `[sky] twinkle` | How far the bright stars breathe. |
+| `--font-width` | `narrow` `regular` | `narrow` | `[options] font_width` | Text width: the narrow set (85%) or the face as cut. |
+| `--font-dir` | `DIR` |  | `[options] font_dir` | A directory of your own font files. Also `$GRADJOENG_EXTRA_FONT_DIR`. See [Fonts](#fonts). |
+| `--screen-fx` | `0`..`1` | `0.4` | `[options] screen_fx` | How much the screen moves by itself (lens tears, grain, camera shake). `0` is a still screen. |
+| `--calm` |  | off | `[options] calm` | A still screen: nothing loops, pulses or travels; a change still shows at once. |
+| `--comets` | `1`..`16` | `4` | `[options] comets` | Comets per flow of data. |
+| `--solver-dial` | `plane` `facing` | `plane` | `[options] solver_dial` | Rest plane of the planner's three rings: the orbits' plane, or facing the viewer. |
+| `--flat`, `--tree` |  | off | `[view] flat` | Start in the tree view. |
+
+**Console**
+
+| Flag | Value | Default | In `gradjoeng.cfg` | What it does |
+|---|---|---|---|---|
+| `--operator` | `NAME` |  | `[options] operator` | Who sits at this console: sent as `by` with every request that changes something. Without it those stay off. |
+| `--view-only` |  | off | `[options] view_only` | Ask no control server and offer no controls. |
+| `--startup-wait` | `0`..`60` | `4` | `[options] startup_wait` | Seconds the startup screen waits for a first answer before the view opens anyway. |
+| `--window`, `--fullscreen` | `windowed` `maximized` `fullscreen` | `maximized` | `[options] window_mode` | How the window stands. |
+| `--size` | `WxH` | `1280x800` | `[options] size` | Window size when windowed. Given alone it implies `--window windowed`. |
+| `--max-fps` | `0`..`360` | `60` | `[options] max_fps` | Frame cap. `0` is no cap. |
+| `--banner` | `DECT` | off | `[options] banner`, `banner_dect` | An idle-time banner with the Matrix room and a DECT number (`""` omits the number). |
+| `--music-dir` | `DIR` |  | `[options] music_dir` | A directory of your own audio files. Also `$GRADJOENG_MUSIC_DIR`. See [Music](#music). |
+| (file only) |  | on | `[options] music_playing` | Whether the music plays. Set by the music button. |
+| (file only) | `-40`..`0` | `-18` | `[options] music_volume` | Music volume in dB. Set by the wheel over the music button. |
+
+**Source**
+
+| Flag | Value | Default | In `gradjoeng.cfg` | What it does |
+|---|---|---|---|---|
+| `--splash` | `[TEXT]` | off | never saved | Only the startup screen, with `TEXT` under the logo. Nothing is connected to. |
+| `--demo` | `[federation]` | off | `[options] demo`, `demo_federation` | The built-in scene: no server, no network. `--demo federation` adds a federated fleet. |
+| `--demo-seed` | `0`..`9999` | `0` | `[options] demo_seed` | Seed of the demo: the same seed plays the same scene. |
+| `--demo-speed` | `0.25`..`16` | `1` | `[options] demo_speed` | Demo speed against the clock. |
+| `--file` | `FILE` |  | `[options] file` | An event log to replay. |
+| `--speed` | `0.25`..`16` | `1` | `[options] speed` | Replay speed. |
+
+**Not in the settings file**
+
+| Flag | What it does |
+|---|---|
+| `--print-settings` | Print every option, its value and its source, then quit |
+| `--no-saved-settings` | Neither read nor write the settings file for this run |
+| `--settings-file FILE` | Another settings file for this run |
+| `--dot-ratio` | Retired. Accepted and ignored, so an old launcher still starts |
+
+Order: built-in value, then the settings file, then the command line. A flag wins for its run and is kept only on `save`. The file is `gradjoeng.cfg` in Godot's user data directory:
+
+| OS | Path |
+|---|---|
+| Linux | `~/.local/share/godot/app_userdata/gradjoeng/` (under `$XDG_DATA_HOME` when set) |
+| macOS | `~/Library/Application Support/Godot/app_userdata/gradjoeng/` |
+| Windows | `%APPDATA%\Godot\app_userdata\gradjoeng\` |
 
 ```ini
+[settings]
+version=1
+
 [sky]
 scheme="violet"
-hue=-0.3
-nebula=1.5
-star_light=0.8
+
+[options]
+comets=2.0
+operator="ops"
+
+[cluster.1]
+url="https://gradient.example.com"
+token_file="/run/secrets/gradient-token"
 ```
 
-The keys are `scheme`, `color`, `accent`, `hue`, `nebula`, `band`, `stars`, `star_light` and `twinkle`.
+Only what differs from the built-in value is written. A token or a key is never in the file, only the path of the file that holds it. More: [docs/setup.md](docs/setup.md).
 
-## Settings
+## Data sources
 
-`s` (or the small gear at the top right) opens the settings panel: every option of the command line on four pages (the clusters, the look, the console, the source), each with a mark for where its value comes from: the built-in value, the settings file, the command line of this run, or a change that is not saved yet. A change is on the running console at once, without a restart: the sky and the typeface change in place, and a cluster that is added, changed or removed opens or closes only its own connections and bodies while the others go on. `save` writes what stands now to the settings file, so the next start without arguments comes up the same way; `revert` goes back to the file's values with this run's command line over them, and `defaults` to the built-in values (the clusters stay).
+Four sources, each optional but the first. Gradient is read as it is; the other three are small HTTP services of your own beside it (a "bridge"). None ships here. `--demo` plays all four from inside the program, through the same parsers.
 
-The order is: built-in values, then the settings file, then the command line. An argument wins for its run and is only kept when you save; clusters named on the command line (`--url ...`) take the place of the saved list for that run, and a source named there (`--url`, `--file`, `--demo`) is the one shown whatever source the file keeps. A console started with no arguments and no settings file opens the panel on the clusters.
+| Source | Flag | Lights up |
+|---|---|---|
+| Gradient API | `--url`, `--token-file` | sun, workers, caches, evaluations, builds, traffic, build logs |
+| Fleet feed | `--fleet-url` | moons, fleet band, queue inspector, activity links, merge queues, cost view, planner rings and console, machine plates, healer, federation |
+| Control server | `--control-url` | `ops` row, controls panel, instance-type panel, resolve view's levers and planner inputs |
+| Event stream | `--events-url` | operator lines in the headline feed, an effect on each body a line names |
 
-The file is `gradjoeng.cfg` in Godot's user data directory: `~/.local/share/godot/app_userdata/gradjoeng/` on Linux (under `$XDG_DATA_HOME` when that is set), `~/Library/Application Support/Godot/app_userdata/gradjoeng/` on macOS, `%APPDATA%\Godot\app_userdata\gradjoeng\` on Windows. It is plain text: `[settings] version`, the options in `[options]` (the sky's in `[sky]`, the tree view in `[view]`) and one `[cluster.N]` section per cluster, in order; only what differs from the built-in value is written, and the file is replaced whole on a save. A token or a dispatch key is never in it: the file keeps the paths of the files that hold them (`token_file`, `dispatch_key_file`), the panel shows a path and a mark for whether a file is there, and a token typed as `--token` is used for its run and never saved. `--print-settings` shows what a start would use, `--no-saved-settings` starts from the command line alone, as before there was a file.
+### Gradient API
 
-In the panel: `Tab` or `1`-`4` change the page, `↑`/`↓` the row, `←`/`→` change a value, `Enter` edits a text (`Enter` takes it, `Esc` leaves it), `p` opens the file picker on a path, `Ctrl+S` saves, `Ctrl+Z` reverts, `Ctrl+0` the defaults; on the clusters `PageUp`/`PageDown` pick a cluster, `n` adds one, `Delete` removes it, `Ctrl+↑`/`Ctrl+↓` move it and `t` opens its connections again (after its token file was written anew, say). `Esc` or `s` closes it. `--splash` is a start of its own and not in the panel.
+Read with `Authorization: Bearer <token>`:
 
-## Demo
+| Request | For |
+|---|---|
+| WebSocket `api/v1/metrics/events?events=...` | the event stream; needs `readSuperuser` |
+| `GET api/v1/board/workers` | workers, names, proxies, CPU load |
+| `GET api/v1/board/network` | throughput |
+| `GET api/v1/board/jobs/dispatched`, `.../pending` | names of evaluations and jobs, what is still active |
+| `GET api/v1/caches` | caches of the key's owner |
+| `GET api/v1/evals/{id}` | what an evaluation builds (not asked with `--hide-private-names`) |
+| `POST api/v1/builds/{build}/log` | the followed build's log, as NDJSON |
 
-`--demo` plays a scene made up in the console itself: nothing is connected to, asked or read, so it runs anywhere, and what it shows goes through the same parsers as a live instance's stream, its API boards, a bridge's fleet feed and its event stream (`src/model/demo_feed.gd` simulates, `src/ingest/demo_source.gd` hands over). The scene lasts a little over six minutes and then starts over with new ids, the fleet back at its floor; it is the same on every run for a seed (`--demo-seed`), and `--demo-speed 2` plays it twice as fast. `--view-only`, `--calm`, `--screen-fx`, `--comets`, `--flat` and `--size` work as ever; there is no control server, so the controls panel says `view only: no control server` (or is not offered with `--view-only`), and a build's log is not followed.
+More: [docs/gradient-api.md](docs/gradient-api.md).
 
-What a loop shows:
+### The fleet feed
 
-- project `atlas` with four tasks; fourteen evaluations in waves 15 to 25 s apart, several in flight at once: small steps that wait for each other, six-core `render` steps, package sets of 70 to 80 builds, packages substituted from two public caches and from the instance's own, a few rebuilt, every output stored in one of the instance's two caches;
-- six `builder` and four `wide` workers the node planner sizes for the work, from a floor of two builders to the caps and back: plans that add and release, a worker started ahead, a type replaced by the other (upgrade and downgrade, twice each or more), a spend ceiling that binds, work without a node, the planner's fallback method, and between them plans that keep the fleet, so the planner's three rings are seen at rest, opening for a solve and going over the plan's three pools at work, each with its ceiling, its horizon and its nodes, with spins and a change of method within a couple of minutes; the plan also sizes the two Slurm partitions as pools of hosts, so its lattice and a second reticle run over the Slurm nodes, with ghosts beside a partition it grows and amber on the nodes a release would take;
-- a Slurm fleet of two partitions (36 `x86` and 18 `arm` nodes) behind three and two dispatching workers, each with its share of the nodes as moons, scaling out in bursts from a few idle nodes and draining again, its jobs fetching, copying, building and uploading, one node lost and back, the queue filling and emptying; an exec worker whose guests run a program for three evaluations; a proxy with a worker behind it; three evaluations read in shards;
-- the healer: four retries for three causes (a cut download, a lost node, an upload that timed out), which spends its hour's budget, a failure it declines, one a rule denies and one its spent budget leaves; ten evaluations pass, three fail, one is aborted;
-- a merge queue whose pull requests are the release and ci evaluations (merged into the wormhole, or turned back), the machines' cost for the cost view (`$`), and the operator's event stream with a line of every class;
-- the machine the server itself runs on, as a plate under it, and the request for another instance type, in the list (`t`): the scene's feed writes the request down and shows it pending, Del takes it back, and the scene's operator carries a request out a minute after it was made (the server then runs on that type).
-
-What it cannot show, for want of something to connect to: a link outage or a slow link, a stale or failing fleet feed, a refused token, a second star system, a control server's state and controls (ARMED, the instance-type panel `v`), a followed build log, and the healer's open breaker.
-
-`--demo federation` plays the same scene with a federated act on top (`src/model/demo_federation.gd`): every host of the scene's fleet runs an instance of its own with its own worker, the dispatcher hands an evaluation to the instance that holds the fewest every few seconds, the instances build, send statistics and push to the dispatcher's cache, wait for and take over each other's builds, and about once a minute one of them drops out of the dispatcher's sight, then catches up. See [Federation](#federation) for what is drawn.
-
-## Live Data
-
-With `--url`, Gradjöng reads:
-
-- `api/v1/metrics/events`: event stream
-- `api/v1/board/workers`: connected workers, their names, the proxy that added them and worker color by CPU load (green-blue-red, unstable at 90%+)
-- `api/v1/board/network`: average worker throughput (`UTIL`)
-- `api/v1/board/jobs/dispatched` and `api/v1/board/jobs/pending`: names of evaluations and exec jobs, the evaluation of a build job or an upload and the evaluations that are still active
-- `api/v1/caches`: caches of the key owner, idle ones included
-- `api/v1/builds/{build}/log` (`POST`): the highlighted build's log, streamed as NDJSON while it runs (a connection with a fleet feed reads it through the feed's bridge instead, below)
-
-## API Key
-
-Set up live view with an API key. Create the key as a Gradient superuser in `Settings -> API Keys`. Set `readSuperuser` on the key and leave out any project or cache pin. Without this permission, Gradjöng can't read the event stream. All Gradjöng requests are read requests, so the key doesn't need `writeSuperuser`. To see the name of a cache, the key needs `viewCache` and the key owner needs membership in that cache. Gradjöng shows other caches by ID. API keys get a single check at startup. Rejected keys make Gradjöng exit and print the missing permissions.
-
-Gradjöng can display cache and protocol traffic only for the connected instance when several server instances run.
-
-## Dots per build
-
-Every build of an evaluation is a dot orbiting it.
-
-An evaluation keeps its orbit around the server while the fleet builds for it; what moves is an activity link: from the evaluation's body to every fleet host (moon, below) with a running scheduler job the feed ties to that evaluation (`evaluations` on the job: the evaluation that dispatched the build it runs, and every evaluation sharing that build), a dashed line in the host's pool colour whose dashes, as long as their gaps and both sized with the host's ring, march from the evaluation to the host a dash length every half second over a faint guide, the line two or three screen pixels wide at any zoom and at the palette's strength (no beam, no bloom), dimmer at rest (dimmer still for a shared build), gone, with a short fade, when the job ends. One evaluation links to every node it builds on at once (its x86 and arm jobs, several builds), several evaluations link to one node when they share its job. Hovering or picking an evaluation lights its links and rings the nodes at their far ends; hovering or selecting a node lights the links of every evaluation building on it and rings those evaluations; an evaluation's card tiles the nodes it builds on (outlined for its own dispatch, plain for a shared build; hover a tile for the jobs and builds) and its facts say `building on: …`, a node's card tiles the evaluations it builds for in their phase colours and its hover and facts list them under `building for:`, a row per evaluation in aligned columns (the pull request's number, the title cut short, the id's first eight characters), six rows and then `+N more`, never one line of names. In the tree the rows carry the same words (`on x86-0, x86-3 +2`, `for 2 evaluations`) and a lit link is a dashed line between the two rows, its dashes marching the same way, shown only while the evaluation or the node is under the pointer or followed, and gone with it (a selection the focus has left lights nothing).
-
-A dot is fully visible while its build is active (queued, building, retrying) and stays once the build has finished, until its output is stored: when the fleet feed reports the build's output in a binary cache of the instance (its `cached` rows, the Gradient database's own record of a signed cached path of the derivation's outputs, polled with the fleet state), the dot, once it has fallen into its evaluation, flies into the binary cache that holds it (the row names the cache; the cache lights up and sparks as it lands) and leaves the scene and the list, while the evaluation's counts stay exact; a substituted build's dot, or one stored in a cache the view does not show, fades out where it is instead. A finished dot whose output is not stored stays until its state changes; a build that becomes active again (a retry) gets its dot back at full strength. A failed dot (failed, dependency failed, timed out, aborted) does not fall in: it fades out in its orbit over a minute in its state's colour and leaves, the counts keeping it. An aborted evaluation loses its unfinished dots at once, whether the abort came as a live transition or from the feed's `evaluations` rows (the status of the recently updated evaluations as the server's database has it, polled with the fleet state: the event stream never repeats an abort, so a view that connected after one would keep those dots in orbit for good), and later queued or building events of it draw nothing; a feed row that shows an evaluation the view holds as active to be finished settles it quietly, without the fanfare of a live transition, and the feed makes no bodies of its own.
-
-## Header
-
-The header is a compact box in the top-left corner titled with the project the connection's fleet feed names (`project`, else its `label`; `Gradjöng` without a feed), with one short row per fact an operator needs at a glance, label and value in two aligned columns: `ops` (`ARMED Ns`, `HOLD`, `ALERT ×N`, shown while a control server reports one of them), the fleet per pool (only with a fleet feed: one tile per host in its state's colour, then `arm  3 up · 2 busy · 1 drained`), `feed` (whether the connection has a fleet feed: `none` for a plain Gradient server, `probing` while the server's `/fleet` is being asked, `waiting` for a feed given by flag that has not answered yet, `live`, or a live feed's own staleness, `fleet stale Ns`), `evals` in flight, the newest evaluation's `builds` (building, queued, failed), `mq` depth and `disk` worst node when a control server reports them, the `link` state and the clock. Hovering the box shows the legend (what a moon shows).
-
-## Star systems
-
-Every `--url` is a connection, and every connection is a star system of its own in the one scene: its sun, its workers, caches, evaluations, moons and fleet band, set apart along one line so no two systems overlap. The sun carries the project's name in large letters above it (the fleet feed's `project`, else its `label`, else the host and port of the URL), so the system is told at a glance; while the link is down the name keeps a status under the sun (`NO SIGNAL`, `RECONNECTING Ns`, `TOKEN REFUSED`) and the whole system dims. One system is current: the camera, the keys, the selection, the list, the control panel and the tree view act on it, and the title card at the top left is its card. With more than one connection the card gets `◀` and `▶` arrows and a pip per system (lit for the current one, red for one that is down): a click on an arrow, or the `,` and `.` keys, moves to the previous or next system; the card slides out the way the arrow points and the new one slides in behind it, and the camera flies to the chosen system over about a second and a half, lifting on the way. In the tree view the switch is immediate, with that system's own rows. With one connection the arrows and pips stay hidden and the view is the one it always was.
-
-## Fleet feed
-
-The fleet feed is asked lean (`?lean=1`) and, once a document is held, with `have=<digest>` (the document's own `digest`): a feed that knows the parameter answers `{unchanged: true, digest, polled_at, stale, error}` in a few bytes while nothing but the clocks changed, and one that does not answers in full as ever. Answers are taken gzipped when the server compresses them. A link whose answers come late but come says `LINK SLOW 3.2s` (the round trip) instead of an outage: RECONNECTING shows only once nothing has arrived for 20 s. A connection has a fleet feed when `--fleet-url` names one, or when the server's own `/fleet` (asked once, with `--url` alone) answers as one (a JSON document with any of the feed's keys, below). A plain Gradient server has none, and then nothing in the scene, the hint strip or the panels refers to a fleet: no moons, activity rings, band, activity links, merge-queue gates or exec hosts, no `b` and `m` keys, the header's `feed` row says `none`, the workers keep their base ring at a dozen and more, and a highlighted build's log comes straight from the API. Every fleet layer is tested absent without a feed and present with one (`tests/test_feed_gate.gd`). A feed given by flag shows its layers at once, waiting for its first answer; a probed one only once it has answered.
-
-With a fleet feed, Gradjöng adds a band along the bottom for the build fleet behind the workers, for example a Slurm cluster. The band is a one-line strip by default: the title, a badge per pool (a disc in the pool's colour and its host count), the fleet's activity ring unrolled into a bar (every host's ring shares summed over its CPUs, left to right in the ring's order with the ring's seams), the running jobs as a puck with the count and the pending ones as a hollow dot with theirs, the jobs started and finished per minute as `+N −N` with a sparkline of the running count, then a `details` toggle and the feed's heartbeat dot; hovering the strip says the counts in words and lists the fleet's arcs with their shares. The host tiles show under the strip only with the details open: `b` cycles the band through strip, details and hidden, and a click on `details` opens or closes the tiles. Every host is a tile, hosts sit in one row per architecture (wrapping onto more rows once the tiles would get too narrow for a name), and a tile is the flat twin of the host's moon in the view (below): the same activity ring around it, drawn from the moon's own shares in the ring's order, colours and seams at the palette's strength (the 2D canvas sees no tonemapper, so the tile and the moon match), the thin pool ring inside it, the moon as a disc in the pool's colour, lit as the moon is lit with its terminator at the moon's phase, dark when drained and cracked when down, the burst of a state change or a landed substitution washing over the ring, a mote per running job on the ring, the host's name beneath and the landed count (`↓5`) at its corner. Hovering a tile is hovering the moon: its activity links light, its ring carries its labels while the pointer rests on it (`building 3/8`, placed around the tile as around the moon; the moon of a selected host keeps its labels, its tile only the marker, so a selected tile never covers its neighbours), and the tooltip shows the host, its state and its CPUs, its arcs with their shares and, when the feed knows, its activity, what the host builds now (`building now:`) or built last (`built last:`) and the evaluations it builds for, so short-lived jobs still leave a trace. A click on a tile selects the host as a click on its moon does (the camera follows the moon, the controls take the host; a second click clears it), the selected tile wears the moons' selection marker (the turning ticks), and a tile at the far end of a lit link wears the link's mark. Hovering a mote shows the job, its host and its elapsed time and, when the feed knows, the derivations the job builds right now (`building now:`) or started last (`last started:`), capped with `+N more`, or `no build running` with the size of the job's log; when nothing builds, the feed's `activity` line says what the job does instead (`copying in: …`, `substituting: …`, `fetching: …`, `waiting for its output`). Every hover is a bounded panel: a list shows one item per row (at most 12, then `+N more`), a long row wraps, and a tooltip never runs past 20 rows. The strip meters jobs started and finished per minute from consecutive polls, and its heartbeat dot blinks on every answer of the feed, with the feed's age in words only while something is wrong; after three missed polls the dot goes grey and the age reads `stale`, and while the feed fails to answer it reads `reconnecting Ns` in red. When the feed itself says its snapshot is old (a bridge keeps its last good poll in service while the controller is slow to answer, and says so with `stale`, `stale_s`, `stale_since` and `last_error`), the status reads `fleet stale Ns` in a calm tone, the header gets a `feed` row with the same words, the tiles and the moons dim to the last known state instead of vanishing, and the feed carries one line when the fleet feed goes stale and one when it is live again, never a line per poll; `feed error` in red is kept for a feed that answers with nothing to show. The band works with `--file` replays too. The band's header also shows the queue at a glance: per partition a small chart of its depth over the last minutes (running jobs in the pool's colour under pending ones in the wait's colour), how many jobs wait and how long the oldest has (`7 ▲12m`, turning red with the wait). `w`, or a click on that strip, opens the queue inspector over the band: a chart per partition, then the keys that filter and sort, each drawn as what it is (its key cap, what it cycles and its values as chips with their counts, the one in force lit: `p` partition, `s` state, `o` sort by the longest wait, the most cpus or the name, `r` the reason jobs are pending for; a click on a chip picks it), and the jobs as rows of one height grouped by partition and state: a stripe in the partition's colour, the state's glyph (a ring while pending, a dot while running), the name whole where it fits (what the job builds, without the scheduler's prefix, the store hash and `.drv`; cut by its middle only when wider than its column, and whole as the scheduler holds it on the card), a bar for how long the job has waited or run, why it is pending as a chip in the reason's own colour, the cpus and the memory it asks for as bars, and its node. A group's heading shows a pip per job. Up/Down (or `j`/`k`) and PageUp/PageDown move, Enter or a click opens the row's card beside the panel (in front of the rows), Esc closes the card and then the panel. Rows ease to their lines as jobs come and go, and a row that changes places fades in at its new line. The feed's `jobs` rows carry the queue's fields when the bridge knows them: `cpus`, `mem_mb`, `reason`, `wait_s` (seconds since submission, until the start for a running job), `submitted` and `priority`; a feed without them still shows the rows, without those parts. A burst of one kind of message from one worker is one traffic line that counts them (`×12`) instead of twelve lines.
-
-The same hosts are moons in the system too: each orbits the Gradient worker that controls its fleet (below), and only a host without one rides a ring per pool (`arch`) around the server, between the evaluation orbits and the worker ring. A draining host is yellow-green and hatched (dashes round its ring, on the moons and on the band's tiles alike), a hue and a pattern apart from the orange of fetching. A moon's size follows its machine's (see Machines), it is lit while a job runs or a build is live on it and dims when idle, its lit fraction is its allocated CPU share (or `disk_pct`, 0-100, when a node carries it), a drained host is a dark moon and a down host a cracked one, and a solid mote circles the moon per running job (past 16 moons on one ring or orbit, only round the busy, hovered and selected moons, the ones that keep their names). Around each moon sits a solid activity ring (no glow, the moon itself is not haloed) that says what the host does: arcs clockwise from the top, one colour per state the host is in (building blue, running green, fetching or substituting orange, copying in purple, uploading pink, waiting for an output slate, idle dark, draining amber, down and failed red), each arc as long as the host's share in that state, a dark seam two pixels wide between arcs, sharp at any zoom. A down host is all red; the running jobs split the allocated share evenly, each in its own colour (a job that builds is building, else its activity, else running); the rest of the ring is idle, or draining on a drained host, so an idle host wears one dark ring. Inside it sits a thin ring in the pool's colour, and a burst of the pool's colour washes over the ring when the host's state changes. The band's header carries the ring's legend (a swatch and a word per state) while the details are open and the window has room, hovering a moon or a tile lists the host's arcs with their shares, and the ring keeps its arcs, muted, in the tree view, where it shrinks to fit its row (never more than 0.42 of the row pitch, the glyph under it smaller still), so neighbouring rows' rings never overlap. A moon in focus (hovered, selected, or highlighted from the list) carries a label on each arc of its ring: the state's word and the arc's share as a count over the host's CPUs (`building 3/8`; a percentage when the feed gives no CPU count), in the arc's colour on a dark pill just outside the ring at the arc's midpoint with a leader to the arc, the labels of neighbouring thin arcs stacked outward so they do not overlap; the labels fade in and out with the focus, size with the ring down to a readable minimum, stay away while the ring is only a few pixels across, and show in the tree view too. A selected host wears the same marker as any picked body (the turning ticks), no halo of its own. Each moon is a shaded world that turns: the hosts of every other pool ring are rocky moons with bowl craters whose rims catch the light, the pools between them icy moons with long ridged cracks, every host with its own surface, the pool's colour in the soil and glowing on the lit limb. Hovering a moon or a mote shows the tile's or the puck's tooltip; a click selects the host (a second click clears it). `m` hides and shows the moons.
-
-Each Slurm fleet orbits the Gradient worker that controls it: a host orbits the worker that dispatches into its partition (the feed's topology), the worker a planet on its ring around the server and the hosts its satellites, in the solar system and in the tree alike; a host moves over from its pool ring in a few seconds. When several workers dispatch into one partition (a second x86 worker, ten of them at scale) they share its hosts evenly, each host keeping its worker by the number at the end of its name (host 7 of two workers orbits the second, host 8 the first; a host without a number takes its turn in name order), so the families hold still as the fleet scales. When the feed names no dispatcher for a partition or pool (an older feed, a partition its configuration does not list), a worker whose name carries the partition's or pool's label as a word (`x86`, `arm`; `aarch64` counts as `arm`; never a worker the feed places itself, nor one named `exec`) stands in as its dispatcher; a partition with no such worker, or whose named worker the view has no body for yet, keeps its pool ring around the server. A worker's orbit is wide and widens with every moon on it, but never takes more than 40% of the distance to the nearest other worker, so the families never touch; and the workers' own ring widens past its base when they crowd it (neighbours keep 26 units between them, room for a family on each side of each), so ten x86 workers with ten nodes each, an arm and a gpu worker lay out as twelve clear families around the server, while a handful of workers keep the base ring. The tiers, from the centre: the server; the evaluations on four lanes at 14 to 21 units with their build dots under one unit out; the pool rings (hosts without a dispatcher) from 26 units out to six inside the workers' ring; the workers at 40 units (or wider) with their dispatched builds on satellites under six units out; each worker's family of moons from 9.5 units out, every moon's motes within twice its size; the caches and the merge-queue gates above. The camera refits to the whole when the ring or the families grow. The camera, the highlight, the list and the facts follow the moon wherever it is: a node's facts name its partition and the worker it orbits and the partition's autoscale numbers, a dispatching worker's facts its partition with the node count (and how many orbit it when it shares the partition) and the same numbers, an exec host's its gate's. The snapshot carries the topology as references to workers (a worker id, the first 8+ characters of one, a worker's name, or a regular expression on the name, case aside) and the gates' numbers per partition and per host:
-
-```json
-{
-  "topology": {"dispatchers": {"batch": {"worker": "^builder-"}}, "exec_hosts": {"host-1": {"worker": "0123456789abcdef"}}},
-  "autoscale": {"slurm": {"known": true, "stale": false, "age_s": 12, "error": "", "entries": {"batch": {"target": 3, "replicas": 3, "busy": 1, "usable": 3, "pending_jobs": 0, "pending_cpus": 0, "need": 1, "min": 0, "max": 12, "hold_target": null, "hold_until": 0, "paused": false, "last_decision": "batch steady"}}},
-                "exec": {"known": false, "stale": false, "age_s": -1, "error": "no state file yet", "entries": {}}}
-}
-```
-
-A reference that matches two workers names none. `known` false, `stale` true or a non-empty `error` is shown with the numbers (or in their place) as `gate: …`; an entry named `gate` is the gate's own heartbeat and is skipped.
-
-The feed is a plain `GET` that answers a JSON snapshot, without authentication, so keep it on localhost or behind a tunnel. A bridge can produce it from `sinfo -N` and `squeue` on the controller:
+One `GET` that answers one JSON document. No authentication: keep it on localhost or behind a tunnel. The least that shows a fleet:
 
 ```json
 {
   "polled_at": "2026-01-01T12:00:00Z",
   "label": "lab",
-  "error": "",
-  "stale": false, "stale_s": 0, "stale_since": "", "last_error": "",
-  "cached": [{"build": "db-42", "derivation": "d-7", "at": "2026-01-01T11:59:00Z", "cache": "main"}],
-  "evaluations": [{"id": "e-1", "status": "aborted", "at": "2026-01-01T11:58:00Z"}],
   "nodes": [{"name": "node-1", "arch": "x86_64", "partition": "batch", "state": "mixed", "cpus_alloc": 8, "cpus_total": 16, "jobs": ["42"]}],
-  "jobs": [{"id": "42", "name": "Nix Build - <hash>-hello-1.0.drv", "partition": "batch", "node": "node-1", "state": "running", "elapsed_s": 125, "user": "ci",
-            "building": ["hello-1.0", "zlib-1.3"], "building_more": 0, "building_kind": "live", "log_bytes": 20480}]
+  "jobs": [{"id": "42", "name": "hello-1.0", "partition": "batch", "node": "node-1", "state": "running", "elapsed_s": 125}]
 }
 ```
 
-The console asks for `<feed>?lean=1`. A feed that honours it answers the same document without the `substitutions` and `cached` lists and with `"lean": true`, and the console then follows the two routes beside it, `GET /substitutions?since=T` and `GET /cached?since=T` (answering `{"rows": [...], "newest": "T", "polled_at": "T"}`: the rows at or after `T` newest first, every row for `""`, `newest` the latest row's time; the substitutions' answer carries `sources` too), asking each time from the `newest` it saw last, so a poll stays small while the lists run to thousands of rows; a feed that ignores the flag is read whole, and a route it does not serve (404) is left alone. `evaluations` rows name the recently updated evaluations with their status (`queued`, `evaluating`, `fetching`, `building`, `waiting`, `completed`, `failed`, `aborted`) and when it last changed. `newest` is an opaque cursor the console echoes back unchanged: a feed may hand out `seq:N`, the order it indexed the rows in, so a row whose time is older than the newest seen still arrives. A substitution row carries `source` and `kind` (`upstream`, `cache`, `store`, or `unresolved`) and may carry `method` (how the feed named the source), `label` (on an `unresolved` row: an identifying label of the feed's own, such as `unresolved <cluster>/<host>/<build>/<hash>`), `host` and `job` (the fleet host whose log showed the copy, and its job), `system` (the derivation's nix system, `x86_64-linux`: where the download lands, above) `worker` and `dispatched_job` (who fetched it, or the worker whose own store had it, `kind` `store`), `signed_by` (the keys on the source's narinfo) and `seq`; `substitutions_unresolved` on the document counts the rows the feed named no source for. The console never shows an "unknown source": every `unresolved` row joins the one `unresolved` beacon, whose hover lists each row's label, and a substituted build the feed has not named within 90 s streaks from that beacon under a `feed/<build>` label until a late row names it.
+Every other top-level key is optional and switches one layer on. Unknown keys are ignored.
 
-A feed that answers with no node at all makes the header's fleet row and the band say `no nodes in the fleet` (with `pools scaled to 0` when the gate's numbers put every partition's target at 0); `waiting for feed` is only for a feed that has not answered yet. `state` may carry Slurm spellings such as `draining` or `idle*`; `arch` groups the rows; `jobs` on a node or `node` on a job links the pucks; `label` names the fleet in the header, and `project` names the project the fleet serves (the sun's name and the title card; `label` stands in without it); a non-empty `error` is shown in red. `building` lists what a job builds, `building_kind` says whether those build now (`live`) or started last (`recent`), `building_more` counts names left out and `log_bytes` is the size of the job's log; a job without `building` only shows its name. A node may carry `building`, `building_kind` and `building_more` the same way for what the host builds or built last. `activity` (free text) and `activity_kind` (`copying`, `substituting`, `fetching`, `waiting`, `error`) on a job or a node describe what happens while nothing builds. `evaluations` on a running job, when the bridge knows, lists the evaluations the job builds for (`[{"id": "e-1", "build": "db-42", "name": "hello-1.0", "shared": false}]`: the evaluation, the derivation build it runs for it and its name, `shared` for an evaluation that shares the build with the one that dispatched it); the console draws the activity links from it, and a job without the field, or with an empty list, links nothing. `merge_queues`, when the bridge serves them, list the GitHub merge queue of every GitHub-connected project, one row each: `project`, `project_display`, `repo` (`owner/name`), `repository`, `branch`, `label`, `tasks` (the tasks that point at the repository), `pr_tasks` (the pull requests the bridge knows a task for, queued or not: the number as a string -> `task`, `task_id`, `task_display` and the task's latest `evaluation`), `known` (read at least once), `total`, `polled_at`, `age_s`, `error`, and `entries` in queue order, each with the pull request (`number`, `title`, `url`, `author`, `branch`, `draft`), the entry (`state`: `QUEUED`, `AWAITING_CHECKS`, `MERGEABLE`, `LOCKED`, `UNMERGEABLE`, and its `word`; `enqueued_at`, `age_s`, `eta_s` (-1 unknown), `jump`, `solo`, `stack` as `2/5`, `head`), its `checks` (`state`, `failed` names, `pending`, `passed`, `total`) and the `task`, `task_id` and `evaluation` the pull request ties to (a task whose name carries the PR number, and its last evaluation); the console joins each entry to the evaluation it stands for by that id, else by the task. `left` lists the entries that left the queue since the bridge's earlier reads (kept ten minutes), each with `number`, `title`, its last `state` and `word`, `position`, `task`, `evaluation`, `left_at`, and what became of the pull request, read from GitHub once it left: `merged` (true only when it was merged), `pr_state` (`merged`, `closed`, `open`, or `unknown` when the read failed, with the `error`), `merged_at`; a ship's fate in the view follows this word alone. Unknown fields are ignored.
-
-## Cost view
-
-`$` shows what things cost, with a fleet feed that carries a `cost` object. Every number is an estimate: the feed's price for a machine's instance type times the time it ran, on the basis the feed names (`list price` by default). It is not a bill: it knows no discounts, no taxes and no data transfer.
-
-- The server stands for the whole cluster: a ring around it split by kind of machine (`x86`, `arm`, `gpu`, `exec`, `system`, and `storage` for the caches), and under it the burn per hour, the money spent today (since local midnight) and in the last 24 hours, a chip per kind, and the basis. Machines that came and went count for the time they ran, as long as the feed still lists them with their `ended_at`.
-- A fleet host wears its machine's price per hour; picked, also the instance type, the capacity type and what the machine cost since it launched. A machine with several hosts splits its price among them.
-- A worker that dispatches into a partition wears that partition's machines as one (their price per hour; picked, how many and what they cost since launch); an exec host its own machine.
-- An evaluation wears the money attributed to it so far; picked, also its share of the burn now. The attribution runs in the console, once a second: each host's price for that second is split equally among the jobs running on it, and a job's share equally among the evaluations it builds for (`jobs[*].evaluations`). A job already running when the console first sees it is charged for its elapsed time at once. A host with no job spends on nobody (idle). So the sum is only as old as the console's run plus that catch-up, and a restart starts it again.
-- A build that is followed wears what was attributed to it. A queued pull request wears its evaluation's money.
-- A cache wears its stored bytes at the feed's storage price, per month; picked, also the bytes.
-- Any other worker the feed names an instance type for wears that machine's price (see Machines: the plates and the cost view share one source).
-- A body nothing is known about wears nothing, never `$0.00`: a machine whose instance type has no price, an evaluation no job named, an exec job, a substituter.
-
-The view follows the fleet while it shows: the numbers are made again from the feed's answer on the frame after it arrives (and three times a second between, for the money that runs up), so a host that starts or stops, a pool that grows or a machine that changes type is in the burn with the next poll, without closing and opening the view; no request is made for it beyond the feed's own. A number never jumps to its new value: it counts there in about a second, tinted green while it falls and orange while it rises (the server's with an arrowhead), and its bar and the server's arcs slide with it. Under the server's chips a row of pips shows the machines running in each kind, one each in the kind's colour (twelve at most, then the count), a pip fading in or out as its machine comes or goes. A machine the feed does not list is not in any of it: a host outside the cluster's own nodes counts only when the feed gives it a `machines` row (with `ended_at` once it stops).
-
-Under each number a bar compares the body's price per hour with the dearest body's. A tag gives way where it would stand on the server's box. In the tree view the same numbers stand in a column beside the rows, the server's with its split as a stacked bar.
-
-```json
-{
-  "cost": {
-    "known": true, "currency": "USD", "basis": "list price", "error": "",
-    "prices": {"instances": {"m8i.4xlarge": 0.84672, "m8g.4xlarge": 0.71808}, "storage_gb_month": 0.023},
-    "machines": [
-      {"group": "builders-x86", "kind": "x86", "instance_type": "m8i.4xlarge", "capacity": "on-demand", "launched_at": 1767225600, "ended_at": 0, "hosts": ["node-1"]},
-      {"group": "system", "kind": "system", "instance_type": "m8g.4xlarge", "capacity": "spot", "launched_at": 1767139200, "ended_at": 1767222000, "hosts": []}
-    ],
-    "caches": [{"name": "main", "stored_bytes": 445602201600, "sent_bytes_24h": 96636764160}]
-  }
-}
-```
-
-`launched_at` and `ended_at` are Unix seconds (`ended_at` 0 while the machine runs), `hosts` the feed's `nodes` that run on the machine, `prices.instances` the price per hour of each instance type in use, `storage_gb_month` the price of a stored GB-month, a cache's `name` the name the server lists it under.
-
-## Node planner
-
-With a fleet feed that carries a `solver` object (the newest plan of the instance's node planner), the planner shows in the solar view, in light only, as a machine at work inside the soft scene: clicks, straight lines, light in steps. Nothing of it flies along a path, and everything shown is something the plan holds.
-
-- **The three rings.** Three hexagons centred on the sun, the sun in the middle of them like a hub in a gear, one for each quantity the planner trades against the others (see [what the planner weighs](#what-the-planner-weighs)): from the sun outward the **nodes** (pink), the **money** the nodes cost an hour (violet) and the **time** within which the work at hand is done (cyan). Each is a hexagon of fine lines with its sides open in the middle (a slot between two short teeth), a pin at each corner and a thin trace inside its sides, which is a gauge (below); the nodes' ring has two traces. Their lines cover what is under them over a dark stroke, so they read through the white a busy sun's streaks add up to; from far away the lines are thinner and the teeth and traces are left out. The ring of the quantity the plan minimises (`objective`: `cost` the money's, `time` the time's) is the heavier one with the longer pins.
-  - **At rest** (the last plan keeps the fleet as it is and its solve is over) all three lie in the plane of the orbits, one inside the other, parallel with the system from every camera, with the dial's marks and the ceiling's ring in the same plane (`--solver-dial facing` turns that plane to face the viewer instead), and they are still: once the rings that were out are back in the plane (one a click) and a spin that waited is made, nothing of them turns, clicks, breathes or blinks until the next plan (a ring that is bound is steady in the bound's amber), and with a feed that has no planner nothing clicks at all.
-  - **At work** (for 2.4 s after a plan with a new `planned_at` lands, and for as long as the plan changes the fleet) every move of a ring is a number of the plan's. The rings go over the plan's pools in the feed's order (`pools`: the workers, then each pool of hosts; a plan without pools is one), three clicks a pool, and in a pool's clicks they take that pool's readings one after the other:
-    - the **money's ring** stands out of the plane by the pool's planned spend as a share of its spend ceiling (`planned_per_hour` of `ceiling_per_hour`): in the plane for nothing, upright for all of it, in six clicks of a quarter turn between;
-    - a click later the **time's ring** stands out the other way by the plan's horizon as a share of the target (`horizon_secs`; the target is the horizon of the plan for the least cost: the plan's own under `objective: cost`, else `other_horizon_secs`): upright when the plan takes the whole target, which is where it stops;
-    - then the **nodes' ring**, which stays in the plane where the nodes are, turns one to three clicks by how much of the pool the plan moves (`add` and `release` against `nodes_now`), and not at all for a pool the plan keeps as it is or whose work has no node.
-
-    A ring that leaves the plane stops on the nearest place with a corner on its axis; the money's ring turns about one axis of the system and the time's about the other, so the three stand about three axes square to each other, and nothing follows the camera. A ring whose reading is what it already shows makes no move: with pools that weigh the same and a plan that moves nothing, nothing moves. The dial's marks are shared out among the pools, and the marks of the pool whose turn it is stand out, longer and brighter. A reading the feed does not carry stands an eighth of a turn out. When the plan keeps the fleet again and its solve is over the rings go back into the plane, one a click.
-  - **The traces are gauges** of the pool whose turn it is (the first pool at rest): from the ring's first corner on, a trace is whole and bright for its share of the way round and broken and dim for the rest, with a stop across it at the first corner, where the whole would end. The money's trace is the planned spend of the ceiling, with a white mark where the spend is now (`actual_per_hour`); the time's is the horizon of the target; the nodes' two are the nodes that hold work (`held`) and the nodes the plan keeps, of the nodes there are. A trace without a reading is broken all the way round.
-  - **The numbers.** A ring's corners count its quantity for the pool whose turn it is: the first corner, where the trace would end, the whole (the money's ring the pool's spend ceiling, the time's the target, the nodes' the nodes there are, or 100% where the plan says how full it packs them), and each corner after it a sixth more from nothing. Where the plan's own value is on the ring's trace (the planned spend, the horizon, the nodes that hold work or the share of their CPU time) four corner brackets stand round the trace in the ring's plane: what the ring selects. The numbers themselves are written on the screen, not in the scene, so they keep one readable size at every zoom and no streak runs over them: each on a small dark plate in its ring's tone. The three chosen values always show, said with what they are (`$2.12/h`, `64s`, `68% cpu` or `5 nodes`), each plate edged in its ring's tone and pinned to the value's own place on its ring: it stands a short stub out from that place, on the line from the sun's middle through it, joined to it by a thin leader in the tone, so the plate goes round, tips and spins with its ring and is still when the ring is. A plate that would stand on another plate, on the sun, on the server's plate or on a panel moves further out along its own line, never to another place. From near, where the rings are large enough to carry them, the corners' numbers come in (`$13`, `100s`, `17%`; on a ring that counts nodes only where a whole number falls), each pinned just outside its corner the same way, and one that would meet another plate is left out. A plate is where its ring and the camera put it: nothing of the numbers moves by itself, at rest or with `--calm`; a ring whose numbers the feed does not carry has none.
-  - **Bounds.** A ring whose quantity is bound in any pool shows in amber, blinking: the money's while a spend ceiling binds (`ceiling_binds`), the nodes' while work has no node (`unplaced`). The time's ring also stands off in steps (it grows a little in its own plane) by how far the plans under the two objectives stand apart.
-  - **Spins.** Apart from the slow turn in clicks and from the turn of a ring's plane, a ring is spun in its own plane about its own middle, like a wheel: fast at first, slower to a little past its place and back onto it, a whole number of the hexagon's sides, in the plane or out of it, one ring at a time. A spin says that a pool's number changed between two plans: the money's ring for its planned spend, the time's for its horizon, the nodes' for the nodes it plans. It needs 3% of the larger number and is the longer the further apart (one side, half a turn, a whole turn, two), on for a number that grew and back for one that shrank; it takes a click of that pool's turn alone. A bound ring is not spun.
-  - **Events.** A plan whose `method` is not the last plan's (`exact`, or the fallback) spins the three rings one after the other (two turns, a turn back, a turn) before anything else moves. Every third plan in a row that keeps the fleet and weighs the same numbers as the one before (the planner has settled) stops all three with their corners in one line for two clicks. In the clicks of a pool whose plans under the two objectives differ in cost (`other_per_hour`), the money's ring and the time's move in one click instead of one after the other.
-  - `--screen-fx` scales how far the rings leave the plane: all the way round from the default up, a rocking to that share of a quarter turn under it, and with `--calm` they stay in the plane and stand, without the clicks and the spins, and the reticles stand (below; the traces show one pool's readings, the next pool's with each new plan).
-- **The instance types** are small square tokens on a ring round the dial, the dearer the larger (`price_per_hour`), each with a pip per node (kept, released in amber, added in green).
-- **The node under assessment.** One reticle of four corner brackets goes round the planned workers one at a time, 1.3 s each and 2.3 s on one the plan releases or that holds work, and out of turn to a worker whose word changed since the plan before. It snaps shut on the worker, a scan line crosses it and a column of eight marks fills in steps; when full the brackets take the plan's word for the node (kept, released in amber, started ahead in green), and a bar over them says it holds work. While a worker is under the reticle its connections are there, whole and bright: its spoke to the sun and its chords to the neighbours on the ring (the next and the one after, either side). They are gone the moment the reticle moves on; the rest of the lattice stays faint.
-- **Upgrades and downgrades.** A plan that releases every node of one type and adds another type replaces the one by the other: every released worker of the replaced type that has a body in sight wears a stack of chevrons beside it, pointing up when the added type is the dearer and down when it is the cheaper: one under 1.5 times the price, two under 2.5 times, three beyond. The types are compared by `price_per_hour`, the only measure of their size the plan carries. Only a pairing without doubt is shown: one released type (with any number of added ones) or one added type (with any number of released ones); the plan does not say a type's architecture, so that is not checked. Nothing else wears them: not a count of a type that moves, not a node that starts or stops by itself, and never a place without a body.
-- **The work to place** (`work`: classes of jobs by architecture, CPUs, memory and seconds) is packets, one per job and six at most (the rest of the work is a bar of one to four marks at the dial: up to 10 more jobs, up to 50, up to 200, beyond), sized by the job's CPUs. A packet stands by the token of the type the plan places it on (the types take the packets by their `jobs`); then a straight line to a worker of that type is there for a beat (three such lines at once at most) and the packet stands at the worker, a small square facing the eye in a slot under the frame the reticle would draw round that worker (every mark on a worker is centred on its body and faces the eye); then it is gone until its next turn. A job the plan found no node for (`unplaced_work`) blinks amber at the dial.
-- **The spend ceiling** is a segmented amber ring round the dial that blinks while it binds the plan (`ceiling_binds`).
-- **A solve** (a plan with a new `planned_at`): light runs out along the workers' links and the faint lattice between the planned workers lights and settles. A plan that keeps everything is fainter.
-- **What the plan changes** stays in sight until a plan undoes it: a worker it releases (`nodes[].release`) wears amber (a turning dashed ring, rings that leave it, motes that rise), a node it adds (`types[].add`) is a ghost hovering over the widest gap in the workers' ring (12 at most), a worker started ahead of the queue (`nodes[].ahead`) wears a thin green ring, and a still arc joins each released worker to a ghost (to the sun when the plan adds nothing, the sun to a ghost no released worker feeds).
-- **Pools of hosts.** A plan that also counts the fleet's hosts (`pools`: a row per pool, the ones with an `architecture` being hosts of the feed's `nodes` of that architecture, e.g. the build nodes of a cluster one pool per architecture) is shown on those hosts as on the workers, by the same lattice. The hosts that share a ring (the moons on one shell round their dispatching worker, or on their pool's ring round the sun) are joined like the workers on theirs: each to its neighbour and to the one after from five hosts on a ring, to its neighbour from three, faint at rest. A second reticle goes round the hosts of the pools, a second each (two on one the plan would release) and out of turn to a host whose release changed, with the scan line and the readout of a worker's; while a host is under it its connections are there, whole and bright: one line to the sun and one to each neighbour on its ring (the next and the one after, either side), and they are gone the moment the reticle moves on. A pool the plan shrinks (`release`) marks the hosts the release would take in amber, each with chevrons pointing down beside it; a pool the plan grows (`add`) has a ghost per added node beside its hosts (six at most; just outside the ring of the pool's hosts round a dispatching worker, the ghosts taking those workers in turn, so an added node waits where it would join), the first with chevrons pointing up: one chevron for under a quarter of the pool's nodes, two for under three quarters, three beyond. A pool the plan keeps shows the lattice and the reticle only: a host that starts or stops by itself wears nothing. The marks of a release or an addition are dimmer while the plan is advice only and whole once the server sets the pool's autoscaler by it (`acting`). The faint lattice between the hosts follows `--screen-fx` (whole from the default up, none with `--calm`, where no reticle goes round either: each stands on one node, shut, with every mark of its readout lit and without its scan line, whether the screen was still from the start or made still while a reticle was out, and it steps to a node whose word changes, once; the marks of a release or an addition stay).
-
-The planner says a line when something of the plan changes, never a line per plan (on the console's message screen, see [the console](#the-planners-console); in the event feed while the console is switched off): the first plan seen and every plan that differs from the last one told (`solver  plan  keep 9 · release 2 · add 0   $58 → $49/h`, at most one every two minutes), a replacement the plan decides (`solver  resize  <type> → <type>  upgrade`), the spend ceiling starting or ceasing to bind, work without a node appearing or clearing, the method changing, and the planner leaving the feed or coming back.
-
-Switched off for now, until each is seen to be safe and in place from every camera: the solve's flash, the arcs, the instance types' tokens and the packets with their lines. No part is brighter than a fixed cap, a solve's flash included, and every line is between 1.5 and about 3 pixels wide wherever it is seen from (each end by its own distance to the eye), so the planner stays thin coloured lines in a large system seen from far away and from a camera close to the sun alike. Nothing is drawn in the tree view, for a feed without `solver`, or with `"known": false`.
-
-```json
-{
-  "solver": {
-    "known": true, "planned_at": "2026-01-01T00:00:30Z", "method": "exact", "objective": "cost", "mode": "observe",
-    "actual_per_hour": 12.4, "planned_per_hour": 9.1, "ceiling_binds": false, "horizon_secs": 600.0, "unplaced": 0,
-    "types": [{"instance_type": "m8i.4xlarge", "existing": 3, "keep": 2, "add": 0, "release": 1, "held": 2, "jobs": 2.0, "price_per_hour": 0.85},
-              {"instance_type": "m8g.4xlarge", "existing": 0, "keep": 0, "add": 2, "release": 0, "held": 0, "jobs": 1.0, "price_per_hour": 0.72}],
-    "nodes": [{"worker_id": "0d1f...", "instance_type": "m8i.4xlarge", "release": true, "ahead": false, "holds_work": false, "ready": true}],
-    "work": [{"architecture": "x86_64-linux", "cpus_milli": 1000, "memory_mb": 2048, "secs": 51.0, "jobs": 3}],
-    "unplaced_work": [],
-    "other": {"objective": "time", "planned_per_hour": 14.0, "horizon_secs": 64.0, "types": [{"instance_type": "m8i.4xlarge", "keep": 3, "add": 1, "release": 0, "jobs": 3.0}]},
-    "ceiling_per_hour": 40.0,
-    "pools": [{"name": "workers", "nodes_now": 3, "nodes_planned": 4, "add": 2, "release": 1, "actual_per_hour": 12.4, "planned_per_hour": 9.1,
-               "objective": "cost", "method": "exact", "ceiling_per_hour": 34.7, "ceiling_binds": false, "horizon_secs": 600.0, "other_horizon_secs": 64.0, "other_per_hour": 14.0,
-               "held": 2, "jobs": 3, "unplaced": 0},
-              {"name": "slurm/x86_64-linux", "architecture": "x86_64-linux", "instance_type": "m8i.4xlarge", "queued": 0, "running": 5, "nodes_now": 6, "nodes_planned": 5, "add": 0, "release": 1,
-               "actual_per_hour": 6.4, "planned_per_hour": 5.3, "acting": false, "wrote": false,
-               "objective": "cost", "method": "exact", "ceiling_per_hour": 30.9, "ceiling_binds": false, "horizon_secs": 300.0, "other_horizon_secs": 120.0, "other_per_hour": 6.4,
-               "held": 5, "jobs": 5, "demand": 5, "replicas": 6, "unplaced": 0, "boot_secs": 150.0, "idle_release_secs": 300.0, "window_secs": 120.0}],
-    "considered": {"workers": {"cpu": 0.41, "memory": 0.63, "binding": "time", "horizons": [{"secs": 600.0, "per_hour": 9.1, "feasible": true}]}}
-  }
-}
-```
-
-What is the plan's and what is the picture's: the plan says which type a class of work goes on and how many jobs, not which node takes which job, so a packet's type is the plan's and the worker of that type it stands at is the picture's (the packets go round the type's kept workers); the order the reticle goes round the nodes is the picture's too. Of a pool of hosts the plan says how many nodes it has, adds and releases, not which: the hosts marked for a release are the picture's (hosts of the pool without a running job, the last-numbered first, never one that runs a job), and so are the places of a pool's ghosts. `nodes[].worker_id` is the Gradient worker's id (the body the marks are drawn on; a node without a worker body is not drawn), `method` `exact` or the planner's fallback (the rings and the lattice turn warmer for a fallback), `horizon_secs` the seconds within which the plan has the work at hand done (its own and, in `other`, the other objective's). Everything but `known` and `planned_at` is optional: a feed with only the nodes and the types shows the rings, the tokens and the reticle.
-
-### What the planner weighs
-
-The planner sizes the fleet for the work at hand: per instance type how many nodes to start and how many of the existing ones to keep, with the jobs of each class of work (an architecture, CPUs, memory, expected seconds) counted onto the types, for a horizon within which all of that work is to be done. Every plan is a trade between three quantities, and those are the three rings:
-
-| Quantity | In the plan | In the feed | Drawn as |
-| --- | --- | --- | --- |
-| Money | the price per hour of the nodes it starts and keeps: what a plan for the least cost minimises, and what the spend ceiling limits | `pools[].planned_per_hour`, `actual_per_hour`, `ceiling_per_hour`, `ceiling_binds`, `other_per_hour`; `ceiling_per_hour` for all nodes together | the money's ring: how far it stands out of the plane and its trace are the planned spend of the ceiling, the white mark the spend now; amber while a ceiling binds; a spin when the planned spend changes; heavier for `objective: cost` |
-| Time | the horizon: the target, or the longest chain of jobs and some slack; what a plan for the least time shortens as far as the ceiling allows | `pools[].horizon_secs`, `other_horizon_secs`, `objective`, `boot_secs`, `idle_release_secs`, `window_secs` | the time's ring: how far it stands out and its trace are the horizon of the target, upright at the whole target; a spin when the horizon changes; heavier for `objective: time` |
-| Nodes | the counts per instance type (added, kept, released; a node that holds work is kept) and the work packed into them | `pools[].nodes_now`, `add`, `release`, `held`, `jobs`, `demand`, `replicas`, `unplaced`; `types[]`, `nodes[]` | the nodes' ring: its clicks are the share of the pool the plan moves, its traces the nodes that hold work and the nodes kept; amber while work has no node; a spin when the planned nodes change |
-
-The rest of what a plan says shows beside the rings: the method (`method`: the rings' tone, and the spins of a change of method), the single nodes, the instance types and the classes of work (the reticle, the marks on the bodies and the lists above), whether the server sets a pool's autoscaler by the plan (`acting`, `wrote`: the strength of that pool's marks). What is left of the picture's own: the order of the three rings in a pool's clicks, the breath of the lattice's light while the planner works, and which hosts wear a pool's release.
-
-What the plan does not say today the rings cannot show: the amount by which a bound is missed or met (a ceiling binds or it does not), how full the nodes are packed, and what else the planner tried. A plan may say it in a `considered` section, per pool by name, and then it is drawn: the shares of the planned nodes' CPU time and memory time the work takes (`cpu`, `memory`, 0 to 1) are the nodes' two traces, the horizons tried (`horizons`: `[{secs, per_hour, feasible}]`) are marks on the time's trace, and the bound that holds the plan (`binding`: `ceiling`, `time`, `capacity`) is a word in the readings. A feed without the section loses nothing else; `--demo` makes one up for its workers.
-
-### The planner's console
-
-With a plan in the feed, a block of eight small data screens stands at the top right under the controls' tab, in two rows of four: each screen one flat colour with a three-letter label, cutting from page to page like a bank of readout films. A screen's first page is its label card (the label large, one figure small above it); the others are readouts: bars, plots over the plans seen this session, tables of figures, a grid of nodes. Nothing eases or scrolls, and nothing moves while the planner is not at work. When a plan with a new `planned_at` lands, each screen, 0.15 s after the one before it:
-
-1. **cuts** to its next page: from the page after the one it showed, the first that holds something the plan changed, and the page after when none does;
-2. **builds** the page in four hard steps of 0.15 s, as a readout film would: a table's rows from the top, bars filling, a plot drawn from the left, the nodes' cells a share at a time, the label card's letters one by one, and the figures counting up to their values;
-3. **points at what the plan changed** on that page, one thing after the other in the page's order, four at most, 0.45 s each: a reticle (a bracket at each corner of the thing and hairlines crossing at it: across the whole screen on a plot, as short marks at the screen's edges on a page of figures, so no figure is struck out) jumps to the thing and holds, and the thing itself shows in inverse for two blinks of a tenth of a second; a thin line stays under every changed thing after its turn, in the ink it is written in (under the name of a changed row);
-4. **stands still** until the next plan, with those lines. All of it is over within four seconds of the plan.
-
-What counts as changed is told by comparing the plan with the plan before, number by number: a pool's planned spend, spend now, ceiling and whether it binds, its horizon, target and boot time, its nodes, additions and releases, its objective, method and solve time, its jobs and its autoscaler's numbers, a type's counts, a node's word, a class of work's seconds and jobs, the trace's best, bound, gap and nodes; an autoscaler the plan wrote counts each time, and so does a line said since the plan (a bar in its margin). A number only one of the two plans carries is no change, and the first plan seen changes nothing. A plan that changes nothing on a screen gets no reticle there. The whole-screen inverse flash stays for the plans that change a screen for the better (below). `p` switches the console off and on.
-
-Every figure on a page is a number of the feed's `solver` object; a page whose numbers the feed does not carry is left out, and a screen without a page is dark with its label dim. A system whose fleet feed carries no plan at all (a cluster without a planner, beside one that has it) keeps the console's place with an unlit strip: the planner's hexagon struck through, then the eight labels dim on dark chips, with `no planner` under the pointer; it becomes the block when a plan lands, and `p` hides it as it hides the block. The three screens of the quantities a plan trades wear the colours of their rings, so the console and the rings read as one instrument. Pools are named by three letters of the last part of their name (`workers`: `WOR`, `slurm/x86_64-linux`: `X86`); a screen shows four pools, types or classes at most.
-
-| Screen | Pages | From the feed |
-| --- | --- | --- |
-| `MNY` (violet) | card: the pools' planned spend together; per pool a bar of the planned spend of its ceiling with a white stroke at the spend now (a broken line for a pool without a ceiling); the planned spend and the spend now over the plans seen, with the ceiling as a broken line; the figures now, planned and ceiling | `pools[].planned_per_hour`, `actual_per_hour`, `ceiling_per_hour`, `ceiling_binds`; `ceiling_per_hour`; `planned_at` |
-| `TIM` (cyan) | card: the longest horizon; per pool a bar of the horizon of its target; each pool's horizon over the plans seen; the seconds of horizon, target and boot | `pools[].horizon_secs`, `other_horizon_secs`, `objective`, `boot_secs` |
-| `NOD` (pink) | card: the nodes added and released; per instance type a square in the type's tone (the one its plate wears) with the nodes kept, added and released; per pool a cell per node, kept solid, released an amber outline, added green; a cell per node of the plan, solid where it holds work, amber and crossed where it is released, green where it was started ahead | `types[]`, `pools[].nodes_now`, `add`, `release`, `nodes[]` |
-| `MTH` (blue) | card: the method; per pool the objective, the method (a fallback in amber) and the milliseconds of its solve, or the bound that holds the plan; per pool priced under both objectives a plot of spend against seconds: the plan a solid square, the other objective's plan a hollow one, the horizons tried as crosses (amber for one without a fleet); with a `trace` (below) the plans the solver held one after the other as steps with the bound as a broken line, and the best, the bound, the gap and the nodes explored | `method`, `pools[].objective`, `method`, `solve_millis`, `horizon_secs`, `planned_per_hour`, `other_horizon_secs`, `other_per_hour`; `considered`; `trace` |
-| `DMD` (green) | card: the jobs to place; per pool a bar of its jobs (amber with work without a node); per pool with an autoscaler the jobs running and queued, what the autoscaler asks for and has; the classes of work by CPUs, memory, seconds and jobs (amber without a node); per pool that says `acting` a lamp for whether the server sets its autoscaler by the plan, a lamp for whether this plan wrote it, and its nodes now and planned; the last write seen this session per pool: the plan's time of day and the nodes | `pools[].jobs`, `unplaced`, `running`, `queued`, `demand`, `replicas`, `acting`, `wrote`, `nodes_now`, `nodes_planned`; `work[]`, `unplaced_work[]`; `planned_at` |
-| `PRF` (teal) | how well the planner does its job (below): card: the verdict; the four measures as bands; the wait over the last hours; the money's figures; per pool the nodes idle and short; the solver's own health | `performance` (below); without it what the plan itself says, marked `~` |
-| `MSG` (black) | card: how many lines; the planner's newest lines in their short forms (below), newest first, each with its state's mark and in its tone: whole messages only, as many of the newest six as have room | the lines above, and the lines of the event stream tagged `planner` or `solver` |
-| `TGT` (wine) | card: the nodes of the plan; the node under each reticle of the scene, at the same moment (below) | the reticles of the scene; `nodes[]`, `pools[]`, and what the feed says of the body |
-
-- **Amber.** A screen whose quantity is bound is amber for as long as it is, like its ring: `MNY` while a spend ceiling binds a pool, `NOD` while work has no node.
-- **A flash.** A screen shows in inverse for a third of a second when a plan changes it for the better against the plan before: `MNY` for a lower planned spend, `TIM` for a shorter horizon in a pool and a longer one in none, `NOD` for less work without a node, `MTH` for the exact method after a fallback; `DMD` flashes for a plan that wrote an autoscaler.
-- **The node under the reticle.** `TGT` follows the scene, not the plans: it shows, at every moment, the body each of the planner's reticles is on (the one that goes round the planned workers and the one that goes round the hosts of the pools), a block each, read from the reticles' own state, so the screen and the scene step at the same instant and in the same order. A block is drawn like the other screens, in flat strokes of the screen's one ink: a square for the body inside a small reticle of corner brackets that closes on it as the scene's does, the body's name (cut with an ellipsis before it could reach the word), and, from the moment the scene's brackets show it, the plan's word for the body: `KEEP`, `HOLDS`, `RELEASE` in the plan's amber, `AHEAD` in green; under them the type, the pool, and the load the feed says (a worker's cpu and its jobs of those it takes at once, a host's cpus allocated of its cpus and its running jobs), with the eight marks of the readout filling as they do round the body; and a row of marks for the reticle's round, the body's own one tall (its place in the round). While no reticle is out (no planned node in sight) the screen keeps its card and stands still; with `--calm` the reticles stand on their nodes and the screen with them.
-- **How well it does.** A feed may measure the planner in `solver.performance`, and `PRF` shows it. Every measure stands in one of three ways, and so does everything drawn of it (its name, its band or bar, its figure): **well** is steady green; **badly** is red and flashes, between the full red and a paler one by turns (two flat levels, a third of a second each, so the figure is never gone; steady red with `--calm`); and with **nothing to judge by** (no number, or nothing was asked of the planner) it keeps the screen's plain ink, as `--` where there is no number: nothing is filled in, a measure is never green for want of a number and never red without one. The card's verdict follows the worst.
-
-  ```json
-  "performance": {
-    "window_secs": 3600,
-    "wait":  {"target_secs": 600, "p50_secs": 60, "p95_secs": 300, "jobs": 180, "history_secs": 21600, "history": [{"at": "2026-01-01T00:00:00Z", "p95_secs": 200}]},
-    "money": {"actual_per_hour": 40.0, "ceiling_per_hour": 100.0, "oracle_per_hour": 32.0},
-    "fit":   {"pools": [{"name": "workers", "busy": 4, "idle": 1, "short": 0}], "overruled": 3, "plans": 120},
-    "solve": {"millis": 40, "limit_millis": 5000, "gap": 0.0, "age_secs": 12, "shares": {"optimal": 0.9, "limit": 0.05, "greedy": 0.05, "fallback": 0.0}}
-  }
-  ```
-
-  - `wait`: the seconds jobs waited for a node over the window (the median and the 95th percentile) against the target, with the 95th percentile over the last hours. The band runs to twice the target with marks at the target and a stroke at the median. Well within the target, badly over it; not judged when no job waited in the window (`jobs` 0).
-  - `money`: what the nodes cost an hour, the ceiling, and the least that would have done the same work (`oracle_per_hour`: the hours the nodes held work, at their price). The share of the spend over that least is the waste, the band's figure, with the dollars an hour it comes to beside it (`76% $7.6/H`), so a large share of a small spend reads as what it is. Badly when the spend is over its ceiling, or when more than half of it is waste and the idle nodes, one spare node a pool allowed, outnumber the nodes at work (on the waste alone without the fit's counts); else well. Not judged when no work was done at all: an idle fleet standing on its floor wastes nothing the planner could save, so it is not red.
-  - `fit`: per pool the nodes at work, the nodes that stood idle and the nodes it was short of for queued work, as bars from a middle line (idle to the right in the screen's ink, short to the left in red), with the plans something else had to overrule (`overruled`). Badly when a pool is short, else well; idle nodes alone are not a fault here (they show in the money).
-  - `solve`: the solver's own health: the milliseconds of a plan against its limit, the gap, the plan's age, the shares of the plans that were proven best (green), stopped at the time limit, greedy, or made without the solver (red), and what the solver earned over the greedy answer (`beat_greedy`: `{"plans": 16, "differed": 3, "saved_per_hour": 1.5}`: of the plans whose solve said both, how many ended off the greedy answer, and what that saves an hour), which is the part's headline (`OWN:GREEDY 3:13`: 3 plans ended on the solver's own answer, 13 on the greedy one; `SAVED $1.50/H`; the `SLV` band carries the same `3:13`). Badly when a solve takes its whole limit or any plan of the window stopped at the limit or was made without the solver; well when the solver earned something (plans off the greedy answer that saved money); else not judged: a solver whose plans all match the greedy ones is at no fault, it only earns nothing.
-  - **Without the section** (or without a part of it) the screen is not dark: the console works out what a plan itself says and marks each such measure with `~` after its name. A worked-out measure is shown and judged by nothing: it is never green and never red, and it never drives the verdict (the card says `NO DATA~` until the feed measures something): `MNY~` is what the pools cost an hour now against the ceiling for all nodes (no waste: a plan does not say the least that would have done the work); `FIT~` is per pool the nodes that hold work, the nodes the plan releases as idle and the nodes it adds while work waits as short; `SLV~` is the solve's milliseconds (the server's `solve` object where the feed passes it on, with its time limit and gap, else the most among `pools[].solve_millis`), the plan's age by the clock and the shares of the plans seen this session that were exact or not. The wait cannot be worked out of a plan and stays `--`. A part the feed does measure takes the place of the worked-out one.
-  - The verdict on the card follows the worst: `SLOW` when the wait stands badly (`WAIT`) or the fit does (`FIT`); else `COSTLY` when the money does (`MNY`); else `STUCK` when the solver's health does (`SLV`): each in flashing red; `WELL` in steady green when nothing stands badly and the wait, the money or the fit stands well; else `NO DATA`. In the strip the screen's label is red, flashing, while anything stands badly. `--demo` makes the section up from its own plan (the wait is its plan's horizon).
-- **Messages.** On `MSG` every line is the planner's, so it stands there without its tag and in a short form: the plan as signed counts and the spend it moves (`plan =9 +0 -2 $58→$49`: nodes kept, added, released), a replacement as `<type> → <type> up` or `down`, `ceiling binds` and `ceiling free`, `3 jobs no node` and `all placed`, `greedy → exact`, `feed gone` and `feed back`; a line of the event stream is shown as it is, without its tag. Before each line stands a flat mark of its state in its ink: a full square for good news, a hollow one for a warning, a square with a core for bad news, a short stroke for the rest. A line longer than the screen is wide folds at its spaces, and a message is never shown in part: the newest stand whole, in order, down to the first that has no room for all of its lines; that one and the older ones wait (in the grid as in the block: the screens are the same size there, only drawn larger). Only a single message longer than the whole screen is cut, and it ends in `…` to say so.
-- **The trace.** A feed may say how the solve went in `solver.trace`: `{"pool": "workers", "incumbents": [{"millis": 0, "per_hour": 14.0}, {"millis": 250, "per_hour": 9.1}], "bound": 8.8, "gap": 0.033, "nodes": 120}` (the plans the solver held in the order it found them, the best a plan can cost, how far the last plan stands over it as a share, the nodes of the search it explored). Each part is drawn when it is there. `--demo` makes one up from its own plan (from the dearer of the fleet as it is and the plan down to the plan in even steps; the bound is its plan for the least cost).
-- **Type and tables.** The console's text is the client's face in its narrow set, 85% of the face's width (see [Typeface](#typeface)); where that set is not in use (`--font-width regular`, or its files are missing) the screens narrow the regular face to the same width as they draw, since their tables are laid out for it. In a table the figures keep their columns: each column is as wide as its widest figure, with a gap before it, and the head stands over the same columns; the names have the room that is left, and a name longer than that is cut with an ellipsis (`c7i.metal…`), so a long type name or a count of three digits never runs into its neighbour.
-- **Room.** The block never stands on the header or a panel: in a window so small that the view is drawn under 85% of its size (it lays out 1152 wide and is scaled to the window: under about 980 pixels wide or 550 high), or with the controls panel open or too little room beside the header or the list, it is a strip of the eight labels in their colours (amber, inverse and dim as the screens would be), and with no room for that it is gone. Names and plates in the view keep clear of it as of any panel. It shows in the tree view too.
-- **The whole bank at once.** A press on the console (the block or the strip) opens the grid: every page of every screen at once, each as large as the window allows (up to three times the block's size), over a dark sheet across the window, in the screens' own order, a dark screen as its one dim tile. The grid is as live as the block: the same numbers at the same moment, each page whole with the line under what the last plan changed, a white frame round the page its screen shows in the block right now, and `PRF`'s red flashing as it does there (steady with `--calm`); nothing builds or points in the grid. A press anywhere, or `Esc`, closes it. Closed, it takes no press: a click beside the console goes to the scene as before.
-- `--calm` stills it further: the screens cut all at once as a plan lands, whole, with the line under every changed thing and one reticle on the first of them; nothing builds, blinks, steps or flashes. In the strip, the label of a screen with a change blinks once and is underlined.
-- A new body's pill keeps clear of the console as of another pill.
-
-## Dispatch server
-
-With a fleet feed that carries a `dispatch` object, the server (the sun) wears the machine the Gradient server itself runs on, as a small plate under it: a chip glyph and the instance type, a pip per vcpu and the memory as a bar against the largest type it could run on. With the camera near the server or the pointer on the plate it opens up: the price per hour and the numbers beside the pips and the bar; resting the pointer on it adds the node, its node group, architecture, capacity type and zone. The server's card in the controls panel carries the same machine: the types it could run on as badges (the one in use in the accent, cheaper ones green, dearer ones amber), and its vcpus, memory and price as bars; the tree's row and the hover lines say it in a few words.
-
-`t` (or a click on the plate, or on a type badge of the card) opens the [list](#list) with the keys on the server's line there, unfolded into a row for every type it could run on: a mark (a green dot on the current type, an amber diamond on the one asked for), the chip every body of that type wears, the type, its vcpus and memory as a bar and a number, its price per hour and the change against the current type (green when cheaper, amber when dearer). `↑`/`↓` (`j`/`k`) move, Enter arms the row and Enter again (or a click on the row, then on `request`) sends a **request**: `POST <feed>/dispatch/request` with `{"type": "..."}`, a route beside the fleet feed. The feed only writes the request down and serves it back as `requested`; nothing in this console, and nothing the feed is asked to do, resizes or restarts a server. A request shows as pending everywhere the machine does: the type asked for in amber after an arrow, the pips and the memory it would add (or give up) as outlines, a turning arc, the plate's edge pulsing, the badge outlined and an `ask` row on the card, and in the list the row framed in amber with a line under the rows that says from which type to which, what it changes per hour, how long ago and by whom (`here` for this console, the feed's `requested.by` when it names one). It stays until Del there (or a click on `cancel`) takes it back (`POST <feed>/dispatch/cancel`), or until the feed reports the server on that type. A feed that takes no request (`requests` false or absent) shows the machine and its types all the same, says `locked` and arms nothing; so does `--view-only`. A feed without the object shows no such line.
-
-```json
-{
-  "dispatch": {
-    "known": true, "instance_type": "m8i.2xlarge", "vcpu": 8, "mem_gb": 32, "usd_h": 0.42,
-    "node": "system-1", "nodegroup": "system", "arch": "x86_64", "capacity": "on-demand", "zone": "zone-a",
-    "launched_at": 1767225600, "currency": "USD", "basis": "list price", "error": "",
-    "options": [{"type": "m8i.xlarge", "vcpu": 4, "mem_gb": 16, "usd_h": 0.21}, {"type": "m8i.4xlarge", "vcpu": 16, "mem_gb": 64, "usd_h": 0.84}],
-    "requests": true, "key": true, "locked": "",
-    "requested": {"type": "m8i.4xlarge", "from": "m8i.2xlarge", "at": 1767225900, "by": "ops"}
-  }
-}
-```
-
-`options` are the types the server could run on (the current one is added when it is missing), `usd_h` 0 for a type without a known price, `requested` null (or absent) while nothing is asked for, its `by` optional. The two routes answer `{"ok": true, "stage": "awaiting", "requested": {...}}` or `{"ok": false, "error": "..."}`.
-
-A feed may want a key with the two routes: it says `"key": true`, and the console sends the one line of `--dispatch-key-file` in the `X-Dispatch-Key` header of a request and of a cancellation, and in nothing else. A console without the file shows such a feed as `locked · this feed wants a key (--dispatch-key-file)` and arms nothing. A feed that cannot take a request for now (its own key is missing, say) answers `"requests": false` with the reason in `locked`, which the section shows after `locked ·`; a wrong or missing key is the feed's to refuse (`{"ok": false, "error": "..."}`, shown as `request not taken: ...`). With `--operator NAME` both bodies carry `"by": "NAME"`, which the feed may keep as `requested.by` and write into its own log. Keep the key file readable by you alone, and use `https://` for a feed that is not on this machine: the console warns when the key would cross plain `http://` to another host.
-
-## Machines
-
-A body that stands for a machine is as large as its machine: the server, a worker (a proxy's rock too), a fleet host, a federation's node and a node the planner means to add are drawn by the vcpus of the instance type the feed names for them (the number the feed gives, else the one the type's name says: `8xlarge` is 32, `metal-24xl` 96; a fleet host without a type by its own CPU count). The measure is compressed so a large machine reads as large without burying the small ones: the size grows by the logarithm of the vcpus, between 8 and 128 of them, and the largest body of a kind is 2.2 times the smallest (`InstanceSize.SPREAD`, the one number to turn). A machine of 16 vcpus is drawn at its kind's own size, and so is a body the feed names no machine for: never a guess. Everything around a body follows it: its name, its plate, its activity ring and reticle, where it is hit by the pointer, the orbits of what circles it, the spacing of a ring of large hosts and the room the workers keep between them. The server grows only a little past its own size (its dial and hub stand around it).
-
-Every other body that runs on a machine wears the instance type it runs on the same way, drawn by the same hand as the server's plate: the workers, the fleet's hosts, and a federation's nodes (an instance and its worker on one machine). A plate is as large as its body is on screen:
-
-- from afar nothing, then the chip glyph alone, under the body. The chip's tone is the type family's (the letters the name starts with: `m`, `c`, `r`, ...) and its shape the size class's (a larger chip with more pins for a larger type, a solid one for bare metal), so a ring of hosts of one type reads as one and an odd one out is seen;
-- nearer the chip and the type in a pill, then a pip per vcpu and the memory as a bar under them;
-- near the body, on the body under the pointer and on the picked body the whole plate: the price per hour and the numbers, and, with the pointer resting on it, what the body is and where.
-
-A plate carries only what the feed says: no pips without a vcpu count, no bar without a memory size, no price without one, and **a body the feed names no type for wears no plate**. In a crowd a plate takes the next smaller size, or goes, before it stands on a name, a panel, another body or another plate; the picked body's and the pointed one's keep theirs. A click on a plate picks its body. `--calm` (or `--screen-fx 0`) stills what moves on a plate.
-
-What the node planner decides for a body shows on its plate as the server's request does, in amber, from the plan the feed already carries (`solver`): a node the plan releases points to `×` and gives up its pips and its memory (to the type that takes its place instead, when the plan releases every node of one type and adds another), a fleet host the plan's pool releases the same, and a host whose pool has moved to another type points to that type. Nothing here changes a machine: `t` stays the server's, and the workers' classes keep their own panel.
-
-The types come from what the feed already says, in this order, and from an optional `instance_types` object:
-
-- a worker: its node of the plan (`solver.nodes[*].instance_type`), else `instance_types.workers` (by its id or its name), else, for an exec host, that host's machine;
-- a fleet host: its machine (`cost.machines[*]` with the host among its `hosts`), else `instance_types.hosts`, else its partition's type (`scaling.entries.<partition>.instance_type`), else its pool's (`solver.pools[*].instance_type`);
-- a federation's node: its own `instance_type` (`federation.instances[*].instance_type`), else the fleet host of its name.
-
-A type's vcpus and memory are read from `instance_types.types`, the server's `dispatch.options` and a partition's `scaling` options (a host's own cpu count stands in for its pips); its price from `cost.prices`, else from any of those.
-
-```json
-{
-  "instance_types": {
-    "types": {"m8i.xlarge": {"vcpu": 4, "mem_gb": 16, "usd_h": 0.21}, "c8g.2xlarge": {"vcpu": 8, "mem_gb": 16}},
-    "workers": {"builder-0": "m8i.xlarge", "0123456789abcdef": "c8g.2xlarge"},
-    "hosts": {"host-1": "c8g.2xlarge"}
-  }
-}
-```
-
-Everything in it is optional.
-
-**With the cost view (`$`) the plates are its price tags.** The plates and the cost view read one table of prices (the feed's `cost.prices`; a price a type has only elsewhere in the feed joins it), so a plate and the burn never say two prices for one type. While `$` shows:
-
-- a plate says its price per hour beside the type at every size but the glyph, its chip and its edge take the tone of the price (from green through the money's yellow to orange for the dearest type the fleet runs on), and it stands right of its body, where the server's plate stands, clear of the cost tags under the bodies;
-- a body whose plate says its price wears no second tag for the same number; a tag that says something else stays (a dispatching worker's partition, the picked body's detail, an evaluation's money);
-- a worker that is neither a dispatcher nor an exec host costs what its plate says, so the workers of the plan are in the view too;
-- what the planner decides says what it changes per hour beside its arrow (`→ × -$0.11/h`, `→ m8i.2xl +$0.31/h`);
-- the server's box tells its burn by instance type: a line per type with the chip its bodies wear, how many machines run on it and what they cost together, the dearest first. The lines (and the storage) sum to the burn, and each can be counted off on the plates.
-
-`--demo` and `--demo federation` name a type for every machine of the scene.
-
-## Healer
-
-With a fleet feed that carries a `healer` object (a service beside the instance that reads each failure and retries the ones that were the infrastructure's), the healer shows in the solar view, in light only. Its station hangs over the sun's pole, a cross in a ring that keeps its size at any zoom: nearly dark while it watches, bright while it acts. With its breaker open the cross becomes a bar and the station turns red; with the hour's retry budget spent, amber. A dot per retry the hour allows stands round it once one is used, the used ones lit.
-
-- A retry (`kind: retry`) is a mend: a pulse with a tail flies from the station to the evaluation, a ring of stitches closes round it behind a bright needle, and the body glows as it starts again.
-- A failure it looked at and left alone (`declined`: the code's own failure) is an amber ring at the evaluation that shakes and dims, without a pulse; one a deny-list refused (`denied`) the same in red.
-- One it would have retried but could not (`budget`, `breaker`) only lights the station. Other kinds play nothing.
-
-An action plays once, when the feed first lists it, and only if it is under 45 s old by the feed's own clock (`now`): what a console finds when it connects is history. An evaluation the view has no body for takes its cue at the sun. Nothing in the tree view or for a feed without `healer`.
-
-```json
-{
-  "healer": {
-    "known": true, "mode": "live", "now": 1767225600, "last_pass": 1767225570,
-    "breaker": {"open": false, "open_until": 0, "consecutive": 0},
-    "budget": {"per_hour": 12, "used": 1, "left": 11},
-    "actions": [{"at": 1767225590, "kind": "retry", "target": "build", "evaluation": "0d1f...", "id": "7c2a...", "class": "copy-back reset"}]
-  }
-}
-```
-
-## Federation
-
-With a fleet feed that carries a `federation` object (or a feed whose document is one), the console shows a federated instance: one dispatcher, the sun, which only hands evaluations out and keeps the cache, and on every node an instance of its own (a small server) with its own worker on the same node. The work is drawn out at the nodes, in light and small bodies, no words but a node's name.
-
-- **A node** that is a host of the feed's `nodes` (the same name) is that host's body; another gets a grey body of its own on a ring round the system, its name under it, and the camera's frame takes that ring in.
-- **Two things on one node**, side by side on the body's near side from wherever it is seen: the instance, a small sun inside a hexagon, to the left, and its worker, a small planet, to the right, a short tie between them. The hexagon clicks round while the instance holds an evaluation.
-- **The work at a node.** Its evaluations stand in an arc over its sun (six at most), each a dot with a bar of the share of its builds that are over (green; red once one failed); its running builds circle its worker (eight at most); its queue is a column of six marks beside the node, one more lit each time the queue doubles.
-- **Statistics** are a thin stream of dashes along the node's spoke, marching to the sun for twelve seconds after rows were sent; while rows wait at an instance that cannot send them the stream stands still, amber and blinking.
-- **A push** to the dispatcher's cache is a comet from the instance to the cache (the cache of the name `dispatcher.cache`, else the first cache, else a point over the sun): one per push under way or finished since the feed's last word, three a node and word at most.
-- **A hand-out** is a comet from the sun to an instance when an evaluation appears there.
-- **A dedup** is a straight line between two instances' suns that pops in whole, blinks once and is gone within a second and a half: cyan with two bars over the instance that waits for the other's build (`wait`), green with a mark down onto the one that takes the other's build over (`reuse`). Several events of one pair in one word of the feed are one line; six lines a word at most.
-- **Lost and catching up.** An instance the dispatcher hears nothing of (`state: lost`) has its sun out and grey, every other side of its hexagon gone and the rest red, a broken spoke, and nothing circling its worker; one that is back and catching up (`reconciling`) blinks amber.
-
-What a console finds when it connects is history: rows, pushes, evaluations and dedup events of before play nothing. Nothing in the tree view or for a feed without `federation`.
-
-```json
-{
-  "federation": {
-    "version": 1, "generated_at": 1767225600.0,
-    "dispatcher": {"id": "dispatcher", "state": "up", "cache": "main", "evaluations_dispatched": 4, "claims_open": 31, "statistics_rows": 12},
-    "instances": [{
-      "id": "n0", "node": "node-01", "worker": {"id": "0d1f...", "name": "worker", "connected": true},
-      "state": "connected", "last_seen_secs": 4.2,
-      "evaluations": [{"id": "7c2a...", "status": "building", "builds": {"queued": 10, "building": 2, "done": 5, "substituted": 31, "failed": 0}}],
-      "building": [{"name": "tree-2.3.2"}], "queue_depth": 20, "claims_held": 14,
-      "pushes": {"in_flight": {"paths": 1, "bytes": 4000000}, "queued_paths": 0, "done_paths": 92, "done_bytes": 110671720, "failed_attempts": 0},
-      "statistics": {"rows_sent": 66, "rows_queued": 0},
-      "dedup": {"waits": 103, "cache_hits": 58, "built_here": 59, "failed_open": 0}
-    }],
-    "dedup_events": [{"at": 1767225590.2, "kind": "wait", "path_hash": "1x2h...", "name": "tree-2.3.2", "waiting_instance": "n1", "building_instance": "n0"}]
-  }
-}
-```
-
-`state` is `connected`, `lost` or `reconciling`; a dedup event's `kind` is `wait` or `reuse` and names two different instances. Everything but `dispatcher` and `instances` (with their `id`) is optional.
-
-## List
-
-`l` opens the list of every selectable body at the left edge: the server, the Gradient workers, the fleet's slurm nodes, the evaluations, the merge queues the fleet feed serves (one per GitHub-connected project: its depth as the state, the head entry as the detail) and the pull requests waiting at them (a ship each: its number and title, its state's word, its queue, place and author), the caches and the substituter beacons, one row each in an aligned grid with the kind's glyph in the body's colour (a sun, a ring with a body on it, a crescent, a body with its orbit, a stack, a beacon, a dot), its kind, name, state and a one-line detail (jobs, cpu, build counts, the last substitution). Builds join the list only while a filter narrows them, at most 200 at a time, so thousands of dots never flood it. Typing filters (every word must appear in the row; `kind:moon` keeps one kind), `↑`/`↓` move the cursor (`j`/`k` once `Tab` has left the box, `/` returns to it), `Enter` or a click on a row locks the camera on that body and makes it the highlighted one (a moon also becomes the control server's node), `Esc` closes. While the controls panel or the list is open, and always in the tree view, the picked body (the list's row, or the one the camera follows after a click on it or Enter on its row; never the one under the pointer) wears an animated marker: a ring of four turning ticks with a breathing inner ring and glow; the server the camera rests on when nothing is picked wears none, and the bare view (no panel open) shows no marker.
-
-A body that runs on a machine the feed names (the server, a worker, a fleet host) wears the chip of its instance type in its row, between its kind's glyph and its kind: the chip its plate wears in the view, in its family's tone and its size's shape; a body without a known type leaves the cell empty. Typing a type (`m8i.2xlarge`, `m8i.2xl`), a family (`m8i`) or a family's word (`memory`, `arm`) keeps the rows of that type.
-
-Between the filter box and the rows the list carries what the machines' chips mean, whenever a body in sight wears one:
-
-- **the server's machine** (with a `dispatch` object, see [Dispatch server](#dispatch-server)): one line with the plate the server wears, its vcpus, memory and price per hour and, when a type is asked for, that type in amber and since when. `t`, `↑` from the first row or a click on the line unfolds the types it could run on; `↓` past the last type, typing a filter or a click on the line folds them again. The rows share the height the window leaves: the bodies keep at least four rows, the types up to eight (a window that follows the cursor when there are more, down to one row in a low window);
-- **a legend**: `family`, a cell per type family in sight with its chip's tone, its name, a word for what it is for where the name says (`general`, `compute`, `memory`, `burst`, `gpu`, `storage`, and `arm`) and how many bodies wear it, the most worn first; `size`, a cell per chip shape in sight with the sizes it stands for (up to `large`, `xlarge` and `2xlarge`, `4xlarge` to `8xlarge`, larger ones, bare metal); and `plate`, a key to a plate's parts: a pip per vcpu, the memory as a bar, an amber arrow for what is planned or asked for, the price per hour.
-
-## Control server
-
-With `--control-url` (or a server whose `/control/state` answers, probed with `--url` alone), Gradjöng polls a control server, a separate local service that holds the operator actions for the fleet (drain or resume a host, delete its pod, cancel a job, hold the cluster) behind an ARMED toggle. The header's `ops` row shows what it reports: `ARMED Ns` while the toggle is on, `HOLD` while the cluster is held. There is no dry-run mode: every control runs for real, so point the server at a cluster that may take it. A click on a fleet moon, or on the host's tile in the fleet band, names that host to the server as the selected node (`POST /control/select {"node": ...}`). A control of a dispatching worker or an exec host names that worker first (`POST /control/select {"kind": "worker", "id": ..., "name": ...}`), and the server answers which role it took it as. The server is reached over plain HTTP without authentication, so keep it on localhost or behind a tunnel.
-
-`v` opens the instance-type panel (with a control server that serves `GET /control/levers`: `{levers: [{id, label, kind: exec_hosts | node_group | slurm_partition, current, hosts, busy, awake, allowed: [{type, vcpu, mem_gb, usd_h}], error, mechanism, apply}], error}`, `allowed` being every instance type the class could run on, `usd_h` 0 for a type without a known price, and the optional `awake` how many of the class's hosts run now when it stops idle ones: the class's price counts those, every host without it): a worker class's instance type as a list to pick from. Every type is a row, the current one marked, with what it would change against the current type already worked out in the row: vcpus and memory (the value, the change, a small bar), the price per hour for one host and for the whole class at the count of hosts paid for now (the panel reads the levers again every ten seconds while it shows, so the class's numbers follow hosts that start and stop; green when cheaper, amber when dearer, `?` without a price) and a lamp for whether running work would be disturbed (red, green, or amber when the server cannot tell). Typing filters the list by a part of the type's name, Tab or a click on the sort chip changes the sort (price, vcpu, memory, name), Up/Down and PageUp/PageDown move, Left/Right change the class. Enter or a click picks a row: off the current type that arms it and asks the server what it would mean (`GET /control/lever/whatif?class=..&type=..`: `{from, to, hosts, affected, busy, disturbs (true, false or null for unknown), usd_h_from, usd_h_to, usd_h_delta, mechanism, apply}`), shown beside the list before anything changes: from and to, a pip per host with the ones that would change lit (a stopped host's pip an outline), the price change per hour, the lamp and how an apply would go about it. Under the what-if stands the plan for the pick (`GET /control/lever/plan?class=..&type=..`: `{status: running | done | unavailable, summary, changes: [{address, action}], pending, missing, computed: [..]}`, asked again every few seconds while it runs): the server's own account of what would happen, and where the class's type is under an infrastructure plan tool that tool's read-only plan reduced to the resources this type changes (replaced, created, destroyed, changed in place) and how many other changes are pending whatever the type; when no plan can be computed the box says what is missing in plain words and still shows the computed account, never a bare error. Enter again asks to confirm and once more applies, only where the server says the class's `apply` is `enabled`; a server that only reads answers LOCKED. The lamps under the list show the sequence (ARMED, CONFIRM, APPLYING, DONE; AWAITING OPERATOR and FAILED as their own). Esc clears the filter, then steps back, then closes. `c` opens the controls panel at the right edge: the ARMED badge (`SAFE` while the toggle is off), a header that names what is highlighted (the list's row, else the followed one; never the body under the pointer, so a stray hover cannot change what an armed key acts on; with nothing highlighted it says what can be) with that body's read-only facts (every body gets a drawn card instead of fact lines. The exec job's: the program's name in its state's colour, its state, the worker it runs on, its evaluation, its guest lit while it runs. A binary cache's: its name with what it stored and served, its activity as a dot, a pip per build stored here this session (the ones still flying in counted on), a pip per build the feed's window says is stored here, a pip per substitution served from here, a pip per evaluation uploading here, the names fetched from here in the tooltip. An evaluation's: its name in its phase's colour with the phase and the build count, the finished share as a bar (red once a build failed), a pip per active, queued, good and bad build, a square per shard with how many ended, the evaluating worker as a dot, a pip per cache uploaded to, and how long it has been quiet as a bar filling towards its fade. An evaluation that stands for a queued pull request (the feed's `merge_queues` name its task or its evaluation) also gets a `queue` pip in the entry's state colour (a square for a stacked entry) with the pull request, its place and its state, and the queue's card under its own with that entry outlined. A merge queue's (a body of its own, listed under `l`): the project in the head entry's colour with the depth and the branch (SELECTED while the server holds it, NO READ before the feed read it), the lane: a tile per entry in queue order in its state's colour (merging blue, ready green, checks amber, queued, stuck red; a stacked entry marked), a bar per entry at the head (full while merging, the checks that ended or the time queued against the estimate while checks run, a sliver queued, none stuck; the state's word and the estimate as the value), the head's failing checks as red squares and its running ones as amber dots, and the feed's read as a dot (fresh, stale, or the error); every tile, bar and pip opens a hover box with the entry's facts (the pull request, its place and flags, how long queued and the estimate, its checks by name, who and from which branch, the evaluation or task it stands for), and the tooltip lists every entry. A click on a lane tile picks that entry: the server holds it with the queue (`pr` on the select) and the AUTOVON group's entry controls run on it; the picked tile is outlined. The AUTOVON group on a merge queue is drawn as a card too: AUTOVON in its state's colour (green live, amber paused, the accent while a write runs, dim off) with the repository and branch held and the state as the badge, the picked entry as badges in its state's colour, the direct merge's plan as a dot (green a plain rebase, red a bypass of the branch rules too, amber while the server reads the PR, dim with why it cannot run; the exact `gh pr merge` and every rule change in the hover box) and the last bump-log line (the log's tail in the hover box); its controls: `I` queue status, `H` the bump and merge log, `V` the picked PR's facts; behind ARMED `O` pauses AUTOVON (every queue write refused until `N` resumes it), `J` FLASH OVERRIDE puts the picked entry first in line (GitHub's jump, else every other entry re-queued behind it), `E` enqueues a PR (its number on the text line, else the picked entry), `X` removes the picked entry, `T` re-queues it (its checks restart), and `D` DIRECT MERGE, the elevated control (its button edged red, its label naming the pull request it would merge): the server's merge-force path rebase-merges the picked pull request straight onto the branch, bypassing the merge queue and, for a blocked one the login may bypass, the branch rules (`--admin` with a temporary bypass actor on each ruleset, every change put back after); the plan is read when the entry is picked, the confirm box shows the server's own words and the exact command, and the outcome lands under the button and in the output pane. A build's: its name in its state's colour with the state, the state as a dot, its evaluation as a pip in that evaluation's phase colour, the worker it runs on as a dot in the worker's link colour with the time on it (or that it sits in its evaluation), and its output as a dot: stored in which cache, streaking in from a substituter, or not stored yet; once the healer has judged it, a heal pip in the decision's colour with the verdict (`infra · retried`, `not infra`, `denied`, ...) and the signature as the tooltip, as an exec job's card gets. A substituter's (a source with a stack of its own in the cache band): its name in its own colour with what kind of source it is, this session's streaks against the feed's count as a bar, a pip per streak, the names fetched last as badges, when the last streak came as a dot, the whole recent list in the tooltip. The server's: its name and counts, the link as a dot, a pip per worker in its link state's colour, a pip per evaluation in its phase's colour, the builds as a bar of the building share with the counts, a pip per cache. The HEAL group on the server is drawn as a card too, in place of its lines: HEAL in the mode's colour (green live, amber observe, red off or with the breaker open) with the rule and blacklist counts and the mode as the badge, the hour's retry budget as a bar (amber past half, red when spent), the breaker as a dot with its count or its end, a pip per recent decision in its action's colour (green retried, red a failed retry, accent would retry, amber skipped, dim not infra, purple denied; a square for one the operator fired) with the hour's counts, the last pass as a dot (fresh, stale or in error, with how many retries it still watches), a RUNNING badge while a smart retry runs, and the decisions' words in the tooltip. The node's: its caption, a cpu bar, a pip per job, the disk bar, its partition's hosts as tiles with it outlined, the gate's slots with the target tick and min mark, the pending queue, HOLD / PAUSED badges when set, and the newest inspect as a dot with the server's lines in the tooltip. The worker's: its caption with what it dispatches to or the exec host it is, the link as a dot, cpu and network bars, a pip per build in its state's colour, a square per exec guest, and its gate's rows: a dispatcher's partition hosts and slurm gate, an exec host's state, work, evaluations in flight, open attempts and HOLD / UNSATISFIABLE badges. The groups' text lines and the jobs title give way to a card), then only the controls of that kind of body: a fleet host shows the fleet's group (its live lines and a plain button per control with its key first; the highlighted host is selected on the server before its control arms), a worker shows the groups for its role in the fleet (a dispatching worker the scaling group: the partition's target, replicas, busy and usable nodes, pending jobs and CPUs, min, max, hold and paused flag, with target +1/-1 under a hold, set min, set max, pause and resume the gate, release the hold; an exec host its host group: the host's state, work, open attempts and idle time, with start, stop, hold and release) and the groups for every worker, an evaluation shows the EVALUATION group (`I` summary of the failed builds, `R` retry as a new evaluation, `K` abort), a build the BUILD group (`R` re-queue, `K` abort, `S` smart retry: the healer reads the log, classifies the failure and re-queues it only for an infrastructure failure; its log streams into the output pane by itself, so there is no log read), an exec job (a lit guest moon: the program `gradient run` launched on an exec worker, hoverable and listed like any body) the EXEC JOB group (`I` show, `V` the whole log, `K` cancel, `S` smart retry the same way), its log tailed into the output pane like a build's every Gradient worker the WORKER group (`I` metrics, `V` check connection) and the server the SERVER group (`I` status, `V` the registered workers, `S` storage, `T` the admin tasks at once; behind ARMED `P` pauses dispatch (instance drain on), `R` resumes it, `Z` runs a garbage collection, `X` restarts the server pod) and the HEAL group, the smart-retry healer that watches failed builds and exec jobs and re-queues the ones a known infrastructure signature explains (`H` its status, `U` its rules and blacklist, `D` its recent decisions; behind ARMED `O` pauses it into observe mode, where it only says what it would retry, and `N` resumes it live), each run by the Gradient CLI on the control server's host with its own saved login, the reads at once and the changes behind ARMED; a kind the server has no controls for yet says `no actions yet`, the jobs on the highlighted node (a drawn tile each: the state's glyph in its colour, the job's id, state and elapsed time, an elapsed bar against the longest job in sight (at least an hour), a pip when the fleet feed names a build the view knows, and the whole name wrapped with what the job builds or does; a tile lights under the pointer and the server's selected one is outlined; every drawn glyph on a card (a bar, a pip, a tile, a badge, a dot, the caption) and every job tile gets a hover box after a third of a second: a few short lines with the facts behind it (the host behind a pool tile, the job behind a pip, the build behind a build pip, the slot's owner and the gate's numbers, the queue's jobs, the names fetched from a source), drawn beside the panel so it never covers the controls, put once and left there while the glyph stays put, and kept within reach: it stays while the pointer is on it, while the pointer crosses from the glyph toward it, and for half a second after the pointer leaves the glyph, the box or that corridor, so the pointer can get to its copy glyph; the tile under the keyboard cursor shows its box the same way; a clipboard glyph on every card copies the body's id (the build's, the evaluation's, the exec job's, the worker's, a host's or cache's name, the slurm job's id with its whole name), two on the output pane copy its whole text or the page in view (the tail of a followed log), one in the confirm box copies the command the control runs, and a click on a hover box copies its lines; the glyph flashes green with a check mark once copied, and `y` copies the shown card's id; a click, or Up/Down and Enter, selects the job on the server and follows that build, so its card, controls and log stream show; the selected job gets a card under the tiles: state, place, user, what it builds, its activity, its log's size) and the server's trouble; the key hints sit under the title. Nothing runs on one press. A control's key (or its button) arms it: the server answers with its own confirm text and the exact command the second press runs, and the panel shows both in a confirm box with a countdown. A control that changes nothing (`mutates` false, no text line) runs on the first press: its arm's answer sends the fire, with no confirm box. The same key again, the FIRE button, or Enter in the reason line fires it within the window; `Esc`, CANCEL or another control's key drops it. `a` toggles ARMED; a control that changes something stays disabled (with the reason as its tooltip) while ARMED is off or nothing fitting is selected. The server's refusals and the fire's acknowledgement appear as a notice line. The fired control's outcome sits right under its button: `running… N s` while the server works (the state is polled every second meanwhile), then the server's `RESULT` line for it (red when it failed); a refusal, or a key pressed on a control the server holds back, puts the server's words there at once. Each of these also joins the feed. The panel is as tall as its content, at most the window's height above the fleet band, and as wide as it was last dragged: its left edge is a handle (the cursor turns into a horizontal arrow; a pull to the left widens it) from 220 px up to six tenths of the window, remembered between runs in `user://gradjoeng.cfg`; taller content scrolls (the mouse wheel, PageUp/PageDown, Home/End), the confirm box of an arm and the outcome of a fire scroll into view by themselves, every line wraps at the panel's width, a button clips its caption (the whole text in its tooltip) and an outcome shows at most three lines: the whole answer lands in the output pane under the controls (`GET /control/result?control=<id>&target=<target>`, the server's full text of that answer), a scrolled box with a caption row (a state tile, the name, the line count, the copy buttons and a follow toggle) that `[` and `]` page; the box follows the newest line while the toggle is lit, scrolling up (the wheel, `[`, a page up) holds the view and switches the toggle off, scrolling back to the bottom (the wheel, `]` to the end) switches it on again, as does `\` or a click on the toggle; a held view stays put as lines come in, even once the log is past the 64 KiB the pane lays out and every poll cuts older lines above it (the box moves up by exactly their height). The same pane follows a highlighted build's log while the panel shows: without a fleet feed straight from the API (`POST api/v1/builds/{build}/log`, the whole log so far and then every chunk as it lands); with one, the bridge that serves the fleet feed tails it (`GET /log/build/<uuid>?since=N` on the feed's base, answering `{kind, id, from, cursor, text, truncated, done, error, lines}`; the console's bearer goes along) and the pane shows it as it grows, live, then done or failed; a fired control's answer takes the pane until the highlight moves. `i` on a fleet host inspects its worker pod, and the facts under the panel's header then carry the server's lines under `inspected <time>:` (the pod's phase and readiness, restarts, age, node, image, nix-daemon probe and newest event).
-
-`GET /control/state` answers JSON like:
-
-```json
-{
-  "armed": true, "armed_for": 170.0, "cluster": "lab",
-  "hold": false, "hold_mismatch": false, "busy": null, "action": "", "result": "",
-  "selected": {"kind": "node", "id": "node-1", "name": "node-1", "role": "", "node": "node-1", "job": ""},
-  "nodes": [{"name": "node-1", "state": "idle", "reason": "none", "partition": "batch"}],
-  "jobs": [{"id": "42", "partition": "batch", "state": "RUNNING", "elapsed": "1:00", "node": "node-1", "name": "job", "user": "ci"}],
-  "groups": [{"id": "fleet", "title": "FLEET", "lines": ["1 nodes: 1 idle", "1 running · 0 pending"],
-              "controls": [{"id": "drain", "key": "D", "label": "drain node", "needs": "node", "two_press": false, "mutates": true,
-                            "reason": true, "elevated": false, "enabled": true, "hint": "", "armed_left": 0.0}]}],
-  "results": [{"seq": 1, "at": "11:00PM", "text": "ARMED on for 180 s"}], "log_seq": 1,
-  "inspections": {"node-1": {"node": "node-1", "at": "10:58PM", "ok": true, "summary": "✓ node-1: Running · 0 restarts · 3h 2m · has nix-daemon",
-                             "lines": ["pod w-node-1: Running · ready · 0 restarts · 3h 2m", "has nix-daemon"]}},
-  "poll_error": ""
-}
-```
-
-`selected` is the one body the server holds (a node, a job, a worker, an evaluation or a build): every select replaces it, so nothing is ever selected alongside anything else; the console selects the highlighted body itself before an action that needs it, and a card's SELECTED badge or a job row's marker shows what the server holds. `armed_for` counts the toggle's seconds down; `groups` carry the controls with the key each one answers to (one the console binds itself, see the key table, is dropped: the control keeps its button), what it `needs` selected (`node`, `job` or nothing), whether the server arms it on a first press and runs it on a second (`two_press`), whether it changes anything (`mutates`, needs ARMED), whether its fire carries a `reason` (with `prompt`, the text line asks for that instead: a number of nodes, minutes of hold), and whether it may run now (`enabled`, else `hint` says why not); a group's `kind` (`moon` when absent, `worker`, `evaluation`, `build`) says which body's controls they are and a worker group's `role` (`dispatcher`, `exec_host`) which workers; `needs` may also be `partition` or `exec_host` for those; `selected` may carry the worker the server holds (`kind`, `id`, `name`, `role`); `results` are the newest log lines, each with its `seq` (`log_seq` is the newest); `inspections` hold the newest inspect of each host (`at`, `ok`, `summary`, `lines`); `heal`, when the server runs a smart-retry healer, carries its numbers: `enabled`, `mode` (`live` or `observe`), `present` (whether its state exists), `budget` (`used`, `per_hour`, `left`), `breaker` (`open`, `until` as unix seconds, `consecutive`, `threshold`), `counts` for the hour (`retried`, `skipped`, `noted`, `denied`), `pass_age` (seconds since its last pass), `pass_error`, `watch` (retries it still watches), `rules`, `deny`, `busy` (the smart retry running now), `decisions` (the newest, oldest first: `kind`, `id`, `name`, `verdict`, `sig`, `action`, `why`, `at`, `by`) and `verdicts` by `<kind>:<id>` (`verdict`, `action`, `sig`, `at`; a build by its derivation build id, an exec job by its id). A merge queue is selected by its repository (`kind` `queue`, `id` `owner/name`, `name` its label) with the entry the operator picked on its lane (`pr`, `title`, `state`, `position`); the answer and `selected` carry `pr`. `autovon`, when the server serves AUTOVON, describes those controls: `enabled`, `repo` and `branch` (the queue held), `repos` (the ones it may target), `paused`, `busy`, `target` (the picked entry: `number`, `title`, `state`, `position`), `plan` (the direct merge read for it: `ready`, `resolving`, `error`, `verb`, `admin`, `changes`, `merge`, `mss`, `review`, `base`, `head`), `last` (the newest bump-log line) and `log` (its tail); a control's `elevated` marks the direct merge, and the group's labels name the picked entry. Unknown fields are ignored.
-
-## Resolve view
-
-`!` (or the lifebuoy left of the settings gear) opens the resolve view: what is wrong right now,
-and what can be done about it. The mark in the chrome is a lifebuoy while nothing is wrong; with
-findings it wears their count in the worst one's colour (red, amber, steel).
-
-At the left stand the findings, the worst first: a glyph for the kind, two words, the body it
-is about and how long it has stood. A finding is the present state, never an average: it is
-there while the feeds show it and gone on the first snapshot that does not. Beside the list the
-picked finding's evidence, a bar and a number a row, and the levers that answer it.
-
-| Finding | Read from | Shown when |
-|---|---|---|
-| feed stale, feed silent | the fleet feed's `stale` word, the poll itself | the feed says its snapshot is old, or has not answered for 30 s (every other finding is then old news) |
-| builds stuck | the worker list (`assigned_jobs`), the feed's `topology.dispatchers` and `jobs`; or `triage.orphans` | a worker that hands its builds to a pool holds some while the pool has no job, running or pending, for 3 minutes |
-| pod not up | `triage.pods` | the control server names a pod that should run and does not, with its reason |
-| pool short | the feed's `jobs` (`reason`, `wait_s`, `cpus`), `nodes` and `scaling` | jobs have waited on nodes for 2 minutes and the pool's free cpus do not hold them; bad at the pool's ceiling or after 30 minutes |
-| store full, cache full, disk full | `triage.stores`, a host's `disk_pct` | 85 % used; bad from 95 % |
-| breaker open, budget spent, retry burst | the feed's `healer` | the breaker is open, the hour's retries are spent, or 5 retries fell within 10 minutes |
-| hosts out | the feed's `nodes` and `scaling` | hosts of a pool are down, or drained without the pool's scaler having asked for fewer (nodes a scaler drains on its way down are no fault) |
-| failures | the feed's `evaluations` | 4 evaluations failed within 15 minutes |
-
-`triage` is what a control server sees and the feed does not (`orphans`: rows of `{worker,
-name, builds, since_s, evaluations}`; `pods`: `{name, role, phase, reason, since_s, restarts}`;
-`stores`: `{name, kind, used_pct, free_gb}`). Without it those findings are not made; the
-others need only the feed.
-
-Beneath stand all the levers, a column a group: the ones that only look, the ones with a way
-back, the ones without. A lever wears a mark for who may pull it (an eye: it only looks; a
-lock: nobody; one figure: the person at the console; a figure and a spark: an assistant too,
-on that person's word), and while it cannot be pulled a chip says what it needs. A lever is
-never hidden.
-
-### Levers
-
-Enter, or a click, pulls a lever. The console never acts on a cluster itself: a lever is a
-request to the control server (`--control-url`), and what it may do there is the server's to
-say. A lever that only looks is asked at once and its answer shown (an evaluation's failing
-builds, each with its error line; why a pool's jobs wait; a pod's events). A lever that changes
-anything opens a sheet and goes in four steps, none of which can be skipped:
-
-1. a reason is typed, and where the lever has them its number and its minutes are set (and
-   the body it acts on is chosen among the ones there are);
-2. the server previews it: what it will do, in a few lines, the command it stands for, what
-   is lost, the way back, when it ends by itself, what it costs; nothing has happened yet;
-3. it is confirmed as the lever asks: a press for a small thing, enter held for a second for
-   one with a way back, the target's name typed out for one without;
-4. the server's answer is shown, with the way back as a button where there is one.
-
-The last page (`tab`, `3`) is the log: what stands now (a pinned minimum, a held node), each
-with the time it has left and its way back; what was pulled, when, by whom and why; and what
-is live on the instance, each change with whether a rollback is registered and proved for it
-(a change without one says `no rollback registered`, and no rollback is made up for it).
-
-| Lever | Group | Acts on | Confirmed by |
-|---|---|---|---|
-| failing builds, why jobs wait, inspect node, pod events, healer log, storage use, feed health, live changes | look | | |
-| retry build, re-run evaluation | way back | a build, an evaluation | a press |
-| drain worker, hold node, pin pool minimum, exec host on, pause healer, planner advisory, planner inputs | way back | a worker, a node, a pool (nodes, minutes), an exec host | enter held |
-| abort evaluation, release held builds, restart worker, collect garbage, roll back change | no way back | an evaluation, a worker, a live change | the name typed |
-
-A change carries who sits at the console (`--operator`) and, when the server wants one, a key
-(`--dispatch-key-file`, sent as the `X-Dispatch-Key` header; the console keeps the file's path,
-never the key). Without a name, a key the server wants, or with `--view-only`, the levers that
-change anything stay off and say so.
-
-The control server's side of it:
-
-- `GET /control/resolve`: `{levers, mode, cluster, key, operator, triage, audit, standing,
-  changes}`. `levers`: rows of `{id, level, enabled, needs, bounds}`: `level` is `off`,
-  `operator-only` or `operator+assistant` (the mark on the lever); `needs` says what is missing
-  when it cannot run at all (a backend, a registered rollback); `bounds` are `{low, high,
-  default}` for its number and `{minutes, minutes_most}` for its time limit. A lever the
-  server does not name is shown as wanting its backend. `mode` is `live` or `dry-run` (a
-  server that only says what it would do). `audit`: the newest pulls, rows of `{seq, at, by,
-  lever, target, reason, outcome, text, undo}`. `standing`: what is held now, rows of `{lever,
-  target, until, by}`. `changes`: what is live, rows of `{id, what, at, by, rollback:
-  {registered, proved_at}}`.
-- `POST /control/resolve/read {lever, target, by}` answers `{ok, lines}`.
-- `POST /control/resolve/preview {lever, target: {kind, id, name}, reason, by, value?,
-  minutes?, undo?}` answers `{token, will: [lines], runs, loses, undo, ends_in, cost_per_hour,
-  confirm, phrase, expires_in}` and changes nothing.
-- `POST /control/resolve/apply {token, by, reason, typed}` runs what that token previewed,
-  once, while the preview is good: `{ok, outcome, lines, undo}`.
-
-A refusal is `{error}` with a 4xx status. The lever ids are the ones in
-`src/model/resolve_levers.gd`.
-
-### Planner inputs
-
-`#` opens the resolve view on its second page (`tab`, `2`): the node planner's inputs, as the
-planner's server lists them. Each is a row: a mark for where its value comes from (a ring: its
-default; a disc: an override; a diamond: staged here and not applied), its name in two or
-three words, and its control by kind: a switch, chips, or a stepper whose track wears a notch
-at the default (a range of more than a few hundred runs on a logarithmic track). A small
-arrow at a row's end takes the input back to its default. The row under the cursor says at
-the foot what the input means, or who overrode it, when and why. Inputs somebody else owns
-(the node group, the cluster's scaler) stand beneath with their owner and cannot be changed.
-
-A change is only staged. The dry run at the right answers for what is staged, a moment after
-each change: for the pool and for the workers, the dollars an hour, the horizon (the seconds
-within which the planned nodes finish the work at hand) and the nodes of each type, a tile
-each (kept, added, released), as they are and as they would be. The planner has no estimate of
-a job's wait, so none is shown: the horizon and the nodes still to boot are what it knows.
-Nothing is applied before a reason is typed and enter is held; `ctrl+z` stages the undoing of
-this operator's own last change (it too is applied only on confirmation), `c` clears what is
-staged. Beneath the dry run stands the change log: what was changed, from what to what, by
-whom and why.
-
-In the head of the view, on every page, stands the planner's switch: `ACTING` or `ADVISORY`.
-A click on it (or `k`) opens the lever that turns every acting input off at once, so the
-planner only advises and the scalers get their own bounds back; from `ADVISORY` the same
-click is its way back.
-
-The control server's side of it (it passes the planner's own API on, and keeps its key):
-
-- `GET /control/solver/inputs`: `{revision, plan_every_secs, persisted, inputs}`; an input is
-  `{name, scope, group, meaning, unit, type, min, max, choices, value, default, source,
-  changed_by, changed_at, reason, live, owner}` with `type` one of `number`, `integer`,
-  `boolean`, `enum`, `source` `default` or `override`, and `group` one of `acting`,
-  `objective`, `budget`, `floor`, `pool`, `base`, `sizes`, `solver`. A change names an input
-  `name`, or `name@scope` for one that is per architecture.
-- `POST /control/solver/dry-run {changes}`: `{valid, rejected, based_on, now, would}`, `now`
-  and `would` each `{pool, workers}`, a plan `{rate_per_hour, horizon_secs, nodes,
-  unplaced_jobs, ceiling_binds, types: [{instance_type, existing, keep, add, release}]}`.
-  It changes nothing.
-- `GET /control/solver/log`: `{entries}`, newest first: `{revision, at, operator, reason,
-  kind, changes: [{name, scope, from, to, from_source}]}`.
-- An apply is the lever `solver-inputs` of the resolve view (`preview` with `changes` and
-  `expect_revision`, then `apply`), and the switch is the lever `solver-kill-switch`: both
-  carry the operator, the reason and the key, and both leave their line in the log.
-
-A server without these routes shows the page as wanting them, and the switch as unknown.
-
-`--demo` makes its incidents up (a worker holding builds, a pod that does not start, a store
-that fills), lists a planner's inputs of its own with a toy plan behind the dry run, and answers the levers itself, as a server in `dry-run` would: every step can be
-walked through, the log fills, and nothing exists to be changed.
-
-## Link outages
-
-Every poll of the API and of the fleet feed is watched: a request that receives nothing for 12 seconds is dropped, a failed path waits 1 second before its next try and doubles the wait up to 30 seconds, a path that answered slowly is polled less often, and the first success resets all of it. While the polls fail, the telemetry readout in the top right reads `RECONNECTING Ns` with a red dot, and after 30 seconds of that the event stream is dropped and reconnected so it comes back as soon as the link does. The animation never waits on the network.
-
-When no headline has arrived yet, or the newest one is a minute old, the bottom line of the headline feed says `no headlines yet` or `quiet for 3m`, so a quiet instance never looks like a missing feed. The feed shows as many of its newest lines as fit between the header box and the fleet band (or the window's bottom): when the lines wrap beside an open list the oldest are hidden first, and the newest line always shows; the traffic feed at the right fits the window the same way.
-
-## Controls
-
-## Event stream
-
-With `--events-url` (or `--url` through a bridge that serves `/events`; a server without it is asked once and left alone), Gradjöng follows the operator's event stream: a feed of `{seq, ts, tag, text, class, refs}` lines, polled with `?since=<last seq>&wait=<seconds>` (the server may hold the poll until a newer line exists). `class` is one of `drain`, `resume`, `scale-in`, `scale-out`, `retry`, `reload`, `fail`, `ok`, `info`; `refs` names the bodies the line is about (`{kind, id}`: a `moon` by name, an `evaluation`, `build`, `worker` or `cache` by id or the start of one, a `beacon` by its name, the `sun`, or `any` for an id of unknown kind). Each line joins the headline feed at the bottom left as it comes, in its class's colour, with its clock (the timestamp's time of day) and bare tag in tight fixed columns before the text, among the server's own headlines (newest at the bottom). Every headline is led by a glyph for its class or tone: `✓` ok, `✗` fail, `▼` drain, `▲` resume, `−` scale-in, `+` scale-out, `↻` retry, `↺` reload, `·` info (the server's own headlines get `✓`, `✗` or `·`). A headline takes one line, cut with an ellipsis where it would pass the feed's width; the line under the pointer shows its whole text, wrapped at word boundaries, never inside a word, with the wrapped part hanging under the text column so the columns stay aligned (the server's headlines wrap the same way under their name column). Every line that names a body the view has plays that class's effect on the body (`BodyEffects.TABLE`, one row per class): a drain dims and shrinks it, a resume or scale-out blooms with a ring, a scale-in fades with ripples, a retry sends a flare around it, a failure flashes red and shakes, an ok pulses green, a reload is a comet pass, anything else a soft ping. The body keeps its hover and selection under the effect. The first answer (the backlog) only seeds the feed with its newest lines; lines after it play.
-
-| Key | Action |
+| Key | Layer |
 |---|---|
-| `Space` | Pause or resume. Paused, nothing on screen moves or updates (the worlds, the effects, the shaders, the clocks, the feeds and the polls all stand; the link row says `PAUSED`); the camera, the hover boxes, the panels and the list still answer. What arrives during a pause is dropped, and resuming reads the current state again (workers, active evaluations, the fleet feed, the controls); headlines of the paused time are not replayed |
-| `y` | Copy the shown card's id |
-| `[` / `]` | Page the output pane (a highlighted build's log, a control's answer) |
-| `\` | Follow the end of the log again, or hold the view |
-| `+` / `-` | Replay speed |
-| `f` | The tree view on or off, with a glide between the two; see [Tree view](#tree-view) |
-| `g` | Fold the headline and traffic feeds away, or show them again: over the tree, or in their corners of the solar system (the `▸ g log` tab at the bottom left does the same; the tree opens with them folded, the solar system with them shown) |
-| `b` | Toggle the fleet band (with a fleet feed) between the one-line strip and the strip with the host tiles (details); the strip's toggle (`▸ b details`, then `▾ b strip`) names the key and does the same on a click; the band never hides while the feed is there (`Esc` folds the details back to the strip); a click on a host tile selects that host like a click on its moon |
-| `m` | Show or hide the fleet moons (with a fleet feed) |
-| `p` | Show or hide the node planner's console at the top right (with a fleet feed that carries `solver`; an unlit strip with a fleet feed that does not); while it is off the planner's lines go to the event feed; see [the console](#the-planners-console) |
-| `$` | Show or hide the cost view (with a fleet feed that carries `cost`); see [Cost view](#cost-view) |
-| `c` | Show or hide the controls panel (with a control server) |
-| `t` | Open the list on the machine the server runs on and the types it could run on (with a fleet feed that carries `dispatch`): Enter arms a type, Enter again requests it; Del cancels a pending request; `t` again closes; see [Dispatch server](#dispatch-server) |
-| `l` | Show or hide the list: every selectable body with a filter box; `↑`/`↓` (`j`/`k` outside the box) move, `Enter` locks the camera on the row, `Tab` leaves the box, `Esc` closes |
-| `a` | Toggle ARMED (controls panel open) |
-| `d` `u` `i` `x` `k` `h` … | The controls' own keys (controls panel open): arm on the first press, fire on the second within the window. A control the server spells with a key of this table's own (`a` `b` `c` `f` `g` `l` `m` `q` `y`) yields: the key keeps its meaning, the control keeps its button and loses its key |
-| `Home` or `0` | The resting framing again: the camera lets go of a followed body, eases back to the front of the system at its gentle tilt and slides out to hold the whole system, the sun in the exact middle of the window (the framing a connection with a fleet feed opens with) |
-| `s` | Show or hide the settings panel; see [Settings](#settings) |
-| `z` | Play the music, or hold it where it is (with `--music-dir`); see [Music](#music) |
-| `n` | The next track (with `--music-dir`) |
-| `F11` | Fullscreen, and back to the window's mode before it |
-| `Esc` | Close what is open, topmost first: a pending arm's confirm box, then the panel opened last (the list, the controls panel, the fleet band's details, folded back to the strip); with nothing open it does nothing, and it never quits |
-| Drag / wheel | Orbit the camera around the body it is locked on / zoom toward it; the camera is always centred on a body (the server when none is followed) and never pans into empty space. At rest it looks at the system from the front, tilted gently above its plane, so the rings read as rings and the gates face it; `Home` brings that back after a drag |
-| Click | Follow the body under the pointer (the server, a worker, a cache, an evaluation, a build, a fleet moon); the same body again returns to the server. A followed body that leaves hands the camera to its parent (a build's evaluation) or the server, with a short glide |
-| `q` | Quit |
+| `nodes`, `jobs` | moons, band, queue inspector (`jobs[].cpus`, `mem_mb`, `reason`, `wait_s`) |
+| `project`, `label`, `error`, `stale`, `stale_s` | the system's name; a feed that is old says so itself |
+| `topology` | which worker each partition's hosts orbit |
+| `autoscale`, `scaling` | pool targets and gates on the cards |
+| `jobs[].evaluations` | activity links from an evaluation to the hosts building for it |
+| `substitutions`, `cached`, `evaluations` | where a substituted build came from, which cache holds an output, statuses the event stream never repeats |
+| `merge_queues` | gates, ships and queue places |
+| `cost` | the cost view |
+| `solver` (+ `performance`, `trace`, `considered`) | planner rings and console |
+| `dispatch`, `instance_types` | machine plates, the server's own machine |
+| `healer` | retries and declines as light |
+| `federation` | one instance per node |
 
-## Tree view
+Routes beside the document, each optional (a 404 is left alone). `<base>` is the feed's URL without its last path part:
 
-`f` (or `--flat` / `--tree`) turns the solar system into a tree for technical use. The flash goes at once (no glow, comets, trails, sparks, stars or lens; plain two-tone discs in muted colours, each kind keeping its hue) and every body glides, over about a second, from its orbit into its row of one indented tree in screen space: the server at the root; under it the workers by name, each with the fleet hosts it dispatches to and its lit guests; the hosts without a dispatcher; the binary caches; the substituters; the evaluations newest first, each with its builds while they fit. Beside each body one line in the monospace face (10 px): the name in the body's colour and the facts after it in grey (a worker its role, state, cpu and jobs; a host its state, jobs and pool; a cache and a substituter what was fetched from them; an evaluation its phase and build counts; a build its state), cut with an ellipsis at the column's edge; an elbow line joins a parent to its children. The rows keep a 15 px pitch in one column; when they outgrow the room under the header (above the fleet band, between the list and the controls panel) the pitch shrinks to 11 px, then up to three columns open, and the rows past the last column are counted in a `+N more` tail; the builds are listed for the newest evaluations while they fit, and a body without a row fades out. A row that moves glides to its new place; the orbit rings and shards fade with the transition while the links and every other line of the view left go at once (no line of one view lingers in the other), and `f` again glides everything back. In the tree a row's label is the body: a click on the name or the facts does what a click on the glyph does (follows the body, picks a ship, selects a slurm node, follows a lit guest's exec job), and a ship's label opens its hover box as the ship does. The headline and traffic feeds fold away as the tree opens (they slide down past the window's edge and fade in half a second), a `▸ g log` tab at the bottom left in their place: `g` or the tab unfolds them over the tree as a log to read (each feed on a dark box, every line at full strength with no fading by age and no glow, each box taking at most half of the room under the header and the tree's rows reflowing once, above where the boxes settle, as they slide in; a box holds the last 500 lines of its feed and scrolls: the wheel over it, `PageUp`/`PageDown` with the pointer on it, `Home` for the oldest, `End` to follow the newest again; a box scrolled back stays put as lines come, one following the end shows them; hovering the left edge of a line, the first 24 px where its marker is, peeks its time of day before it) and folds them again, and they return with the solar system. The camera rests on the server while the tree shows (a click still picks a body, and the camera follows it when the system returns), the selection is untouched by the toggle, and the state is remembered in `user://gradjoeng.cfg` across runs; `--flat` starts in the tree regardless.
+| Request | For |
+|---|---|
+| `GET <feed>?lean=1&have=<digest>` | the poll itself; may answer `{"unchanged": true, ...}` |
+| `GET <base>/substitutions?since=T`, `<base>/cached?since=T` | the long lists, in pages |
+| `GET <base>/log/<kind>/<id>?since=N` | a build's or exec job's log through the bridge |
+| `POST <base>/dispatch/request`, `.../cancel` | write down (or take back) a request for another server type |
 
-## Music
+Every field and every drawing rule: [docs/fleet-feed.md](docs/fleet-feed.md), [docs/planner.md](docs/planner.md).
 
-With `--music-dir DIR` (or `GRADJOENG_MUSIC_DIR` in the environment, or the Nix package's `musicDir`: `gradjoeng.override { musicDir = "/path/to/music"; }`, a path that is named to the binary and not copied) the console plays the audio files of that directory behind the view: the `.ogg` (Ogg Vorbis) and `.mp3` files of the directory itself, in the order of their names (digits by their number, so `2` comes before `10`), one after the other, and from the first again after the last. Each file is read where it lies when its turn comes: nothing is imported or copied, the repository and the package carry no music, and nothing fetches any. A file that cannot be read as audio is named in one line of the console's output and left out. Without a directory, or with nothing in it to play, there is no music and no button.
+### Control server and event stream
 
-The music's button stands in the chrome at the top right, left of the settings' gear and the controls' tab: a note, three level bars and, past a thin line, the mark of the next track. A click on the note or the bars (or `z`) plays the music or holds it where it is; a click on the mark, the right button anywhere on the button, or `n` goes to the next track; the wheel over the button turns the volume, two decibels a notch between -40 dB and 0 dB, shown as the line along the button's bottom edge. The bars step while the music plays and lie flat while it is held, and the note is struck through at the quiet end, where the music is muted. With `--calm`, and while the console is paused, the bars stand still; the music goes on (the pause is of the view). The button takes the pointer on its own rectangle only. With a picture named `cover` beside the music (`cover.jpg`, `cover.png` or `cover.webp`), the pointer over the button shows it under the button, small, in a flat frame; it is read where it lies, as the music is.
+The console never acts on a cluster itself. A lever is a request to the control server, and what it may do is the server's to say.
 
-Naming a directory is the asking, so the first run plays, at -18 dB. After that the console starts as it was left: playing or held, at the volume it had, on the track whose turn it was (from its start). What the button and the keys change is written to the console's settings file at once (`music_playing` and `music_volume` in `[options]`, the track in `[music]`). The directory, the switch and the volume are also rows of the [settings](#settings) panel's console page (`music dir`, `music plays`, `music dB`), live as every row there: another directory starts from its first track. `--splash` plays nothing.
+| Request | For |
+|---|---|
+| `GET /control/state` | armed, hold, selection, groups of controls, results |
+| `POST /control/select`, `/control/armed`, `/control/arm`, `/control/fire` | the controls panel |
+| `GET /control/levers`, `/control/lever/whatif`, `/control/lever/plan` | the instance-type panel |
+| `GET /control/resolve`; `POST /control/resolve/read`, `/preview`, `/apply` | the resolve view |
+| `GET /control/solver/inputs` and the routes beside it | the planner's inputs, staged and dry-run |
+| `GET <events>?since=<seq>&wait=<s>` | operator lines `{seq, ts, tag, text, class, refs}` |
 
-## Typeface
+Plain HTTP, no authentication of its own beyond the optional `X-Dispatch-Key`. Shapes: [docs/control-server.md](docs/control-server.md), [docs/fleet-feed.md](docs/fleet-feed.md#event-stream).
 
-Every text element (the header, the feeds, the fleet band, the list, the controls panel, the labels in the view) is set in [Iosevka](https://github.com/be5invis/Iosevka), a narrow monospace, at compact sizes with tight spacing, so the feeds and lists show more rows and the columns stay aligned. The Nix package fetches its regular and bold faces from the upstream release (`nix/packages/iosevka-fonts.nix`; SIL Open Font License 1.1, the license installed beside the fonts) and points the binary at them with `GRADJOENG_FONT_DIR`. Outside Nix, set that variable to a directory holding `Iosevka-Regular.ttf` and `Iosevka-Bold.ttf`, or install Iosevka on the system; without either the console draws in the system monospace, laid out the same way. By default the text is set in a narrow set of those two faces, 85% of their width (`--font-width regular` draws them as they are cut). The upstream release has no cut narrower than its regular one, so the Nix package makes the narrow set from the two faces it fetched (`nix/packages/narrow-font.py`: every outline and every advance at 85% across, the heights as they are, so the stems across are thinner by the same share; a face narrowed by rule, not redrawn) and installs `Iosevka-Narrow-Regular.ttf` and `Iosevka-Narrow-Bold.ttf` beside them; no font file is in the repository. Outside Nix, run that script over the two faces (it needs Python with fontTools: `narrow-font.py Iosevka-Regular.ttf Iosevka-Narrow-Regular.ttf 0.85`) and put the results in the font directory; without them the console draws the regular width, and only the node planner's console narrows its own text as it draws. With a directory of font files of your own (`--font-dir DIR`, the environment's `GRADJOENG_EXTRA_FONT_DIR`, or the Nix package's `extraFontDir`, a path that is named to the binary and not copied) that holds Berkeley Mono, every text is drawn in that face instead, as its files are cut. That face is licensed, so the repository and the package carry none of its files and nothing fetches them: you put the files you hold a licence for there. The console takes the files whose names say `berkeley` (`.ttf`, `.otf`, `.woff2`, `.woff`): the regular is the one without a weight or a slope in its name (no `bold`, `light`, `italic`, `oblique`), the bold the one with `bold` alone, and with the narrow width asked for a file with `condensed`, `narrow` or `compact` in its name before one without. Without a regular file of the face the console draws in Iosevka. The headline feed keeps 14 rows and wraps long lines to its width measured in the loaded face, with the wrapped part hanging under the text column; the event stream's rows use the tight column form (`12-27 1:05AM  watch    text`).
+## Platforms
+
+| Platform | State |
+|---|---|
+| Linux x86_64 | `nix run`; Wayland or X11 |
+| Linux aarch64 | `nix run .#gradjoeng` (the Godot editor binary with the project pack). The default package wants export templates that exist for x86_64 only |
+| macOS | `nix run`; the `release` package holds `Applications/gradjoeng.app` |
+| Windows | not packaged |
+
+- **Renderer.** Forward+ on Vulkan (through MoltenVK on macOS). Without Vulkan, from a clone: `nix develop -c godot --path . --rendering-method gl_compatibility --rendering-driver opengl3 -- --demo`.
+- **Slow GPU.** `--sky plain`, `--calm`, a lower `--max-fps`. Software rendering works and is slow.
+- **Launcher.** On Linux the package ships a desktop entry and icons. Details: [docs/setup.md](docs/setup.md#app-picker).
+
+### Fonts
+
+Text is set in [Iosevka](https://github.com/be5invis/Iosevka) (SIL OFL 1.1), in a narrow set at 85% width. The Nix package fetches it; no font file is in this repository. Outside Nix, point `GRADJOENG_FONT_DIR` at a directory with `Iosevka-Regular.ttf` and `Iosevka-Bold.ttf`, or the system monospace is used.
+
+You may point the console at a directory of font files you hold a licence for: `--font-dir DIR`, `GRADJOENG_EXTRA_FONT_DIR`, or `gradjoeng.override { extraFontDir = "/path"; }`. The path is named to the binary, never copied. Today it looks there for Berkeley Mono by file name. Details: [docs/setup.md](docs/setup.md#typeface).
+
+### Music
+
+No audio ships here and none is fetched. `--music-dir DIR` (or `GRADJOENG_MUSIC_DIR`, or the package's `musicDir`) names a directory of your own `.ogg` or `.mp3` files; they play in name order behind the view. Then a button stands in the chrome: click or `z` plays or holds, `n` skips, the wheel sets the volume. Without a directory there is no music and no button.
+
+## Troubleshooting
+
+| You see | Cause | Do |
+|---|---|---|
+| `The API key doesn't have the readSuperuser permission...` and an exit | the key cannot read the event stream | make the key as a superuser, set `readSuperuser`, pin nothing |
+| `Gradient rejected the API token.` | wrong or expired token | check the file's one line |
+| `Cannot read --token-file ... or the file is empty`, `Multiple lines in --token-file` | the token file | one line, readable; a relative path is read from the shell's directory |
+| `unknown option --x` and the usage, exit 2 | a flag this version has not | `--print-settings` lists what there is |
+| `NO SIGNAL` or `RECONNECTING Ns` under a sun | the link is down; what shows is the last answer | nothing: every link is retried, up to 30 s apart |
+| `TOKEN REFUSED` under a sun | one of several clusters refused its token | fix its token file; `t` in the settings panel opens its connections again |
+| `LINK SLOW 3.2s` | answers come, late | nothing |
+| `feed none` on the title card | a plain Gradient server: no fleet feed at `<url>/fleet` | expected; or name one with `--fleet-url` |
+| `fleet stale Ns`, dimmed moons | the feed says its own snapshot is old | look at the bridge |
+| `view only: no control server` | none answered at `<url>/control` | expected; or `--control-url` |
+| `needs: --operator`, `needs: key file` on a lever | a change wants a name, and a key when the server asks for one | `--operator NAME`, `--dispatch-key-file FILE` |
+| `needs: control server`, `needs: levers on the control server` | no control server, or one without the resolve routes | expected without one; the findings still show |
+| `locked` on the server's machine | the feed takes no request, or wants a key | `--dispatch-key-file FILE` |
+| `p: planner console on · this system's feed carries no plan` | no `solver` in the feed | expected without a planner |
+| `$: cost view on, but this system's feed carries no costs` | no `cost` in the feed | expected without one |
+| `No export template found ... linux_release.x86_64` while building | the default package on aarch64-linux | `nix run .#gradjoeng` |
+| An old build after an update | `nix run github:...` keeps a resolved revision for a while | `nix run --refresh github:wavelens/gradjoeng -- ...` |
+| `the settings file is left out: ...` | the saved settings no longer parse as a command line | fix or remove `gradjoeng.cfg`; the run goes on without it |
+
+## Reference
+
+The long form, one page a subject:
+
+| Page | Holds |
+|---|---|
+| [docs/scene.md](docs/scene.md) | what is drawn and where: bodies, names, the title card, list, tree, startup, links that are down, every key |
+| [docs/demo.md](docs/demo.md) | what a loop of the demo shows, and what it cannot |
+| [docs/setup.md](docs/setup.md) | settings panel and file, sky, typeface, music, launcher, the longer option notes |
+| [docs/gradient-api.md](docs/gradient-api.md) | what is read from Gradient, and the API key |
+| [docs/fleet-feed.md](docs/fleet-feed.md) | the fleet feed's fields: fleet, cost, machines, healer, federation, event stream |
+| [docs/planner.md](docs/planner.md) | the planner's rings and console, and the `solver` object |
+| [docs/control-server.md](docs/control-server.md) | the control server's routes, the resolve view, the levers, the planner's inputs |
 
 ## Development
 
 ```sh
 nix develop
-godot --path . -- --file events/2.log
-tests/run.sh        # headless Godot tests
-nix flake check
+godot --path . -- --demo          # run from source
+tests/run.sh                      # the headless suite
+nix flake check                   # builds both packages; the suite runs in each
 ```
 
-| Directory | Content |
+| Path | Holds |
 |---|---|
-| `src/model` | Simulation, no nodes, fully tested |
-| `src/ingest` | Event sources |
-| `src/view` | Per-frame 3D rendering |
-| `src/shaders` | Shaders |
+| `src/model` | everything that can be said without a node: the world, the feeds' parsers, layouts, the demo. Pure and tested |
+| `src/ingest` | the sources: API polls, event stream, fleet feed, control server, replay, demo |
+| `src/view` | drawing: the 3D scene, panels, overlays |
+| `src/shaders` | shaders |
+| `src/main.gd`, `src/cli.gd` | wiring, input, the command line |
+| `tests` | `test_*.gd`, found by name; `tests/run.sh` runs them |
+| `nix/packages` | the package and the fonts |
+| `docs` | the long reference, and `docs/shot.gd` |
+
+**Tests.** A test is a `test_*` method of a `Suite` in `tests/test_*.gd`. The suite runs headless and cannot see pixels.
+
+**Frames.** So look at a frame before shipping anything drawn. `docs/shot.gd` runs the real console and saves PNGs at given moments of the demo: here the system at second 60, then the tree. On a machine without a display:
+
+```sh
+Xvfb :98 -screen 0 1600x900x24 &
+WARM=50 STEPS="60:shot:system,+2:key:f,+90:shot:tree,+1:quit" SHOT_DIR=/tmp \
+  DISPLAY=:98 nix develop -c godot --path . --display-driver x11 --resolution 1600x900 \
+  --script docs/shot.gd -- --demo --no-saved-settings --window windowed --size 1600x900
+```
+
+Without a GPU point `VK_ICD_FILENAMES` at Mesa's lavapipe (a frame then takes most of a second), or add `--rendering-method gl_compatibility --rendering-driver opengl3` before `--script` with `LIBGL_ALWAYS_SOFTWARE=1`. The script's head lists its steps. The frames on this page were made this way, with the default font.
+
+**Adding a planner screen.**
+
+1. In `src/model/solver_console.gd`: add the label to `LABELS`, write a `<name>_pages()` that returns pages (`card`, `bars`, `plot`, `table`, ...) with the feed fields each reads in `from` and its change marks in `keys`, and add it to `screens()`.
+2. In `src/view/solver_console_panel.gd`: give the label a colour in `FIELDS`. A new kind of page needs a branch where pages are drawn. The block is two rows of four; a ninth screen needs the layout looked at.
+3. Make `src/model/demo_feed.gd` produce the fields, add tests to `tests/test_solver_console.gd`, name the fields in `docs/planner.md`.
+4. Render a frame and look at it.
+
+A new option is one row in `src/model/option_table.gd`: the panel, the file and the command line follow.
+
+## Status
+
+Version 0.9.0. One suite of headless tests covers the model and the parsers; nothing tests the pixels.
+
+| | |
+|---|---|
+| **Solid** | the Gradient view (events, workers, caches, evaluations, builds), replay, the demo, settings, the tree view, links that drop and come back |
+| **Works, needs your bridge** | everything from the fleet feed and the control server. The contracts are in `docs/`; no bridge or control server is in this repository |
+| **Experimental** | the resolve view's levers and planner inputs, the federation view, the cost view's attribution. Parts of the planner's scene are switched off for now (the solve's flash, the arcs, the type tokens, the work packets) |
+| **Not done** | a release package for aarch64-linux, a Windows package |
 
 ## Contributing
 
-Contributions are welcome: see the [Contributing Guidelines](CONTRIBUTING.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md). Talk to the maintainers before a large change.
 
 ## License
 
