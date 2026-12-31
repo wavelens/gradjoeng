@@ -848,6 +848,17 @@ const SOLVER_TOOTH := 0.035
 const SOLVER_PIN := [0.95, 1.07]
 const SOLVER_PIN_DRIVEN := [0.92, 1.1]
 const SOLVER_TRACES := [0.945, 0.9]
+## The rings' numbers: how far out from its ring's centre a corner's number stands, per ring
+## (in the ring's radii: just past the corner's pin, in the ring's own tone), the size of a
+## corner's number and of the plan's own value, half the side of the mark round that value
+## (in the ring's radii) and how far out its number stands; and the nearness (the line's
+## weight against SOLVER_LINE) up to which every corner is numbered.
+const SOLVER_NUMBER_OUT := [1.14, 1.13, 1.15]
+const SOLVER_NUMBER_TEXT := 1.5
+const SOLVER_SELECT_TEXT := 2.2
+const SOLVER_SELECT := 0.07
+const SOLVER_SELECT_OUT := [0.12, 0.12, 0.12]
+const SOLVER_NUMBERS_NEAR := 1.2
 const SOLVER_TRACE_DASHES := [[0.14, 0.36], [0.64, 0.86]]
 const SOLVER_TURN := 0.1
 const SOLVER_REST := 0.2
@@ -930,6 +941,8 @@ func _solver(world: World) -> void:
 			var color := Color(0.0, 0.0, 0.0, 0.75 * level) if pass_ == 0 else Color(shown.r, shown.g, shown.b, light)
 			var lines := (2.0 if pass_ == 0 else 1.0) * (1.35 if ring == solver.driven else 1.0)
 			_solver_ring(centre, plane, radius, phase, color, ring_lines(k) * lines, SOLVER_PIN_DRIVEN if ring == solver.driven else SOLVER_PIN, gauges[ring], gauge_marks[ring], k <= SOLVER_FINE, pass_ == 1)
+			if pass_ == 1 and not solver.readings.is_empty():
+				_solver_numbers(centre, plane, radius, phase, ring, Color(ring_tone.lightened(0.2), level), k)
 		# the index marks the rings click past: one per click of the turn, every fourth longer, the ones at the pins of the outermost ring lit
 		var marks := Palette.SOLVER_WIRE.srgb_to_linear()
 		var lugs := solver.spin[SolverShow.TIME] if sweep > 0.0 else solver.clicks
@@ -1471,6 +1484,41 @@ func _solver_ring(centre: Vector3, plane: Dictionary, radius: float, phase: floa
 		var at := ring_point(centre, plane, radius * SOLVER_TRACES[0], phase, share)
 		var out := (at - centre).normalized() * radius * 0.03
 		_hub_segment(at - out, at + out, Color(1.0, 1.0, 1.0, color.a), lines * 0.9)
+
+
+## The numbers of one ring (SolverShow.scale_of, for the pool whose turn it is): at each corner
+## the value the corner stands for, small, in the ring's tone, facing the eye and upright
+## whatever the ring does (every corner from near, every other one from further, none from
+## far away, where the rings are thin lines); and where the plan's own value is on the ring's
+## trace a mark of four corner brackets in the ring's plane with that value beside it, larger
+## and bright, shown at every distance. They stand on the ring, so they move as it moves and
+## are still while it is still; a ring without numbers has none.
+func _solver_numbers(centre: Vector3, plane: Dictionary, radius: float, phase: float, ring: int, color: Color, k: float) -> void:
+	var scale := SolverShow.scale_of(solver.readings[mini(solver.cursor, solver.readings.size() - 1)], ring)
+	if float(scale["top"]) <= 0.0:
+		return
+	var every := 1 if k <= SOLVER_NUMBERS_NEAR else 2 if k <= SOLVER_FINE else 0
+	for corner in 6 if every > 0 else 0:
+		if corner % every != 0:
+			continue
+		var text := SolverShow.corner_text(scale, corner)
+		var at := home_point(centre, phase + corner * TAU / 6.0, radius * SOLVER_NUMBER_OUT[ring], plane)
+		labels.show_text(text, at, Color(color, color.a * 0.75), SOLVER_NUMBER_TEXT, LabelPool.RANK_TAG, "solver:ring", "solver:tick:%d:%d" % [ring, corner])
+	var share: float = scale["share"]
+	if share < 0.0:
+		return
+	var at := ring_point(centre, plane, radius * SOLVER_TRACES[0], phase, share)
+	var along := (ring_point(centre, plane, radius * SOLVER_TRACES[0], phase, minf(share + 0.01, 1.0)) - ring_point(centre, plane, radius * SOLVER_TRACES[0], phase, maxf(share - 0.01, 0.0))).normalized()
+	var out := (at - centre).normalized()
+	var half := radius * SOLVER_SELECT
+	var ink := Color(color.r, color.g, color.b, color.a).srgb_to_linear()
+	ink.a = color.a
+	for side: float in [-1.0, 1.0]:
+		for way: float in [-1.0, 1.0]:
+			var corner_at: Vector3 = at + along * side * half + out * way * half
+			_hub_segment(corner_at, corner_at - along * side * half * 0.5, ink, 1.3)
+			_hub_segment(corner_at, corner_at - out * way * half * 0.5, ink, 1.3)
+	labels.show_text(SolverShow.value_text(scale["value"], scale["unit"]), at + out * radius * SOLVER_SELECT_OUT[ring], Color(Color.WHITE, color.a), SOLVER_SELECT_TEXT, LabelPool.RANK_JOB, "solver:ring", "solver:selected:%d" % ring)
 
 
 ## A point of the planner's home: at `angle` round the sun's centre and `radius` from it in the

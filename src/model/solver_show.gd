@@ -770,6 +770,57 @@ static func spin_sides(was: float, now_: float) -> int:
 	return sides if now_ > was else -sides
 
 
+## What a ring's corners count, for the pool `reading`: {top, unit, share, value}. A ring's
+## first trace runs from its first corner round to the share of `top` the plan chose, so the
+## corner `k` of six stands for k sixths of `top` and the first corner, where the trace would
+## end, for all of it: the money's ring counts the spend an hour up to the pool's ceiling
+## (`$`), the time's the seconds up to the target (`s`), the nodes' the pool's nodes that
+## hold work up to the nodes there are (``), or, where the plan says how full it packs them,
+## the share of their CPU time the work takes (`%`). `share` is where on the ring the plan's
+## own value is and `value` that value; without the numbers (no ceiling, no target, no
+## nodes) `top` is -1 and the ring has no numbers.
+static func scale_of(reading: Solver.Reading, ring: int) -> Dictionary:
+	match ring:
+		MONEY:
+			if reading.ceiling_per_hour > 0.0:
+				return {"top": reading.ceiling_per_hour, "unit": "$", "share": reading.spend_share(), "value": reading.planned_per_hour}
+		TIME:
+			if reading.target_secs > 0.0 and reading.horizon_secs >= 0.0:
+				return {"top": reading.target_secs, "unit": "s", "share": reading.time_share(), "value": reading.horizon_secs}
+		NODES:
+			if reading.cpu >= 0.0 and reading.memory >= 0.0:
+				return {"top": 100.0, "unit": "%", "share": reading.cpu, "value": reading.cpu * 100.0}
+			if reading.held >= 0 and reading.nodes_now > 0:
+				return {"top": float(reading.nodes_now), "unit": "", "share": reading.held_share(), "value": float(reading.held)}
+	return {"top": -1.0, "unit": "", "share": -1.0, "value": -1.0}
+
+
+## A value of a ring's scale as its corner says it: `$12`, `$1.50` (cents only under ten),
+## `100s`, `17%`, `4`.
+static func value_text(value: float, unit: String) -> String:
+	match unit:
+		"$":
+			return "$%.2f" % value if value < 10.0 and not is_equal_approx(value, roundf(value)) else "$%d" % roundi(value)
+		"s":
+			return "%ds" % roundi(value)
+		"%":
+			return "%d%%" % roundi(value)
+	return "%d" % roundi(value)
+
+
+## The number at corner `corner` (0..5) of a ring that counts `scale` (scale_of): the whole at
+## the first corner, a sixth more at each one after it; nothing on a ring without numbers, and
+## nothing at a corner of a ring that counts whole things (nodes) where no whole number falls.
+static func corner_text(scale: Dictionary, corner: int) -> String:
+	var top: float = scale["top"]
+	if top <= 0.0:
+		return ""
+	var value := top if corner == 0 else top * corner / 6.0
+	if scale["unit"] == "" and not is_equal_approx(value, roundf(value)):
+		return ""
+	return value_text(value, scale["unit"])
+
+
 ## The clicks a ring makes in one for `amount` (0..1) of its quantity in play: 1 to GEARS; 1 for
 ## an amount the feed does not carry (under 0).
 static func gear_of(amount: float) -> int:

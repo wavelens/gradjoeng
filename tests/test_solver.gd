@@ -1674,3 +1674,56 @@ func test_the_demo_shows_the_rings_at_rest_opening_for_a_solve_and_at_work_by_it
 	check(tilts.size() >= 5, "and stand by several gauges: %s" % [tilts.keys()])
 	check(figures.has(SolverShow.TURNS) and figures.has(SolverShow.WHEEL), "the method changes in it: a wheel: %s" % [figures.keys()])
 	check(spun.size() >= 2, "and spins of more than one length: %s" % [spun.keys()])
+
+
+func test_a_rings_corners_count_its_quantity_and_the_plans_own_value_is_marked() -> void:
+	var show := SolverShow.new()
+	show.observe(Fleet.parse(weighed()).solver, 0.0)
+	var reading := show.readings[0]
+	var money := SolverShow.scale_of(reading, SolverShow.MONEY)
+	equal([money["top"], money["unit"], money["value"]], [reading.ceiling_per_hour, "$", reading.planned_per_hour], "the money's ring counts the spend up to the ceiling")
+	near(money["share"], reading.planned_per_hour / reading.ceiling_per_hour, 0.0001, "the plan's spend is where its share of the ceiling is")
+	var time := SolverShow.scale_of(reading, SolverShow.TIME)
+	equal([time["top"], time["unit"], time["value"], time["share"]], [reading.target_secs, "s", reading.horizon_secs, reading.time_share()], "the time's the seconds up to the target")
+	var nodes := SolverShow.scale_of(reading, SolverShow.NODES)
+	check(nodes["top"] > 0.0 and nodes["unit"] in ["", "%"], "the nodes' the nodes that hold work, or the share of their CPU time")
+	var six := {"top": 600.0, "unit": "s", "share": 0.5, "value": 300.0}
+	equal(range(6).map(func(corner: int) -> String: return SolverShow.corner_text(six, corner)), ["600s", "100s", "200s", "300s", "400s", "500s"], "the whole at the first corner, a sixth more at each after it")
+	var five := {"top": 5.0, "unit": "", "share": 0.6, "value": 3.0}
+	equal(range(6).map(func(corner: int) -> String: return SolverShow.corner_text(five, corner)), ["5", "", "", "", "", ""], "whole things: a number only where a whole number falls")
+	var twelve := {"top": 12.0, "unit": "", "share": 0.5, "value": 6.0}
+	equal(range(6).map(func(corner: int) -> String: return SolverShow.corner_text(twelve, corner)), ["12", "2", "4", "6", "8", "10"])
+	equal([SolverShow.value_text(12.4, "$"), SolverShow.value_text(2.5, "$"), SolverShow.value_text(3.0, "$"), SolverShow.value_text(41.4, "%"), SolverShow.value_text(159.6, "s"), SolverShow.value_text(7.0, "")], ["$12", "$2.50", "$3", "41%", "160s", "7"])
+	var bare := Solver.Reading.new()
+	equal([SolverShow.scale_of(bare, SolverShow.MONEY)["top"], SolverShow.scale_of(bare, SolverShow.TIME)["top"], SolverShow.scale_of(bare, SolverShow.NODES)["top"], SolverShow.corner_text(SolverShow.scale_of(bare, SolverShow.MONEY), 2)],
+		[-1.0, -1.0, -1.0, ""], "a feed without the numbers: a ring without numbers")
+
+
+func test_the_view_numbers_the_rings_corners_from_near_and_always_marks_the_plans_value() -> void:
+	var show := SolverShow.new()
+	show.observe(Fleet.parse(weighed()).solver, 0.0)
+	var world := World.new()
+	var view := WorldView.new()
+	view._ready()
+	view.solver = show
+	for step in 30:
+		show.update(0.1, step * 0.1)
+	var asked := func(prefix: String) -> Dictionary:
+		var found := {}
+		for row in view.labels._asked:
+			if str(row["key"]).begins_with(prefix):
+				found[row["key"]] = row["text"]
+		return found
+	view.draw(world, World.server_position() + Vector3(0, 6, 10))
+	var near_ticks: Dictionary = asked.call("solver:tick:%d:" % SolverShow.TIME)
+	var reading := show.readings[mini(show.cursor, show.readings.size() - 1)]
+	equal(near_ticks.size(), 6, "from near: a number at every corner of the time's ring")
+	equal(near_ticks["solver:tick:%d:0" % SolverShow.TIME], "%ds" % roundi(reading.target_secs), "the first corner is the target")
+	var chosen: Dictionary = asked.call("solver:selected:")
+	equal([chosen["solver:selected:%d" % SolverShow.MONEY], chosen["solver:selected:%d" % SolverShow.TIME]], [SolverShow.value_text(reading.planned_per_hour, "$"), "%ds" % roundi(reading.horizon_secs)], "the plan's own spend and horizon")
+	view.draw(world, World.server_position() + Vector3(0, 600, 1000))
+	equal([asked.call("solver:tick:").size(), asked.call("solver:selected:").size()], [0, chosen.size()], "from far away: no corner numbers, the plan's values still")
+	var texts := view.labels._asked.map(func(row: Dictionary) -> String: return str(row["key"]))
+	view.draw(world, World.server_position() + Vector3(0, 600, 1000))
+	equal(view.labels._asked.map(func(row: Dictionary) -> String: return str(row["key"])), texts, "a still planner draws the same numbers again: nothing comes or goes at rest")
+	view.free()
