@@ -413,6 +413,12 @@ static func money(amount: float) -> String:
 	return "$%.2f" % amount if absf(amount) < 100.0 else "$%d" % roundi(amount)
 
 
+## Dollars an hour in little room: a tenth under ten dollars, whole dollars from there.
+static func rate(amount: float) -> String:
+	amount = whole(amount, 0.05)
+	return "$%.1f" % amount if absf(amount) < 9.95 else "$%d" % roundi(amount)
+
+
 ## `amount`, and plain 0 for one nearer nothing than `least` on either side: a figure is never
 ## written as a negative nothing (`-0.00`).
 static func whole(amount: float, least: float) -> float:
@@ -900,7 +906,7 @@ func performance_pages() -> Array:
 	var wasted := waste(spend)
 	var top := maxf(ceiling, actual)
 	bands.append({"name": "MNY" + (DERIVED if worked_out.has("money") else ""), "share": clampf(actual / top, 0.0, 1.0) if actual >= 0.0 and top > 0.0 else -1.0, "mark": clampf(oracle / top, 0.0, 1.0) if oracle >= 0.0 and top > 0.0 else -1.0, "limit": -1.0,
-		"text": "%d%%" % roundi(wasted * 100.0) if wasted >= 0.0 else money(actual) if actual >= 0.0 else "--",
+		"text": "%d%% %s/H" % [roundi(wasted * 100.0), rate(maxf(actual - oracle, 0.0))] if wasted >= 0.0 else money(actual) if actual >= 0.0 else "--",
 		"tone": how["money"]})
 	var idle := 0
 	var short := 0
@@ -937,7 +943,7 @@ func performance_pages() -> Array:
 		if ceiling > 0.0:
 			rows.append({"cells": ["CEILING", money(ceiling)], "tone": "bad" if actual > ceiling and not worked_out.has("money") else ""})
 		if wasted >= 0.0:
-			rows.append({"cells": ["WASTE", "%d%%" % roundi(wasted * 100.0)], "tone": how["money"] if how["money"] != "dim" else ""})
+			rows.append({"cells": ["WASTE", "%d%% %s" % [roundi(wasted * 100.0), money(maxf(actual - oracle, 0.0))]], "tone": how["money"] if how["money"] != "dim" else ""})
 		pages.append({"kind": "table", "title": "$/H" + (DERIVED if worked_out.has("money") else ""), "head": [], "rows": rows, "from": ["performance.money"] if not worked_out.has("money") else ["pools[].actual_per_hour", "ceiling_per_hour"]})
 	if not pools.is_empty():
 		var signed := []

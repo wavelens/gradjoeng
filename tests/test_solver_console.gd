@@ -562,6 +562,8 @@ func test_every_measure_stands_well_badly_or_not_at_all_and_the_verdict_follows_
 		"the solver's own health alone is no verdict on its job")
 	equal(SolverConsole.states({"money": {"actual_per_hour": 40.0, "ceiling_per_hour": 100.0}})["money"], "dim", "without the least that would have done the work the spend is not judged: never green for want of a number")
 	equal(SolverConsole.states({"money": {"actual_per_hour": 40.0, "oracle_per_hour": 10.0}})["money"], "bad", "without the fit's counts: on the waste alone")
+	equal(SolverConsole.states({"money": {"actual_per_hour": 10.0, "oracle_per_hour": 2.4}})["money"], "bad", "a small spend is judged like a large one: the share decides, the dollars beside it say how much")
+	equal([SolverConsole.rate(7.6), SolverConsole.rate(0.01), SolverConsole.rate(9.96), SolverConsole.rate(88.0)], ["$7.6", "$0.0", "$10", "$88"])
 	equal([SolverConsole.waste({"actual_per_hour": 40.0, "oracle_per_hour": 32.0}), SolverConsole.waste({"actual_per_hour": 40.0}), SolverConsole.waste({"actual_per_hour": 0.0, "oracle_per_hour": 0.0})], [0.2, -1.0, -1.0])
 
 
@@ -570,12 +572,12 @@ func test_the_performance_screen_shows_each_measure_and_says_no_data_where_the_f
 	equal([screen(console, "PRF")["pages"][0]["figure"], screen(console, "PRF")["pages"][0]["tone"]], ["WELL", "good"], "the card is the verdict")
 	var bands: Array = page(console, "PRF", "WELL")["rows"]
 	equal(bands.map(func(row: Dictionary) -> Array: return [row["name"], row["share"], row["mark"], row["text"], row["tone"]]),
-		[["WAIT", 0.25, 0.05, "300S", "good"], ["MNY", 0.4, 0.32, "20%", "good"], ["FIT", 10.0 / 13.0, -1.0, "+3 -0", "good"], ["SLV", 0.008, -1.0, "3/16", "good"]],
+		[["WAIT", 0.25, 0.05, "300S", "good"], ["MNY", 0.4, 0.32, "20% $8.0/H", "good"], ["FIT", 10.0 / 13.0, -1.0, "+3 -0", "good"], ["SLV", 0.008, -1.0, "3/16", "good"]],
 		"the wait of twice its target with the median, the spend of its ceiling with what was needed, the nodes at work of all, the solve's time of its limit")
 	equal(bands[0]["limit"], 0.5, "the target stands half way along the wait's band")
 	var plot := page(console, "PRF", "WAIT P95 6H")
 	equal([plot["series"][0]["values"], plot["level"], plot["last"]], [[200.0, 400.0, 300.0], 600.0, "300S"])
-	equal(cells(page(console, "PRF", "$/H")), [["SPENT", "$40.00"], ["NEEDED", "$32.00"], ["CEILING", "$100"], ["WASTE", "20%"]])
+	equal(cells(page(console, "PRF", "$/H")), [["SPENT", "$40.00"], ["NEEDED", "$32.00"], ["CEILING", "$100"], ["WASTE", "20% $8.00"]])
 	equal(page(console, "PRF", "OVERRULED 3")["rows"], [{"name": "WOR", "over": 1, "under": 0}, {"name": "X86", "over": 2, "under": 0}])
 	var solves := page(console, "PRF", "SOLVES")
 	equal([solves["parts"].map(func(part: Dictionary) -> Array: return [part["name"], part["share"]]), cells(solves)],
@@ -585,9 +587,9 @@ func test_the_performance_screen_shows_each_measure_and_says_no_data_where_the_f
 	equal([page(matched, "PRF", "WELL")["rows"][3]["text"], page(matched, "PRF", "WELL")["rows"][3]["tone"], cells(page(matched, "PRF", "SOLVES"))[0], page(matched, "PRF", "SOLVES")["rows"][0]["tone"]], ["0/4", "dim", ["GREEDY=", "0/4"], ""],
 		"every plan matched the greedy one: no fault, only nothing earned: the plain ink")
 	var bad := seen([plan("a", {"performance": measured({"wait": {"p95_secs": 1500.0}, "money": {"actual_per_hour": 120.0}, "fit": {"pools": [{"name": "workers", "busy": 4, "idle": 0, "short": 2}]}, "solve": {"millis": 5000.0}})})])
-	equal(page(bad, "PRF", "SLOW")["rows"].map(func(row: Dictionary) -> Array: return [row["text"], row["tone"]]), [["1500S", "bad"], ["73%", "bad"], ["+0 -2", "bad"], ["3/16", "bad"]], "every measure in the tone of how it stands")
+	equal(page(bad, "PRF", "SLOW")["rows"].map(func(row: Dictionary) -> Array: return [row["text"], row["tone"]]), [["1500S", "bad"], ["73% $88/H", "bad"], ["+0 -2", "bad"], ["3/16", "bad"]], "every measure in the tone of how it stands")
 	check(bad.performance_bad and not console.performance_bad, "the screen knows whether anything on it stands badly")
-	equal([screen(bad, "PRF")["pages"][0]["tone"], cells(page(bad, "PRF", "$/H")).back(), page(bad, "PRF", "$/H")["rows"].back()["tone"]], ["bad", ["WASTE", "73%"], "bad"], "the card and the figures follow")
+	equal([screen(bad, "PRF")["pages"][0]["tone"], cells(page(bad, "PRF", "$/H")).back(), page(bad, "PRF", "$/H")["rows"].back()["tone"]], ["bad", ["WASTE", "73% $88.00"], "bad"], "the card and the figures follow")
 	equal(page(bad, "PRF", "OVERRULED 3")["rows"], [{"name": "WOR", "over": 0, "under": 2}])
 
 
@@ -608,7 +610,7 @@ func test_without_the_feeds_measures_the_performance_screen_shows_what_the_plan_
 	equal([cells(page(console, "PRF", "$/H~")), page(console, "PRF", "SHORT IDLE~")["rows"].size(), cells(page(console, "PRF", "SOLVES~"))], [[["SPENT", "$32.00"], ["CEILING", "$100"]], 2, [["MS", "12"], ["AGE", "20S"]]], "no waste without the least that would have done; no gap")
 	var served := SolverConsole.new()
 	served.observe(plan("a", {"solve": {"millis": 30.0, "time_limit_secs": 5.0, "gap": 0.02, "status": "feasible"}, "performance": {"money": {"actual_per_hour": 40.0, "ceiling_per_hour": 100.0, "oracle_per_hour": 32.0}}}), 0.0)
-	equal(page(served, "PRF", "WELL")["rows"].map(func(row: Dictionary) -> Array: return [row["name"], row["text"], row["tone"]]), [["WAIT", "--", "dim"], ["MNY", "20%", "good"], ["FIT~", "+2 -2", "dim"], ["SLV~", "30MS", "dim"]],
+	equal(page(served, "PRF", "WELL")["rows"].map(func(row: Dictionary) -> Array: return [row["name"], row["text"], row["tone"]]), [["WAIT", "--", "dim"], ["MNY", "20% $8.0/H", "good"], ["FIT~", "+2 -2", "dim"], ["SLV~", "30MS", "dim"]],
 		"the feed's measure takes the place of the worked-out one, part by part, and it alone is judged")
 	equal(served.derived()["fit"]["pools"][0]["short"], 2, "a plan that adds nodes while work waits is shown as short, and judged by nothing")
 	equal(cells(page(served, "PRF", "SOLVES~")), [["MS", "30/5000"], ["GAP", "2.0%"]], "the server's word of the solve: its limit and its gap")
