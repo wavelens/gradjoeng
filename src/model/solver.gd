@@ -65,6 +65,8 @@ class Pool:
 	## Whether the server sets the pool's autoscaler by the plan, and whether this plan did.
 	var acting := false
 	var wrote := false
+	## Whether the pool's row says `acting` at all (a pool without an autoscaler says nothing).
+	var acting_said := false
 	## What the planner weighed for the pool, where the feed says it (-1, or empty, where it
 	## does not): the spend ceiling, the horizon the plan chose and the other objective's, the
 	## objective and the method, whether the ceiling binds, the classes of work without a
@@ -86,6 +88,8 @@ class Pool:
 	var boot_secs := -1.0
 	var idle_release_secs := -1.0
 	var window_secs := -1.0
+	## The milliseconds the pool's solve took (-1 in a feed without them).
+	var solve_millis := -1.0
 
 	## Whether the pool is hosts of the fleet (the feed's `nodes`) instead of workers.
 	func of_hosts() -> bool:
@@ -206,6 +210,10 @@ var ceiling_per_hour := -1.0
 ## What the planner says it considered, per pool by name (the feed's `considered`, a section a
 ## server may not have): {horizons: [{secs, per_hour, feasible}], cpu, memory, binding}.
 var considered := {}
+## What the planner says of the solve itself (the feed's `trace`, a section a server may not
+## have): the plans it held one after the other and how close the last one is to the best
+## there can be; see SolverConsole.trace_of. Empty without one.
+var trace := {}
 
 
 static func parse(document: Variant) -> Solver:
@@ -242,6 +250,8 @@ static func parse(document: Variant) -> Solver:
 		for name in document["considered"]:
 			if document["considered"][name] is Dictionary:
 				solver.considered[str(name)] = document["considered"][name]
+	if document.get("trace") is Dictionary:
+		solver.trace = document["trace"]
 	var other: Variant = document.get("other")
 	if other is Dictionary and other.has("horizon_secs"):
 		solver.other_horizon_secs = maxf(_number(other.get("horizon_secs")), 0.0)
@@ -288,6 +298,7 @@ static func parse(document: Variant) -> Solver:
 		pool.planned_per_hour = _number(row.get("planned_per_hour"))
 		pool.acting = row.get("acting") is bool and row.get("acting")
 		pool.wrote = row.get("wrote") is bool and row.get("wrote")
+		pool.acting_said = row.get("acting") is bool
 		pool.ceiling_per_hour = _given(row, "ceiling_per_hour")
 		pool.horizon_secs = _given(row, "horizon_secs")
 		pool.other_horizon_secs = _given(row, "other_horizon_secs")
@@ -303,6 +314,7 @@ static func parse(document: Variant) -> Solver:
 		pool.boot_secs = _given(row, "boot_secs")
 		pool.idle_release_secs = _given(row, "idle_release_secs")
 		pool.window_secs = _given(row, "window_secs")
+		pool.solve_millis = _given(row, "solve_millis")
 		solver.pools.append(pool)
 	return solver
 

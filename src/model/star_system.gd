@@ -65,6 +65,8 @@ var solver_show := SolverShow.new()
 const FEDERATION_OUT := 14.0
 ## The planner's news for the event feed.
 var solver_notes := SolverNotes.new()
+## The node planner's console: the plans seen and the planner's lines, for the screens at the top right.
+var solver_console := SolverConsole.new()
 ## The healer's show (from the fleet feed's `healer`).
 var healer_show := HealerShow.new()
 ## The federation's show (from the fleet feed's `federation`).

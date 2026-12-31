@@ -137,6 +137,8 @@ var operator := ""
 ## The plates of every other body that runs on a machine (TypePlates) and their numbers
 ## (MachineTypes.rows), made again when the feed answers and once in a while between.
 var type_plates: TypePlates
+## The node planner's console at the top right (`p`).
+var solver_console: SolverConsolePanel
 var _plate_rows: Array[Dictionary] = []
 var _plate_tick := 0
 const PLATE_NAMES := {"worker": "name:", "moon": "moon:", "federation": "federation:"}
@@ -281,6 +283,8 @@ func _ready() -> void:
 	lever_panel.apply_requested.connect(_on_lever_apply)
 	hud.attach_lever(lever_panel)
 	moon_overlay.shields.append(lever_panel)
+	solver_console = SolverConsolePanel.new()
+	hud.attach_console(solver_console)
 	type_plates = TypePlates.new()
 	type_plates.fx = screen_fx
 	hud.attach_overlay(type_plates)
@@ -497,6 +501,8 @@ func _process(delta: float) -> void:
 		celestial_list.plates = _plate_rows
 		celestial_list.refresh(world, fleet_moons, ApiSource.now())
 	hud.set_system_box(_system_box())
+	solver_console.console = system.solver_console if system.feed.shown() else null
+	solver_console.clock = world.time
 	hud.draw(world, transmission, rig, fleet if system.feed.shown() else null, control_state, system.feed.state(), control_poll != null and not view_only)
 
 
@@ -536,6 +542,8 @@ func _paused_frame() -> void:
 	if controls_panel.visible:
 		controls_panel.refresh(ApiSource.now(), control_poll.failing_for() if control_poll else 0.0)
 	hud.set_system_box(_system_box())
+	solver_console.console = system.solver_console if system.feed.shown() else null
+	solver_console.clock = world.time
 	hud.draw(world, transmission, rig, fleet if system.feed.shown() else null, control_state, system.feed.state(), control_poll != null and not view_only)
 
 
@@ -741,6 +749,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		KEY_N:
 			for star in systems:
 				star.view.solver_tiles = not star.view.solver_tiles
+		KEY_P:
+			solver_console.wanted = not solver_console.wanted
+			if not solver_console.wanted:
+				hud.flash("p: planner console off (its lines go to the log)")
+			elif system.solver_console.solver == null:
+				hud.flash("p: planner console on, but this system's feed carries no plan")
+			else:
+				hud.flash("p: planner console")
 		KEY_M:
 			if fleet_moons:
 				moon_overlay.visible = not moon_overlay.visible
@@ -915,11 +931,31 @@ func _on_events(answer: Dictionary, star: StarSystem) -> void:
 		return
 	var now := ApiSource.now()
 	for event in fresh:
-		star.world.note(event.row(), event.cls, event.indent(), event.refs)
+		if event.tag in PLANNER_TAGS:
+			_planner_line(star, "%s  %s" % [event.tag, event.text], event.cls, event)
+		else:
+			star.world.note(event.row(), event.cls, event.indent(), event.refs)
 		for ref in event.refs:
 			var body := OperatorEvents.resolve(ref, star.world, star.fleet_moons)
 			if not body.is_empty():
 				star.effects.play(event.cls, body["kind"], body["id"], now, event.seq)
+
+
+## The tags of the event stream's lines that are the node planner's.
+const PLANNER_TAGS := ["planner", "solver"]
+
+
+## A line of the node planner's (its own news of a plan, or a line of the event stream under
+## one of PLANNER_TAGS): it goes to the console's message screen, and into the headline feed
+## only while the console is switched off (`p`), so it is never said twice at once.
+func _planner_line(star: StarSystem, text: String, tone: String, event: OperatorEvents.Event = null) -> void:
+	star.solver_console.say(text, tone)
+	if solver_console.wanted:
+		return
+	if event:
+		star.world.note(event.row(), event.cls, event.indent(), event.refs)
+	else:
+		star.world.note(text, tone)
 
 
 ## Where a body is on screen for the effects: its centre and projected radius, {} when it is gone
@@ -1245,8 +1281,9 @@ func _on_fleet(snapshot: Fleet, star: StarSystem) -> void:
 	star.fleet_moons.observe(snapshot, Time.get_unix_time_from_system())
 	star.build_links.observe(snapshot, star.world.evaluations, star.world.time)
 	star.solver_show.observe(snapshot.solver, star.world.time, snapshot.hosts)
+	star.solver_console.observe(snapshot.solver, star.world.time)
 	for line in star.solver_notes.observe(snapshot.solver, Time.get_unix_time_from_system()):
-		star.world.note(line["text"], line["tone"])
+		_planner_line(star, line["text"], line["tone"])
 	star.healer_show.observe(snapshot.healer, star.world.time)
 	star.federation_show.observe(snapshot.federation, star.world.time)
 	star.world.observe_substitutions(snapshot.substitutions, snapshot.substitution_sources)

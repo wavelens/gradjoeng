@@ -35,6 +35,9 @@ const MESSAGE_FADE := 6.0
 ## Seconds a flashed hint (a key that was heard) stays under the header.
 const FLASH_SECONDS := 2.5
 
+## Where the node planner's console starts under the window's top: under the controls' tab.
+const CONSOLE_TOP := ControlsPanel.MARGIN + ControlsPanel.TAB_SIZE.y + 4.0
+
 const BACKDROP := Color(0, 0, 0, 0.6)
 
 var _headlines: Array[Label] = []
@@ -65,6 +68,7 @@ var _controls: ControlsPanel
 var _list: CelestialList
 var _queue: QueuePanel = null
 var _lever: LeverPanel = null
+var _console: SolverConsolePanel = null
 var _flash: Label
 var _flash_until := 0.0
 var _inset := 0.0
@@ -323,13 +327,13 @@ func set_shift(shift: Vector3) -> void:
 ## The screen rectangles the HUD's boxes cover (the header, the feeds, the fleet band, the
 ## controls panel and its tab, the list, a flashed hint).
 func occupied() -> Array[Rect2]:
-	return _rects([_header, _feed, _traffic, _fleet, _controls, _list, _queue, _lever, _flash, _feeds_tab, _fleet_tab, _controls.tab if _controls else null])
+	return _rects([_header, _feed, _traffic, _fleet, _controls, _list, _queue, _lever, _console, _flash, _feeds_tab, _fleet_tab, _controls.tab if _controls else null])
 
 
 ## The rectangles of the HUD's boxes the view does not show through: occupied() without the
 ## feeds (the bodies show behind their lines) and the flashed hint.
 func solid() -> Array[Rect2]:
-	return _rects([_header, _fleet, _controls, _list, _queue, _lever, _feeds_tab, _fleet_tab, _controls.tab if _controls else null])
+	return _rects([_header, _fleet, _controls, _list, _queue, _lever, _console, _feeds_tab, _fleet_tab, _controls.tab if _controls else null])
 
 
 func _rects(boxes: Array) -> Array[Rect2]:
@@ -340,12 +344,15 @@ func _rects(boxes: Array) -> Array[Rect2]:
 	return rects
 
 
-## The room the tree view lays its rows in: from FEED_TOP_GAP under the header box to FEED_MARGIN
+## The room the tree view lays its rows in: from FEED_TOP_GAP under the header box (and under the
+## node planner's console when that reaches lower) to FEED_MARGIN
 ## above the fleet band (or the window's bottom), between the list and the controls panel; with the
 ## log over the tree, to FEED_MARGIN above the higher box's settled top edge (not its edge of the
 ## moment while it slides in).
 func tree_room() -> Rect2:
 	var top := _header_bottom() + FEED_TOP_GAP
+	if _console and _console.visible:
+		top = maxf(top, _console.position.y + _console.size.y + FEED_MARGIN)  # the rows start under the planner's console
 	var width := get_viewport().get_visible_rect().size.x if get_viewport() else 1152.0
 	var left := FEED_MARGIN + _left_inset
 	var bottom := _window_height() - _inset - FEED_MARGIN
@@ -490,6 +497,12 @@ func attach_list(panel: CelestialList) -> void:
 ## Shows the instance-type lever on this layer, standing on the fleet band at the right.
 func attach_lever(panel: LeverPanel) -> void:
 	_lever = panel
+	add_child(panel)
+
+
+## Shows the node planner's console on this layer, at the top right under the controls' tab.
+func attach_console(panel: SolverConsolePanel) -> void:
+	_console = panel
 	add_child(panel)
 
 
@@ -687,6 +700,8 @@ func draw(world: World, transmission: Transmission, camera: Camera3D, fleet: Fle
 		_queue.set_inset(bottom)
 	if _lever:
 		_lever.set_inset(bottom)
+	if _console:
+		_console.place(Vector2(_window_width(), _window_height()), get_window().size.x / _window_width() if get_window() else 1.0, CONSOLE_TOP, _right_inset, maxf(_left_inset, _header.size.x + HEADER_AT.x if _header else 0.0))
 	if _flash.visible:
 		var left := _flash_until - ApiSource.now()
 		_flash.modulate.a = clampf(left / FLASH_SECONDS * 2.0, 0.0, 1.0)

@@ -1,0 +1,258 @@
+# SPDX-FileCopyrightText: 2026 Wavelens GmbH <info@wavelens.io>
+#
+# SPDX-License-Identifier: MIT
+
+extends Suite
+
+
+## A plan in round numbers: the workers and a pool of hosts whose autoscaler the server sets.
+static func document(planned_at: String = "2026-01-01T00:00:30Z", extra: Dictionary = {}, workers: Dictionary = {}, hosts: Dictionary = {}) -> Dictionary:
+	var first := {"name": "workers", "nodes_now": 3, "nodes_planned": 4, "add": 2, "release": 1, "actual_per_hour": 20.0, "planned_per_hour": 10.0, "objective": "cost", "method": "exact",
+		"ceiling_per_hour": 40.0, "ceiling_binds": false, "horizon_secs": 600.0, "other_horizon_secs": 60.0, "other_per_hour": 30.0, "held": 2, "jobs": 7, "unplaced": 0, "solve_millis": 12}
+	var second := {"name": "hosts/x86_64-linux", "architecture": "x86_64-linux", "instance_type": "big.2xlarge", "queued": 4, "running": 5, "nodes_now": 6, "nodes_planned": 5, "add": 0, "release": 1,
+		"actual_per_hour": 12.0, "planned_per_hour": 10.0, "acting": true, "wrote": true, "objective": "time", "method": "greedy", "ceiling_per_hour": 50.0, "ceiling_binds": false,
+		"horizon_secs": 200.0, "other_horizon_secs": 400.0, "other_per_hour": 8.0, "held": 5, "jobs": 9, "demand": 5, "replicas": 6, "unplaced": 0, "boot_secs": 150.0}
+	first.merge(workers, true)
+	second.merge(hosts, true)
+	var solver := {"known": true, "planned_at": planned_at, "method": "exact", "objective": "cost", "mode": "act", "actual_per_hour": 20.0, "planned_per_hour": 10.0, "ceiling_binds": false,
+		"horizon_secs": 600.0, "ceiling_per_hour": 100.0, "unplaced": 0,
+		"types": [{"instance_type": "big.2xlarge", "existing": 3, "keep": 2, "add": 0, "release": 1, "held": 2, "jobs": 2.0, "price_per_hour": 4.0},
+			{"instance_type": "mid.xlarge", "existing": 0, "keep": 0, "add": 2, "release": 0, "held": 0, "jobs": 5.0, "price_per_hour": 2.0}],
+		"nodes": [{"worker_id": "a", "instance_type": "big.2xlarge", "release": false, "ahead": false, "holds_work": true, "ready": true},
+			{"worker_id": "b", "instance_type": "big.2xlarge", "release": true, "ahead": false, "holds_work": false, "ready": true},
+			{"worker_id": "c", "instance_type": "big.2xlarge", "release": false, "ahead": true, "holds_work": false, "ready": true}],
+		"work": [{"architecture": "x86_64-linux", "cpus_milli": 2000, "memory_mb": 4096, "secs": 50.0, "jobs": 7}], "unplaced_work": [],
+		"other": {"objective": "time", "planned_per_hour": 30.0, "horizon_secs": 60.0, "types": []},
+		"pools": [first, second],
+		"considered": {"workers": {"binding": "time", "horizons": [{"secs": 300.0, "per_hour": 25.0, "feasible": false}, {"secs": 600.0, "per_hour": 10.0, "feasible": true}]}}}
+	solver.merge(extra, true)
+	return {"polled_at": "x", "solver": solver}
+
+
+static func plan(planned_at: String = "2026-01-01T00:00:30Z", extra: Dictionary = {}, workers: Dictionary = {}, hosts: Dictionary = {}) -> Solver:
+	return Fleet.parse(document(planned_at, extra, workers, hosts)).solver
+
+
+static func seen(plans: Array) -> SolverConsole:
+	var console := SolverConsole.new()
+	for index in plans.size():
+		console.observe(plans[index], 30.0 * index)
+	return console
+
+
+static func screen(console: SolverConsole, label: String) -> Dictionary:
+	for row in console.screens():
+		if row["label"] == label:
+			return row
+	return {}
+
+
+static func page(console: SolverConsole, label: String, title: String) -> Dictionary:
+	for row in screen(console, label)["pages"]:
+		if row["title"] == title:
+			return row
+	return {}
+
+
+static func cells(table: Dictionary) -> Array:
+	return table["rows"].map(func(row: Dictionary) -> Array: return row["cells"])
+
+
+func test_there_are_eight_screens_and_a_feed_without_a_plan_lights_none() -> void:
+	var console := SolverConsole.new()
+	check(not console.observe(Fleet.parse({"polled_at": "x"}).solver, 0.0), "no plan is no new plan")
+	equal(console.screens().map(func(row: Dictionary) -> String: return row["label"]), SolverConsole.LABELS)
+	check(console.screens().all(func(row: Dictionary) -> bool: return row["state"] == "dark" and row["pages"].is_empty()), "every screen is dark")
+	check(console.observe(plan(), 1.0) and not console.observe(plan(), 2.0), "a plan is new once")
+	equal(console.plans, 1)
+	equal(console.screens().map(func(row: Dictionary) -> String: return row["state"]), ["", "", "", "", "", "", "dark", "dark"], "no lines and no trace: those two stay dark")
+	console.observe(null, 3.0)
+	check(console.screens().slice(0, 6).all(func(row: Dictionary) -> bool: return row["state"] == "dark"), "the planner gone from the feed: dark again")
+
+
+func test_every_lit_screen_opens_with_its_label_card_and_every_page_names_its_fields() -> void:
+	var console := seen([plan("a"), plan("b", {"trace": {"gap": 0.5}})])
+	console.say("solver  plan  keep 2", "info")
+	for row in console.screens():
+		equal([row["pages"][0]["kind"], row["pages"][0]["title"]], ["card", row["label"]])
+		for sheet in row["pages"]:
+			check(row["label"] == "MSG" or not sheet["from"].is_empty(), "%s %s names the feed's fields" % [row["label"], sheet["title"]])
+
+
+func test_the_money_screen_is_the_pools_spend_of_their_ceilings() -> void:
+	var console := seen([plan()])
+	equal(screen(console, "MNY")["pages"][0]["figure"], "$20.00/H", "the card: the pools' planned spend together")
+	var bars: Array = page(console, "MNY", "$/H OF CEILING")["rows"]
+	equal(bars.map(func(row: Dictionary) -> Array: return [row["name"], row["share"], row["mark"], row["text"]]), [["WOR", 0.25, 0.5, "$10.00"], ["X86", 0.2, 0.24, "$10.00"]])
+	equal(cells(page(console, "MNY", "$/H")), [["WOR", "20.00", "10.00", "40.00"], ["X86", "12.00", "10.00", "50.00"]])
+	check(page(console, "MNY", "$/H PLAN 1").is_empty(), "one plan is no plot")
+	var bare := seen([plan("a", {}, {"ceiling_per_hour": null})])
+	equal([page(bare, "MNY", "$/H OF CEILING")["rows"][0]["share"], cells(page(bare, "MNY", "$/H"))[0][3]], [-1.0, "--"], "a pool without a ceiling: a bar without a reading, no figure")
+
+
+func test_the_plots_are_the_plans_seen_this_session() -> void:
+	var console := seen([plan("a"), plan("b", {}, {"planned_per_hour": 30.0, "horizon_secs": 300.0}), plan("b", {}, {"planned_per_hour": 99.0})])
+	var money := page(console, "MNY", "$/H PLAN 2")
+	equal([money["series"][0]["values"], money["series"][1]["values"], money["level"], money["high"], money["last"]], [[32.0, 32.0], [20.0, 40.0], 100.0, "$100", "$40.00"], "the spend now, the planned spend, the ceiling's line")
+	var time := page(console, "TIM", "HORIZON PLAN 2")
+	equal([time["series"].map(func(row: Dictionary) -> Array: return row["values"]), time["high"]], [[[600.0, 300.0], [200.0, 200.0]], "600S"], "a line per pool")
+	for index in 40:
+		console.observe(plan("p%d" % index), 100.0 + index)
+	equal([console.plans, console.history.size()], [42, SolverConsole.HISTORY], "the oldest plans are forgotten")
+
+
+func test_the_time_screen_is_the_horizons_of_their_targets() -> void:
+	var console := seen([plan()])
+	equal(screen(console, "TIM")["pages"][0]["figure"], "600S", "the card: the longest horizon")
+	equal(page(console, "TIM", "HORIZON OF TARGET")["rows"].map(func(row: Dictionary) -> Array: return [row["name"], row["share"], row["text"]]), [["WOR", 1.0, "600S"], ["X86", 0.5, "200S"]])
+	equal(cells(page(console, "TIM", "SECONDS")), [["WOR", "600", "600", "--"], ["X86", "200", "400", "150"]], "the horizon, the target (the plan for the least cost) and the boot")
+	check(screen(seen([plan("a", {"horizon_secs": null}, {"horizon_secs": null}, {"horizon_secs": null})]), "TIM")["state"] == "dark", "a feed without horizons: the screen is dark")
+
+
+func test_the_nodes_screen_is_the_types_the_pools_and_the_single_nodes() -> void:
+	var console := seen([plan()])
+	equal(screen(console, "NOD")["pages"][0]["figure"], "+2 -2")
+	var types := page(console, "NOD", "TYPES")
+	equal([cells(types), types["rows"][0]["type"], types["chips"]], [[["big.2xl", "2", "+0", "-1"], ["mid.xl", "0", "+2", "-0"]], "big.2xlarge", true])
+	equal(page(console, "NOD", "NODES KEEP REL ADD")["rows"], [{"name": "WOR", "keep": 2, "release": 1, "add": 2, "text": "3"}, {"name": "X86", "keep": 5, "release": 1, "add": 0, "text": "6"}])
+	equal(page(console, "NOD", "NODES 3")["cells"].map(func(cell: Dictionary) -> Array: return [cell["state"], cell["held"]]), [["keep", true], ["release", false], ["ahead", false]])
+	check(page(seen([plan("a", {"nodes": [], "types": []})]), "NOD", "TYPES").is_empty(), "no types in the plan: no such page")
+
+
+func test_the_method_screen_says_how_each_pool_was_solved_and_what_the_objectives_trade() -> void:
+	var console := seen([plan()])
+	equal(screen(console, "MTH")["pages"][0]["figure"], "EXACT")
+	var table := page(console, "MTH", "SOLVE")
+	equal([table["head"], cells(table), table["rows"][1]["tone"]], [["", "FOR", "BY", "MS"], [["WOR", "COST", "EXACT", "12"], ["X86", "TIME", "GREEDY", "--"]], "warn"], "a fallback is amber")
+	var trade := page(console, "MTH", "WOR $/H BY SECS")
+	equal(trade["points"], [{"x": 600.0, "y": 10.0, "kind": "plan"}, {"x": 60.0, "y": 30.0, "kind": "other"}, {"x": 300.0, "y": 25.0, "kind": "refused"}, {"x": 600.0, "y": 10.0, "kind": "tried"}])
+	equal([trade["x"], trade["y"]], ["600S", "$30.00"])
+	equal(page(console, "MTH", "X86 $/H BY SECS")["points"], [{"x": 200.0, "y": 10.0, "kind": "plan"}, {"x": 400.0, "y": 8.0, "kind": "other"}])
+	var bare := seen([plan("a", {}, {"solve_millis": null})])
+	equal([page(bare, "MTH", "SOLVE")["head"], cells(page(bare, "MTH", "SOLVE"))[0]], [["", "FOR", "BY", ""], ["WOR", "COST", "EXACT", "TIME"]], "without the solve's time: the bound that holds the plan")
+
+
+func test_the_demand_screen_is_the_jobs_the_scalers_and_the_work() -> void:
+	var console := seen([plan("a", {"unplaced_work": [{"architecture": "x86_64-linux", "cpus_milli": 500, "memory_mb": 1024, "secs": 9.0, "jobs": 3}]})])
+	equal(screen(console, "DMD")["pages"][0]["figure"], "16 JOBS")
+	equal(page(console, "DMD", "JOBS TO PLACE")["rows"].map(func(row: Dictionary) -> Array: return [row["name"], row["share"], row["text"]]), [["WOR", 7.0 / 9.0, "7"], ["X86", 1.0, "9"]])
+	equal(cells(page(console, "DMD", "SCALERS")), [["X86", "5", "4", "5", "6"]], "only a pool with an autoscaler")
+	var work := page(console, "DMD", "WORK")
+	equal([cells(work), work["rows"][1]["tone"]], [[["2.0", "4G", "50", "7"], ["0.5", "1G", "9", "3"]], "warn"], "work without a node in amber")
+	equal(screen(console, "NOD")["state"], "warn", "and the nodes' screen is bound")
+
+
+func test_the_acting_screen_is_the_writes_and_remembers_the_last_one() -> void:
+	var console := seen([plan()])
+	equal(screen(console, "ACT")["pages"][0]["figure"], "ACT", "the card: the planner's mode")
+	var lamps := page(console, "ACT", "SCALERS")
+	equal([lamps["head"], lamps["rows"]], [["ACT", "WRT", "NODES"], [{"cells": ["X86", "6>5"], "lamps": [true, true], "tone": ""}]], "the workers' row says nothing of an autoscaler")
+	equal(cells(page(console, "ACT", "LAST WRITE")), [["X86", "00:00:30", "6>5"]])
+	console.observe(plan("2026-01-01T00:01:00Z", {}, {}, {"wrote": false, "nodes_now": 5, "release": 0}), 60.0)
+	equal([page(console, "ACT", "SCALERS")["rows"][0]["lamps"], cells(page(console, "ACT", "LAST WRITE"))], [[true, false], [["X86", "00:00:30", "6>5"]]], "the last write stays")
+	equal(screen(seen([plan("a", {}, {}, {"acting": null})]), "ACT")["state"], "dark", "no pool says acting: dark")
+
+
+func test_the_message_screen_carries_the_lines_as_they_are_newest_first() -> void:
+	var console := seen([plan()])
+	for index in 8:
+		console.say("solver  line %d → x" % index, "warn" if index == 7 else "info")
+	var lines: Array = page(console, "MSG", "NEWEST FIRST")["lines"]
+	equal([lines.size(), lines[0], lines[5]["text"]], [SolverConsole.MESSAGES, {"text": "solver  line 7 → x", "tone": "warn"}, "solver  line 2 → x"])
+
+
+func test_the_trace_screen_is_dark_without_a_trace_and_drawn_from_one() -> void:
+	check(screen(seen([plan()]), "TRC")["state"] == "dark" and screen(seen([plan("a", {"trace": {}})]), "TRC")["state"] == "dark", "no trace, or an empty one: dark")
+	var trace := {"pool": "workers", "incumbents": [{"millis": 0, "per_hour": 40.0}, {"millis": 250, "per_hour": 20.0}, {"ms": 500, "objective": 10.0}], "bound": 8.0, "gap": 0.2, "nodes_explored": 90}
+	var console := seen([plan("a", {"trace": trace})])
+	equal(screen(console, "TRC")["pages"][0]["figure"], "GAP 20.0%")
+	var steps := page(console, "TRC", "INCUMBENTS 3")
+	equal([steps["series"][0]["values"], steps["level"], steps["steps"], steps["high"]], [[40.0, 20.0, 10.0], 8.0, true, "$40.00"])
+	equal(cells(page(console, "TRC", "WOR")), [["BEST", "$10.00"], ["BOUND", "$8.00"], ["GAP", "20.0%"], ["NODES", "90"]])
+	equal(cells(page(seen([plan("a", {"trace": {"gap": 0.5}})]), "TRC", "SOLVE")), [["GAP", "50.0%"]], "only what the trace says")
+
+
+func test_a_bound_screen_is_amber_and_a_plan_for_the_better_flashes() -> void:
+	var console := seen([plan("a", {}, {"ceiling_binds": true})])
+	equal([screen(console, "MNY")["state"], page(console, "MNY", "$/H OF CEILING")["rows"][0]["tone"], console.flashes], ["warn", "warn", {}], "the first plan flashes nothing")
+	console.observe(plan("b", {}, {"planned_per_hour": 5.0, "horizon_secs": 300.0}, {"wrote": false}), 30.0)
+	equal([screen(console, "MNY")["state"], console.flashes.keys()], ["", ["MNY", "TIM"]], "a lower spend and a shorter horizon")
+	check(console.flashing("MNY", 30.1) and not console.flashing("MNY", 30.0 + SolverConsole.FLASH_SECS + 0.01) and not console.flashing("NOD", 30.1), "for a moment")
+	console.observe(plan("c", {}, {"planned_per_hour": 5.0, "horizon_secs": 300.0}, {"wrote": false}), 60.0)
+	equal(console.flashes, {}, "the same numbers again: nothing")
+	console.observe(plan("d", {"method": "greedy", "unplaced_work": [{"architecture": "x", "cpus_milli": 1, "memory_mb": 1, "secs": 1.0, "jobs": 3}]}, {"planned_per_hour": 9.0, "horizon_secs": 400.0}), 90.0)
+	equal(console.flashes.keys(), ["ACT"], "a dearer, slower plan flashes only for its write")
+	console.observe(plan("e", {}, {"planned_per_hour": 9.0, "horizon_secs": 400.0}, {"wrote": false}), 120.0)
+	equal(console.flashes.keys(), ["NOD", "MTH"], "the work placed again, the exact method again")
+
+
+func test_a_screen_cuts_to_its_next_page_on_every_plan_and_stands_still_between() -> void:
+	equal([SolverConsole.page_at(0, 4, 1, 0.0), SolverConsole.page_at(0, 4, 2, 0.0), SolverConsole.page_at(0, 4, 4, 0.0)], [1, 2, 0], "the next page on each plan")
+	var pages := {}
+	for second in 600:
+		pages[SolverConsole.page_at(0, 4, 1, float(second))] = true
+		pages[SolverConsole.page_at(7, 4, 1, 3.0 + second)] = true
+	equal(pages.keys(), [1, 0], "nothing moves between plans, however long")
+	var step := SolverConsole.STAGGER
+	equal([SolverConsole.page_at(2, 4, 5, 0.0), SolverConsole.page_at(2, 4, 5, 2.0 * step - 0.01), SolverConsole.page_at(2, 4, 5, 2.0 * step)], [2, 2, 3], "the screens cut one after the other as a plan lands")
+	equal([SolverConsole.page_at(2, 4, 5, 0.0, true), SolverConsole.page_at(1, 0, 3, 1.0), SolverConsole.page_at(3, 4, 0, 0.0)], [3, 0, 2], "still: all at once; no pages: none; before any plan: a page all the same")
+
+
+func test_the_names_and_the_figures() -> void:
+	equal([SolverConsole.tag("workers"), SolverConsole.tag("slurm/x86_64-linux"), SolverConsole.tag("pool/a-b"), SolverConsole.tag("")], ["WOR", "X86", "AB", ""])
+	equal([SolverConsole.money(9.5), SolverConsole.money(120.4), SolverConsole.secs(59.6), SolverConsole.clock("2026-01-01T12:34:56Z"), SolverConsole.clock("soon")], ["$9.50", "$120", "60S", "12:34:56", "soon"])
+
+
+func test_a_plan_without_pools_is_one_row_of_its_own_numbers() -> void:
+	var console := seen([plan("a", {"pools": []})])
+	equal(cells(page(console, "MNY", "$/H")), [["PLA", "20.00", "10.00", "100"]])
+	equal(cells(page(console, "TIM", "SECONDS")), [["PLA", "600", "600", "--"]])
+	equal(screen(console, "ACT")["state"], "dark")
+
+
+func test_the_block_gives_way_to_a_strip_and_the_strip_to_nothing() -> void:
+	var full := SolverConsolePanel.full_size()
+	check(full.x < 420.0 and full.y < 160.0 and SolverConsolePanel.strip_size().y < 20.0, "a compact block, a one-line strip")
+	equal(SolverConsolePanel.mode_for(1.11, 800.0, true, true), SolverConsolePanel.FULL, "the default window")
+	equal(SolverConsolePanel.mode_for(0.78, 800.0, true, true), SolverConsolePanel.STRIP, "a small window: everything is drawn smaller, the figures could not be read")
+	equal(SolverConsolePanel.mode_for(1.11, 400.0, true, true), SolverConsolePanel.STRIP, "too little room between the panels: the strip")
+	equal(SolverConsolePanel.mode_for(1.11, 200.0, true, true), SolverConsolePanel.HIDDEN, "no room at all")
+	equal([SolverConsolePanel.mode_for(1.11, 800.0, false, true), SolverConsolePanel.mode_for(1.11, 800.0, true, false)], [SolverConsolePanel.HIDDEN, SolverConsolePanel.HIDDEN], "switched off, or no plan")
+	equal(Array(SolverConsolePanel.fold("solver  resize  big.2xlarge → mid.xlarge  upgrade", 14)), ["solver resize", "big.2xlarge →", "mid.xlarge", "upgrade"])
+	equal(Array(SolverConsolePanel.fold("abcdefghij", 4)), ["abcd", "efgh", "ij"])
+	var letters := func(text: String, _bold: bool) -> float: return text.length() * 4.0
+	equal(Array(SolverConsolePanel.column_edges([["", "NOW", "PLAN"], ["WOR", "20.00", "10.00"]], 80.0, letters)), [12.0, 46.0, 80.0], "columns as wide as their figures, the room left shared out, the last at the edge")
+
+
+func test_the_panel_places_itself_under_the_tab_and_follows_the_console() -> void:
+	var panel := SolverConsolePanel.new()
+	panel.place(Vector2(1152.0, 720.0), 1.0, 34.0, 0.0, 300.0)
+	check(not panel.visible, "no console: nothing")
+	panel.console = seen([plan()])
+	panel.place(Vector2(1152.0, 720.0), 1.0, 34.0, 0.0, 300.0)
+	equal([panel.visible, panel.mode(), panel.position, panel.size], [true, SolverConsolePanel.FULL, Vector2(1152.0 - 10.0 - SolverConsolePanel.full_size().x, 34.0), SolverConsolePanel.full_size()])
+	check(panel.debug_line().begins_with("mode=2 MNY:1 TIM:1 NOD:2 MTH:3 DMD:0 ACT:2 MSG:- TRC:-"), panel.debug_line())
+	panel.place(Vector2(1152.0, 720.0), 0.7, 34.0, 0.0, 200.0)
+	equal([panel.mode(), panel.size], [SolverConsolePanel.STRIP, SolverConsolePanel.strip_size()])
+	Calm.on = true
+	check(panel.debug_line().begins_with("mode=1 MNY:1 TIM:2 NOD:3 MTH:0 DMD:1 ACT:0"), "a still screen: every screen is on the plan's page at once: %s" % panel.debug_line())
+	Calm.on = false
+	panel.wanted = false
+	panel.place(Vector2(1152.0, 720.0), 1.0, 34.0, 0.0, 300.0)
+	check(not panel.visible, "switched off")
+	panel.free()
+
+
+func test_the_planners_lines_go_to_the_console_and_to_the_log_only_while_it_is_off() -> void:
+	var main: Node3D = load("res://src/main.gd").new()
+	main.solver_console = SolverConsolePanel.new()
+	var star := StarSystem.new()
+	main._planner_line(star, "solver  plan  keep 2", "info")
+	equal([star.solver_console.messages.size(), star.world.headlines.size()], [1, 0], "on: the console alone")
+	main.solver_console.wanted = false
+	main._planner_line(star, "solver  spend ceiling binds the plan", "warn")
+	equal([star.solver_console.messages[0]["text"], star.world.headlines[0].text], ["solver  spend ceiling binds the plan", "solver  spend ceiling binds the plan"], "off: the log has it, and the console keeps it for later")
+	check(Header.KEYS_HINT.contains("p planner") and not Header.keys_hint(false, true).contains("p planner"), "the key is in the hints with a fleet feed")
+	main.solver_console.free()
+	star.free()
+	main.free()

@@ -199,8 +199,8 @@ static func rows(clock: String, fleet: Fleet, world: World, transmission: Transm
 
 
 ## The keys the legend names (keys_hint drops the fleet's and the controls' when there is none).
-const KEYS_HINT := "keys: c controls · l list · f tree · g log (tree) · b fleet · m moons · $ costs · , . systems · space pause · esc closes · q quit"
-const FLEET_KEYS := "b fleet · m moons · "
+const KEYS_HINT := "keys: c controls · l list · f tree · g log (tree) · b fleet · m moons · p planner · $ costs · , . systems · space pause · esc closes · q quit"
+const FLEET_KEYS := "b fleet · m moons · p planner · "
 const CONTROLS_KEYS := "c controls · "
 ## What a moon and a link mean; said only while a fleet feed shows them.
 const MOON_LEGEND := "moon = fleet host (size cpus, lit building, phase allocated share, dark drained, cracked down, mote = running job) · link = evaluation building on that host"

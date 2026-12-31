@@ -1333,6 +1333,7 @@ func _plan(act: bool) -> void:
 	var busy_share := clampf(float(used) / cores, 0.0, 1.0) if cores > 0 else 0.0
 	_solver["considered"] = {"workers": {"cpu": snappedf(busy_share, 0.01), "memory": snappedf(busy_share * 0.7, 0.01),
 		"binding": "ceiling" if binds else "capacity" if not unplaced.is_empty() else "time" if horizon >= TARGET_SECS else "", "horizons": _tried(horizon, planned, binds)}}
+	_solver["trace"] = _trace(maxf(actual, planned), planned, other_planned, outstanding)
 	_note_resize(types)
 	if not act:
 		return
@@ -1364,6 +1365,20 @@ func _plan(act: bool) -> void:
 static func _horizon(longest: float, load: float, cores: int, binds: bool, target: float = TARGET_SECS) -> float:
 	var secs := maxf(longest, 15.0) * 1.25 + load / maxi(cores, 1)
 	return snappedf(target * 1.5 if binds else clampf(secs, 15.0, target), 0.1)
+
+
+## The solve's trace the demo's planner makes up for its workers (the plan's `trace`): the
+## plans it held one after the other, from the dearer of the fleet as it is and the plan down
+## to the plan in even steps (one more step per ten jobs, five at most), a quarter of a
+## second apart; the bound is the price of the plan for the least cost, the gap how far the
+## plan stands over it, and the nodes explored three per job and step.
+static func _trace(start: float, planned: float, bound: float, jobs: int) -> Dictionary:
+	var steps := clampi(1 + jobs / 10, 1, 5)
+	var incumbents := []
+	for step in steps + 1:
+		incumbents.append({"millis": step * 250, "per_hour": snappedf(lerpf(start * 1.25, planned, float(step) / steps), 0.01)})
+	return {"pool": "workers", "incumbents": incumbents, "bound": snappedf(minf(bound, planned), 0.01), "gap": snappedf((planned - minf(bound, planned)) / planned, 0.001) if planned > 0.0 else 0.0,
+		"nodes": 3 * jobs * (steps + 1)}
 
 
 ## The spend ceiling of the two partitions together: every node they may have, by its price.
