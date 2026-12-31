@@ -946,38 +946,74 @@ func test_the_rings_axes_are_three_and_square_to_each_other_and_fixed_to_the_res
 	near(WorldView.ring_axis(facing, SolverShow.NODES).dot(Vector3(90, 30, -70).normalized()), 1.0, 1e-4, "asked to face the eye, the rest plane does and the axes are its own")
 
 
-func test_the_rings_open_for_a_solve_and_shut_flat_after_it() -> void:
+## A show with `plan` landed at 0, its figure and its order set by the test.
+static func programmed(plan: Dictionary, figure: int, order: Array[int]) -> SolverShow:
 	var show := SolverShow.new()
-	show.observe(Fleet.parse(feed("a", false)).solver, 0.0)
+	show.observe(Fleet.parse(plan).solver, 0.0)
+	show.figure = figure
+	show.order = order
+	return show
+
+
+## Runs `show` from `from` to `until`; one row per click: what each ring moved in it (its plane
+## about its axis, or the ring in its plane), then how far each ring was spun in it.
+static func clicks_of(show: SolverShow, until: float, from: float = 0.0) -> Array:
+	var rows := []
+	var time := from
+	while time < until:
+		var before := show.clicks
+		var whirl := show.whirl.duplicate()
+		show.update(0.05, time)
+		time += 0.05
+		if show.clicks != before:
+			var moved := []
+			for ring in SolverShow.RINGS:
+				moved.append(show.tumble[ring] - show.tumble_from[ring] if show.tumble[ring] != show.tumble_from[ring] else show.spin[ring] - show.spin_from[ring])
+			for ring in SolverShow.RINGS:
+				moved.append(show.whirl[ring] - whirl[ring])
+			rows.append(moved)
+	return rows
+
+
+static func movers(row: Array) -> int:
+	var count := 0
+	for moved in row:
+		count += 1 if moved != 0 else 0
+	return count
+
+
+func test_the_rings_open_one_after_the_other_for_a_solve_and_shut_flat_one_after_the_other() -> void:
+	var show := programmed(feed("a", false), SolverShow.TURNS, [SolverShow.MONEY, SolverShow.TIME, SolverShow.NODES])
 	check(not show.open)
 	var time := 0.0
+	var opened_on := [-1, -1, -1]
 	var tilted := [false, false, false]
-	var opened_at := -1.0
 	while time < SolverShow.SOLVE:
 		show.update(0.05, time)
-		if show.open and opened_at < 0.0:
-			opened_at = time
 		for ring in SolverShow.RINGS:
+			if show.out[ring] and opened_on[ring] < 0:
+				opened_on[ring] = show.clicks
 			if absf(sin(show.tumble_at(ring, time))) > 0.1:
 				tilted[ring] = true
 		time += 0.05
-	check(opened_at >= 0.0 and opened_at <= SolverShow.TICK + 0.05, "they open at the first click of a solve")
+	check(show.open and show.opened <= SolverShow.TICK + 0.05, "at work from the first click of a solve")
 	equal(tilted, [true, true, false], "the money's ring and the time's leave the plane; the nodes' never does")
-	check(show.tumble[SolverShow.MONEY] > 0 and show.tumble[SolverShow.TIME] < 0, "one each way")
+	check(opened_on[SolverShow.MONEY] > 0 and opened_on[SolverShow.TIME] > opened_on[SolverShow.MONEY], "one after the other, in their order: not in one click")
+	equal(opened_on[SolverShow.NODES], -1)
 	equal(show.spin[SolverShow.MONEY] % SolverShow.PIVOT, 0, "a ring that is out has a corner on its axis")
 	equal(show.spin[SolverShow.TIME] % SolverShow.PIVOT, 0)
-	near(fposmod(show.spin_at(SolverShow.MONEY, time) + 1e-5, TAU / 6.0), 0.0, 1e-4, "the money's on the plane's first axis")
-	near(fposmod(show.spin_at(SolverShow.TIME, time) - PI / 2.0 + 1e-5, TAU / 6.0), 0.0, 1e-4, "the time's on its second")
-	var before := show.spin[SolverShow.MONEY]
-	var nodes_before := show.spin[SolverShow.NODES]
-	show.update(SolverShow.TICK, time)
-	if show.open:
-		equal(show.spin[SolverShow.MONEY], before, "it does not turn in its plane while it is out")
-		check(show.spin[SolverShow.NODES] > nodes_before, "the nodes' ring goes on turning in the plane")
-	while time < SolverShow.SOLVE + 2.0 * SolverShow.TICK + 0.1:
+	time += 2.0 * SolverShow.CLICK
+	near(fposmod(show.spin_at(SolverShow.MONEY, time + 5.0) + 1e-5, TAU / 6.0), 0.0, 1e-4, "the money's on the plane's first axis")
+	near(fposmod(show.spin_at(SolverShow.TIME, time + 5.0) - PI / 2.0 + 1e-5, TAU / 6.0), 0.0, 1e-4, "the time's on its second")
+	var shut_on := [-1, -1, -1]
+	while time < SolverShow.SOLVE + 5.0 * SolverShow.TICK:
 		show.update(0.05, time)
+		for ring in [SolverShow.MONEY, SolverShow.TIME]:
+			if not show.out[ring] and shut_on[ring] < 0:
+				shut_on[ring] = show.clicks
 		time += 0.05
-	check(not show.open, "shut a click after the solve at most")
+	check(not show.open, "at rest after the solve")
+	check(shut_on[SolverShow.MONEY] > 0 and shut_on[SolverShow.TIME] == shut_on[SolverShow.MONEY] + 1, "they shut one a click, in their order")
 	check(show.closed > show.opened)
 	for ring in SolverShow.RINGS:
 		equal(show.tumble[ring] % SolverShow.FLAT, 0, "each plane back in a flat")
@@ -986,7 +1022,7 @@ func test_the_rings_open_for_a_solve_and_shut_flat_after_it() -> void:
 	for step in 40:
 		show.update(0.05, time)
 		time += 0.05
-	check(show.spin[0] > turned[0] and show.spin[1] > turned[1] and show.spin[2] > turned[2], "at rest all three turn in the plane")
+	check(show.spin[0] > turned[0] and show.spin[1] > turned[1] and show.spin[2] > turned[2], "at rest all three turn in the plane, every click")
 	var first := [show.spin_at(0, time), show.spin_at(1, time), show.spin_at(2, time)]
 	show.update(SolverShow.TICK, time + SolverShow.TICK)
 	var later := time + SolverShow.TICK + SolverShow.CLICK
@@ -994,37 +1030,261 @@ func test_the_rings_open_for_a_solve_and_shut_flat_after_it() -> void:
 	check(show.spin_at(SolverShow.MONEY, later) < first[SolverShow.MONEY], "the one between them the other way")
 	show.observe(Fleet.parse(feed("b", false)).solver, time)
 	show.update(SolverShow.TICK, time)
-	check(show.open, "the next plan to land opens them again")
+	check(show.open, "the next plan to land sets them to work again")
 
 
-func test_a_plan_that_changes_the_fleet_keeps_the_rings_open_and_a_bound_ring_stands_still() -> void:
+func test_a_plan_that_changes_the_fleet_keeps_the_rings_at_work_by_turns_and_a_bound_ring_stands_still() -> void:
 	var plan := feed("a")
 	plan["solver"]["horizon_secs"] = 60.0
 	plan["solver"]["other"] = {"objective": "time", "planned_per_hour": 0.0, "horizon_secs": 600.0, "types": []}
-	var show := SolverShow.new()
-	show.observe(Fleet.parse(plan).solver, 0.0)
-	var time := 0.0
-	while time < SolverShow.SOLVE * 4.0:
-		show.update(0.05, time)
-		time += 0.05
-	check(show.open, "open for as long as the plan changes the fleet")
-	check(absi(show.tumble[SolverShow.TIME]) > absi(show.tumble[SolverShow.MONEY]), "the ring of the quantity more in play turns faster")
+	var show := programmed(plan, SolverShow.TURNS, [SolverShow.TIME, SolverShow.NODES, SolverShow.MONEY])
+	equal(show.gear, [1, 3, 2])
+	var rows := clicks_of(show, 60.0)
+	check(show.open, "at work for as long as the plan changes the fleet")
+	var travel := [0, 0, 0]
+	var sizes := [{}, {}, {}]
+	var rests := 0
+	var pairs := 0
+	var flicks := 0
+	var back := false
+	for row in rows:
+		check(movers(row) <= 2, "never all three in one click")
+		rests += 1 if movers(row) == 0 else 0
+		pairs += 1 if movers(row) == 2 else 0
+		for ring in SolverShow.RINGS:
+			travel[ring] += absi(row[ring])
+			if row[ring] != 0:
+				sizes[ring][absi(row[ring])] = true
+			if row[SolverShow.RINGS + ring] != 0:
+				flicks += 1
+				equal(row[ring], 0, "a ring that is spun on its turn makes no other move in it")
+				equal(absi(row[SolverShow.RINGS + ring]) % SolverShow.PIVOT, 0, "a spin is whole sides of the hexagon")
+		back = back or row[SolverShow.TIME] > 0
+	check(rests > 0 and pairs > 0 and rows.size() - rests - pairs > 0 and rests < rows.size() / 4, "one ring a click or two; now and then a rest: %d and %d of %d" % [pairs, rests, rows.size()])
+	check(flicks > 0 and flicks < rows.size() / 3, "now and then a flick in its own plane in place of a move: %d of %d" % [flicks, rows.size()])
+	check(travel[SolverShow.TIME] > travel[SolverShow.NODES] and travel[SolverShow.NODES] > travel[SolverShow.MONEY], "the ring of the quantity more in play goes further: %s" % [travel])
+	for ring in SolverShow.RINGS:
+		check(sizes[ring].size() >= 2, "a ring's moves are not all of one size: %s" % [sizes[ring].keys()])
+	check(back, "now and then a ring turns the other way")
 	var before := show.tumble.duplicate()
 	var spun := show.spin[SolverShow.NODES]
+	var whirled := show.whirl.duplicate()
+	var time := 60.0
 	plan["solver"]["ceiling_binds"] = true
 	plan["solver"]["unplaced"] = 1
 	show.observe(Fleet.parse(plan).solver, time)
-	for step in 40:
+	for step in 80:
 		show.update(0.05, time)
 		time += 0.05
 	equal(show.tumble[SolverShow.MONEY], before[SolverShow.MONEY], "the money's ring stands still while the spend ceiling binds")
 	check(show.tumble[SolverShow.TIME] != before[SolverShow.TIME], "the time's goes on")
-	equal(show.spin[SolverShow.NODES], spun, "the nodes' ring stands still while work has no node")
+	equal([show.spin[SolverShow.NODES], show.whirl[SolverShow.NODES], show.whirl[SolverShow.MONEY]], [spun, whirled[SolverShow.NODES], whirled[SolverShow.MONEY]], "the nodes' ring stands still while work has no node, and a bound ring is not spun")
 	show.observe(Fleet.parse(feed("a", false)).solver, time)
-	while time < SolverShow.SOLVE * 4.0 + 2.0 + SolverShow.TICK * 2.0:
+	while time < 60.0 + 4.0 + SolverShow.SOLVE + SolverShow.TICK * 5.0:
 		show.update(0.05, time)
 		time += 0.05
-	check(not show.open, "a plan that keeps the fleet shuts them")
+	check(not show.open and not show.out[SolverShow.MONEY] and not show.out[SolverShow.TIME], "a plan that keeps the fleet shuts them")
+
+
+func test_the_same_plan_always_moves_the_rings_the_same_way_and_another_plan_another_way() -> void:
+	var runs := {}
+	for name in ["2026-01-01T00:00:00Z", "2026-01-01T00:00:30Z", "2026-01-01T00:01:00Z", "2026-01-01T00:01:30Z", "2026-01-01T00:02:00Z", "2026-01-01T00:02:30Z"]:
+		var first := SolverShow.new()
+		first.observe(Fleet.parse(feed(name)).solver, 0.0)
+		var again := SolverShow.new()
+		again.observe(Fleet.parse(feed(name)).solver, 0.0)
+		equal([first.seed, first.figure, first.order], [again.seed, again.figure, again.order])
+		var rows := clicks_of(first, 12.0)
+		equal(rows, clicks_of(again, 12.0), "the same plan, the same motion, click for click")
+		runs[str(rows)] = true
+	equal(runs.size(), 6, "six plans, six motions")
+	var tilts := {}
+	var figures := {}
+	var firsts := {}
+	for index in 400:
+		var seed := ("plan-%d" % index).hash()
+		equal(SolverShow.roll(seed, 3, 4), SolverShow.roll(seed, 3, 4))
+		for ring in [SolverShow.MONEY, SolverShow.TIME]:
+			var tilt := SolverShow.out_of(seed, ring)
+			check(tilt >= SolverShow.OPEN_TILT - 1 and tilt <= SolverShow.OPEN_TILT + 1, "a ring opens by about an eighth of a turn")
+			tilts[tilt] = true
+		var show := SolverShow.new()
+		show.observe(Fleet.parse(feed("plan-%d" % index, false)).solver, 0.0)
+		figures[show.figure] = figures.get(show.figure, 0) + 1
+		firsts[show.order[0]] = true
+		for beat in 12:
+			var moving := SolverShow.movers_of(seed, beat, show.order)
+			check(moving.size() <= 2, "never all three")
+			if beat < SolverShow.RINGS:
+				equal(moving, [show.order[beat]], "each ring starts on a click of its own")
+			for gear in range(1, SolverShow.GEARS + 1):
+				var step := SolverShow.step_of(seed, beat, SolverShow.TIME, gear)
+				check(step in [gear, gear + 1, 2 * gear, 2 * gear + 2], "a move is its ring's gear or one more, or twice that: %d for %d" % [step, gear])
+	equal(tilts.size(), 3, "not by the same amount each time")
+	equal(firsts.size(), 3, "with equal gears the order goes round by the plan")
+	equal(figures.size(), 5, "the usual round and four other figures")
+	check(figures[SolverShow.TURNS] > 240 and figures[SolverShow.TURNS] < 340, "the other figures are for one plan in four or so: %s" % [figures])
+	var geared := SolverShow.new()
+	var plan := feed("x")
+	plan["solver"]["horizon_secs"] = 60.0
+	plan["solver"]["other"] = {"objective": "time", "planned_per_hour": 0.0, "horizon_secs": 600.0, "types": []}
+	geared.observe(Fleet.parse(plan).solver, 0.0)
+	equal(geared.order, [SolverShow.TIME, SolverShow.NODES, SolverShow.MONEY], "the ring whose quantity is most in play takes the first turn")
+
+
+func test_the_other_figures_a_sweep_a_pair_a_line_up_and_a_wheel() -> void:
+	var sweep := programmed(feed("a"), SolverShow.LONE, [SolverShow.NODES, SolverShow.TIME, SolverShow.MONEY])
+	var rows := clicks_of(sweep, 8.0)
+	check(sweep.out[SolverShow.TIME] and not sweep.out[SolverShow.MONEY], "a sweep: the first of the two rings that can leave the plane does")
+	for index in rows.size():
+		equal([rows[index][SolverShow.MONEY], rows[index][SolverShow.NODES]], [0, 0], "the other two hold")
+		if index > 0:
+			equal(rows[index][SolverShow.TIME], -SolverShow.LONE_CLICKS, "it turns steadily, every click")
+	sweep.observe(Fleet.parse(feed("b")).solver, 8.0)
+	sweep.figure = SolverShow.LONE
+	sweep.order = [SolverShow.MONEY, SolverShow.TIME, SolverShow.NODES]
+	sweep.spins.clear()
+	sweep.update(SolverShow.TICK, 8.0)
+	check(not sweep.out[SolverShow.TIME] and not sweep.out[SolverShow.MONEY], "a sweep of the other ring: first the one that is out shuts")
+	sweep.update(SolverShow.TICK, 8.5)
+	check(sweep.out[SolverShow.MONEY], "then the other opens: a click each")
+	var pair := programmed(feed("a"), SolverShow.PAIR, [SolverShow.MONEY, SolverShow.TIME, SolverShow.NODES])
+	rows = clicks_of(pair, 8.0)
+	check(pair.out[SolverShow.MONEY] and pair.out[SolverShow.TIME])
+	for index in rows.size():
+		equal(rows[index][SolverShow.NODES], 0, "a pair: the nodes' ring holds")
+		if index > 0:
+			check(rows[index][SolverShow.MONEY] != 0 and rows[index][SolverShow.MONEY] == -rows[index][SolverShow.TIME], "the two turn together, one each way, by the same amount")
+	var line := programmed(feed("a"), SolverShow.ALIGN, [SolverShow.MONEY, SolverShow.TIME, SolverShow.NODES])
+	var time := 0.0
+	while line.beat < 1:
+		line.update(0.05, time)
+		time += 0.05
+	for ring in SolverShow.RINGS:
+		near(fposmod(line.spin_at(ring, time + SolverShow.CLICK) + 1e-5, TAU / 6.0), 0.0, 1e-4, "a line-up: every ring's corners on the same six lines")
+		check(not line.out[ring], "in the plane")
+	var held := line.spin.duplicate()
+	while line.beat < SolverShow.ALIGN_BEATS:
+		line.update(0.05, time)
+		time += 0.05
+	equal(line.spin, held, "held for a beat")
+	while line.beat < SolverShow.ALIGN_BEATS + SolverShow.RINGS:
+		line.update(0.05, time)
+		time += 0.05
+	check(line.out[SolverShow.MONEY] and line.out[SolverShow.TIME], "then they take their turns")
+	var busy := SolverShow.new()
+	busy.out[SolverShow.MONEY] = true
+	var tried := 0
+	for index in 200:
+		busy.planned_at = "plan-%d" % index
+		busy.program()
+		check(busy.figure != SolverShow.ALIGN, "no line-up with a ring out of the plane")
+		tried += 1 if busy.figure != SolverShow.TURNS else 0
+	check(tried > 0)
+	var wheel := programmed(feed("a"), SolverShow.WHEEL, [SolverShow.TIME, SolverShow.MONEY, SolverShow.NODES])
+	rows = clicks_of(wheel, 6.0)
+	var spun_order := []
+	var spun_by := []
+	for row in rows:
+		var spun_now := 0
+		var during := spun_order.size() < SolverShow.RINGS
+		for ring in SolverShow.RINGS:
+			if row[SolverShow.RINGS + ring] != 0:
+				spun_order.append(ring)
+				spun_by.append(row[SolverShow.RINGS + ring] / SolverShow.PIVOT)
+				spun_now += 1
+		check(spun_now <= 1, "a wheel: one ring is spun at a time")
+		if during:
+			equal([row[0], row[1], row[2]], [0, 0, 0], "and nothing else moves until the last was spun")
+	equal(spun_order.slice(0, 3), [SolverShow.TIME, SolverShow.MONEY, SolverShow.NODES], "each ring in its turn")
+	equal(spun_by.slice(0, 3), SolverShow.WHEEL_SIDES, "the first two whole turns, the second a turn the other way, the third a turn")
+	var wheels := 0
+	for index in 200:
+		var waiting := SolverShow.new()
+		waiting.spins = [[SolverShow.MONEY, 3]]
+		waiting.planned_at = "plan-%d" % index
+		waiting.program()
+		if waiting.figure == SolverShow.WHEEL:
+			wheels += 1
+			check(waiting.spins.is_empty(), "no other spin waits beside a wheel")
+		else:
+			equal(waiting.spins.size(), 1)
+	check(wheels > 0)
+
+
+func test_a_spin_is_a_ring_turned_in_its_own_plane_apart_from_its_clicks_and_from_its_planes_turn() -> void:
+	var show := programmed(feed("a"), SolverShow.LONE, [SolverShow.MONEY, SolverShow.TIME, SolverShow.NODES])
+	var time := 0.0
+	while show.beat < 3:
+		show.update(0.05, time)
+		time += 0.05
+	check(show.out[SolverShow.MONEY] and show.tumble[SolverShow.MONEY] != 0, "a ring that stands out of the plane")
+	time = show.clicked + SolverShow.CLICK
+	var tilt := show.tumble_at(SolverShow.MONEY, time)
+	var clicks := [show.spin.duplicate(), show.tumble.duplicate()]
+	var at := show.spin_at(SolverShow.MONEY, time)
+	var others := [show.spin_at(SolverShow.TIME, time), show.spin_at(SolverShow.NODES, time)]
+	check(not show.spinning(time))
+	show.spin_ring(SolverShow.MONEY, 6, time)
+	check(show.spinning(time + 0.1))
+	var secs := SolverShow.SPIN_SECS + 6 * SolverShow.SPIN_SIDE_SECS
+	var last := at
+	var fastest := 0.0
+	for step in 20:
+		var now := time + secs * (step + 1) / 20.0
+		var angle := show.spin_at(SolverShow.MONEY, now)
+		if step < 16:
+			check(angle < last, "it turns on, the money's ring its own way")
+		fastest = maxf(fastest, absf(angle - last)) if step > 0 else absf(angle - last)
+		if step == 0:
+			check(absf(angle - last) > TAU / 20.0, "fast at first")
+		last = angle
+		near(show.tumble_at(SolverShow.MONEY, now), tilt, 1e-6, "its plane does not move while it is spun")
+		near(show.spin_at(SolverShow.TIME, now), others[0], 1e-6, "no other ring turns with it")
+		near(show.spin_at(SolverShow.NODES, now), others[1], 1e-6)
+	near(show.spin_at(SolverShow.MONEY, time + secs), at - TAU, 1e-4, "six sides: one whole turn, onto its place")
+	check(not show.spinning(time + secs + 0.01))
+	equal([show.spin, show.tumble], clicks, "its clicks in the plane and its plane's clicks about the axis are what they were: the spin is a third amount")
+	equal(show.whirl, [6 * SolverShow.PIVOT, 0, 0])
+	check(SolverShow.whirl_ease(0.85) > 1.0, "a spin goes a little past its place")
+	near(SolverShow.whirl_ease(1.0), 1.0)
+	near(SolverShow.whirl_ease(0.0), 0.0)
+	var flat := SolverShow.new()
+	flat.observe(Fleet.parse(feed("a", false)).solver, 0.0)
+	flat.spin_ring(SolverShow.NODES, -2, 0.0)
+	near(flat.spin_at(SolverShow.NODES, 5.0), -2.0 * TAU / 6.0, 1e-5, "a ring in the plane is spun as well, back the other way too")
+	near(flat.tumble_at(SolverShow.NODES, 0.2), 0.0)
+	equal(SolverShow.spin_sides(0.2, 0.21, 7, 0), 0, "an amount that hardly moved: no spin")
+	equal(SolverShow.spin_sides(-1.0, 0.9, 7, 0), 0, "nor for an amount the feed does not carry")
+	for seed in 40:
+		var small := SolverShow.spin_sides(0.2, 0.26, seed, 1)
+		var middle := SolverShow.spin_sides(0.2, 0.4, seed, 1)
+		var large := SolverShow.spin_sides(0.1, 0.9, seed, 1)
+		check(small >= 1 and small <= 2 and middle >= 3 and middle <= 4 and large >= 12 and large <= 13, "the further apart the two plans' amounts the longer the spin")
+		equal(SolverShow.spin_sides(0.9, 0.1, seed, 1), -large, "the other way for an amount that shrank")
+	var plan := feed("a")
+	plan["solver"]["actual_per_hour"] = 10.0
+	plan["solver"]["planned_per_hour"] = 10.0
+	var live := programmed(plan, SolverShow.TURNS, [SolverShow.MONEY, SolverShow.TIME, SolverShow.NODES])
+	check(live.spins.is_empty(), "the first plan seen spins nothing")
+	clicks_of(live, 3.0)
+	var next := feed("b", false)
+	next["solver"]["actual_per_hour"] = 10.0
+	next["solver"]["planned_per_hour"] = 4.0
+	live.observe(Fleet.parse(next).solver, 3.0)
+	live.figure = SolverShow.TURNS
+	equal(live.spins.size(), 2, "a plan whose money and whose nodes differ from the last one's spins those two rings")
+	equal([live.spins[0][0], live.spins[1][0]], [SolverShow.MONEY, SolverShow.NODES])
+	check(live.spins[0][1] > 0 and live.spins[1][1] < 0, "the money's on (more of the spend changes), the nodes' back (less of the fleet moves)")
+	var rows := clicks_of(live, 8.0, 3.0)
+	var starts := []
+	for index in rows.size():
+		for ring in SolverShow.RINGS:
+			if rows[index][SolverShow.RINGS + ring] != 0 and starts.size() < 2:
+				starts.append(index)
+				equal(movers(rows[index]), 1, "a spin that waited takes its click alone")
+	equal(starts.size(), 2)
+	check(starts[1] > starts[0], "one after the other, never both at once")
 
 
 func test_the_view_draws_three_rings_out_of_the_plane_while_open_and_flat_on_a_still_screen() -> void:
@@ -1077,20 +1337,38 @@ func test_the_view_draws_three_rings_out_of_the_plane_while_open_and_flat_on_a_s
 	view.free()
 
 
-func test_the_demo_shows_the_rings_at_rest_opening_for_a_solve_and_at_work() -> void:
+func test_the_demo_shows_the_rings_at_rest_opening_for_a_solve_and_at_work_each_plan_differently() -> void:
 	var feed := DemoFeed.new(7)
 	var show := SolverShow.new()
 	var time := 0.0
 	var seen := {"rest": false, "solve": false, "work": false, "bound": false}
 	var stakes := 0
+	var figures := {}
+	var orders := {}
+	var sizes := {}
+	var spun := {}
 	while time < 120.0:
 		feed.advance(0.1)
 		var solver := Solver.parse(feed._solver)
 		show.observe(solver, time)
+		var before := show.clicks
+		var whirl := show.whirl.duplicate()
 		show.update(0.1, time)
 		time += 0.1
 		if solver.known:
 			stakes += 1 if solver.time_at_stake() > 0.0 else 0
+		for ring in SolverShow.RINGS:
+			if show.whirl[ring] != whirl[ring]:
+				spun[absi(show.whirl[ring] - whirl[ring]) / SolverShow.PIVOT] = true
+		if show.clicks != before and show.open:
+			figures[show.figure] = true
+			orders[str(show.order)] = true
+			var moving := 0
+			for ring in [SolverShow.MONEY, SolverShow.TIME]:
+				if show.tumble[ring] != show.tumble_from[ring]:
+					sizes[absi(show.tumble[ring] - show.tumble_from[ring])] = true
+					moving += 1
+			check(moving + (1 if show.spin[SolverShow.NODES] != show.spin_from[SolverShow.NODES] else 0) <= 2, "never all three rings in one click")
 		if not show.open and show.solves > 1:
 			seen["rest"] = true
 		elif show.open and not solver.rebalances():
@@ -1101,3 +1379,6 @@ func test_the_demo_shows_the_rings_at_rest_opening_for_a_solve_and_at_work() -> 
 				seen["bound"] = true
 	equal(seen, {"rest": true, "solve": true, "work": true, "bound": true}, "flat at rest, open for a solve that keeps the fleet, at work while a plan changes it, the money's ring bound by the ceiling")
 	check(stakes > 0, "the demo's plans carry their horizons")
+	check(figures.has(SolverShow.TURNS) and figures.size() >= 2, "two minutes of it show the usual round and another figure at least: %s" % [figures.keys()])
+	check(orders.size() >= 2 and sizes.size() >= 4, "and moves of several sizes in more than one order: %s" % [sizes.keys()])
+	check(spun.size() >= 2, "and spins of more than one length: %s" % [spun.keys()])

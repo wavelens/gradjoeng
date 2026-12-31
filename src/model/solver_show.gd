@@ -17,8 +17,9 @@ extends RefCounted
 ## holds. Nothing flies along a path. Its three rings are the three quantities a plan trades
 ## (MONEY, TIME, NODES): at rest they lie in one plane and turn against each other in clicks all
 ## the time (turn()), the faster the more the plan would change the spend; for a solve and while
-## the plan changes the fleet they open and each turns about its own axis (_click), a ring by
-## how much its quantity is in play; the time's stands off by how far the plans under the two
+## the plan changes the fleet they are at work: they open one after the other and take turns
+## about their own axes (_click), a ring by how much its quantity is in play and each plan a
+## little differently (program()); the time's stands off by how far the plans under the two
 ## objectives stand apart (lean_at(), an amount). A reticle
 ## goes round the planned nodes one at a time (scan_id): it snaps shut on a node (lock()), a
 ## readout of marks fills in steps (readout()) and when it is full the brackets take the plan's
@@ -91,10 +92,49 @@ const RINGS := 3
 ## Seconds the rings stay open after a plan lands (a solve); a plan that changes the fleet keeps
 ## them open until one that keeps it lands.
 const SOLVE := 2.4
-## Clicks a ring that stands out of the plane is out by as the rings open (an eighth of a turn),
-## and the clicks in the half turn that brings a ring back into the plane.
+## Clicks a ring is out of the plane by as it opens: OPEN_TILT (an eighth of a turn) or one
+## less or more, by the plan (out_of); and the clicks in the half turn that brings a ring back
+## into the plane.
 const OPEN_TILT := 3
 const FLAT := CLICKS / 2
+## The figures the rings make while they are open (see _click). TURNS is the usual one: the
+## rings take turns. Now and then (one plan in FIGURE_EVERY, by the plan's own time) a plan has
+## another: LONE, one ring turns steadily about its axis, LONE_CLICKS a click, while the other
+## two hold in the plane; PAIR, the money's ring and the time's turn together, one each way,
+## while the nodes' holds; ALIGN, all three stop with their corners in one line for ALIGN_BEATS
+## clicks before they take their turns; WHEEL, the rings are spun one after the other, each in
+## its own plane (whirl), WHEEL_SIDES sides each, the second the other way, and nothing else moves until the last
+## was spun (no other spin waits beside a wheel).
+const TURNS := 0
+const LONE := 1
+const PAIR := 2
+const ALIGN := 3
+const WHEEL := 4
+const WHEEL_SIDES := [12, -6, 6]
+const WHEEL_BEATS := 2
+## A spin: a ring turned fast in its own plane about its own middle, like a wheel, apart from
+## its slow turn in clicks and from the turn of its plane about its axis. It goes a whole
+## number of the hexagon's sides (PIVOT clicks each, so a ring that is out keeps a corner on
+## its axis), fast at first, slower to a little past its place and back onto it (whirl_ease),
+## in SPIN_SECS and SPIN_SIDE_SECS more a side. One ring spins at a time. A plan whose amount
+## for a ring differs from the plan before by SPIN_FROM or more spins that ring: the further
+## apart the longer (spin_sides: one side, half a turn, a turn, two), its usual way when the
+## amount grew and back when it shrank. In a round one move in SPIN_EVERY is a flick of one
+## to three sides either way in place of the ring's move.
+const SPIN_SECS := 0.3
+const SPIN_SIDE_SECS := 0.06
+const SPIN_FROM := 0.03
+const SPIN_EVERY := 8
+const FIGURE_EVERY := 4
+const LONE_CLICKS := 2
+const ALIGN_BEATS := 2
+## In a round, one turn in TWO_EVERY has two rings moving, one move in LONG_EVERY is twice as
+## long, one in BACK_EVERY turns the ring the other way from then on, and one turn in
+## HOLD_EVERY is a rest: nothing moves.
+const TWO_EVERY := 2
+const LONG_EVERY := 7
+const BACK_EVERY := 5
+const HOLD_EVERY := 8
 ## The clicks between two places where a ring has a corner on its axis.
 const PIVOT := CLICKS / 6
 ## The most clicks a ring makes in one (its gear): the more its quantity is in play.
@@ -217,6 +257,25 @@ var gear: Array[int] = [1, 1, 1]
 var amounts: Array[float] = [0.0, -1.0, 0.0]
 var bound: Array[bool] = [false, false, false]
 var driven := -1
+## What the newest plan makes of the rings' motion, all of it from the plan (program()): its
+## `seed` (its own time, hashed), its `figure`, the `order` the rings take their turns in (the
+## ring whose quantity is most in play first), and `beat`, the clicks since it landed. `out`:
+## whether a ring stands out of the plane; `way`: which way it turns about its axis (1, -1).
+var seed := 0
+var figure := TURNS
+var order: Array[int] = [MONEY, TIME, NODES]
+var beat := 0
+var out: Array[bool] = [false, false, false]
+var way: Array[int] = [1, -1, 1]
+var _fresh := false
+## The spins: `whirl` is how far each ring was spun so far (clicks), `whirl_from` where it was
+## as its newest spin began, `whirled` when that was and `whirl_secs` how long it takes;
+## `spins` is the spins that wait their turn ([ring, sides]).
+var whirl: Array[int] = [0, 0, 0]
+var whirl_from: Array[float] = [0.0, 0.0, 0.0]
+var whirled: Array[float] = [-INF, -INF, -INF]
+var whirl_secs: Array[float] = [SPIN_SECS, SPIN_SECS, SPIN_SECS]
+var spins: Array = []
 ## The node under the reticle, since when, and the nodes it goes to next out of turn.
 var scan_id := ""
 var scanned := -INF
@@ -258,6 +317,7 @@ func observe(solver: Solver, now: float, hosts: Array = []) -> void:
 		planned_at = solver.planned_at
 		landed = now
 		solves += 1
+		_fresh = true
 	exact = solver.method == "exact" or solver.method.is_empty()
 	_rebalances = solver.rebalances()
 	var named := {}
@@ -304,11 +364,20 @@ func observe(solver: Solver, now: float, hosts: Array = []) -> void:
 			ghosts[key].gone = true
 	change = solver.change()
 	ceiling = solver.ceiling_binds
+	var were := amounts.duplicate()
 	amounts = [change, solver.time_at_stake(), solver.moved()]
+	if _fresh and solves > 1:
+		for ring in RINGS:
+			var sides := spin_sides(were[ring], amounts[ring], planned_at.hash(), ring)
+			if sides != 0:
+				spins.append([ring, sides])
 	for ring in RINGS:
 		gear[ring] = gear_of(amounts[ring])
 	bound = [ceiling, false, solver.unplaced > 0]
 	driven = MONEY if solver.objective == "cost" else TIME if solver.objective == "time" else -1
+	if _fresh:
+		_fresh = false
+		program()
 	var lean := step(solver.disagreement(), LEAN_STEPS) * LEAN
 	if not is_equal_approx(lean, lean_to):
 		lean_from = lean_at(now)
@@ -502,13 +571,76 @@ func solving(now: float) -> bool:
 	return now - landed < SOLVE
 
 
+## Sets the rings' motion for the newest plan, from the plan alone (the same plan always gives
+## the same motion): the seed is the hash of its time; one plan in FIGURE_EVERY has a figure
+## of its own (ALIGN only when every ring is in the plane as it lands); the rings take their
+## turns the ring with the highest gear first, equal ones in an order that goes round by the
+## seed.
+func program() -> void:
+	seed = planned_at.hash()
+	beat = 0
+	figure = TURNS
+	if roll(seed, 0, 0) % FIGURE_EVERY == 0:
+		figure = [LONE, PAIR, ALIGN, WHEEL][roll(seed, 0, 1) % 4]
+		if figure == ALIGN and (out[MONEY] or out[TIME]):
+			figure = TURNS
+		if figure == WHEEL:
+			spins.clear()  # the wheel is the plan's spins: none waits beside it
+	var first := roll(seed, 0, 2) % RINGS
+	var turns: Array[int] = []
+	for wanted in range(GEARS, 0, -1):
+		for step in RINGS:
+			var ring := (first + step) % RINGS
+			if gear[ring] == wanted:
+				turns.append(ring)
+	order = turns
+
+
+## A whole number from `seed` and two more (which click, which question): the same for the
+## same three, anything for others.
+static func roll(seed_: int, a: int, b: int) -> int:
+	var mixed := (seed_ ^ (a * 0x9E3779B1) ^ (b * 0x85EBCA6B)) & 0xFFFFFFFF
+	mixed = ((mixed ^ (mixed >> 15)) * 0x2C1B3C6D) & 0xFFFFFFFF
+	mixed = ((mixed ^ (mixed >> 12)) * 0x297A2D39) & 0xFFFFFFFF
+	return (mixed ^ (mixed >> 15)) & 0x7FFFFFFF
+
+
+## How many clicks a ring of `gear_` makes in its move at `beat_` of the plan `seed_`: its gear
+## or one more (so a quantity more in play is a longer move, within a band), twice that one
+## move in LONG_EVERY.
+static func step_of(seed_: int, beat_: int, ring: int, gear_: int) -> int:
+	var clicks_ := gear_ + roll(seed_, beat_, 10 + ring) % 2
+	return clicks_ * 2 if roll(seed_, beat_, 20 + ring) % LONG_EVERY == 0 else clicks_
+
+
+## How many clicks a ring is out of the plane by as it opens under the plan `seed_`: OPEN_TILT,
+## one less or one more.
+static func out_of(seed_: int, ring: int) -> int:
+	return OPEN_TILT - 1 + roll(seed_, 0, 30 + ring) % 3
+
+
+## The rings that move at `beat_` of a round of the plan `seed_`, of `order_`: one of them by
+## turns, the next with it one turn in TWO_EVERY (never all three), none one turn in HOLD_EVERY
+## (not in the first RINGS turns, where each ring starts).
+static func movers_of(seed_: int, beat_: int, order_: Array[int]) -> Array[int]:
+	if beat_ >= RINGS and roll(seed_, beat_, 1) % HOLD_EVERY == 0:
+		return []
+	var movers: Array[int] = [order_[beat_ % RINGS]]
+	if beat_ >= RINGS and roll(seed_, beat_, 2) % TWO_EVERY == 0:
+		movers.append(order_[(beat_ + 1) % RINGS])
+	return movers
+
+
 ## One click of the machine at `now`. At rest the three rings lie in the plane and each turns a
 ## click in it (the nodes' ring by its gear). With a solve under way or a plan that changes the
-## fleet they open, at a click: the money's ring and the time's stop turning in their planes,
-## on the nearest place with a corner on their axis, and stand out of the plane by OPEN_TILT,
-## one each way; from then on each turns about its axis by its gear a click, and the nodes'
-## ring goes on turning in the plane. A ring whose quantity is bound makes no click. When
-## neither holds any more they shut, at a click: each plane back into the nearest flat.
+## fleet they are at work, by the plan's program: in a round they take turns, one or two a click
+## (movers_of). On its first turn the money's ring or the time's opens: it stops turning in its
+## plane on the nearest place with a corner on its axis and stands out of the plane (out_of),
+## the two of them one each way; on its later turns it turns about its axis by step_of, and
+## now and then the other way from then on. The nodes' ring turns in the plane on its turns.
+## The other figures are LONE, PAIR and ALIGN (see there). A ring whose quantity is bound
+## makes no move. When neither holds any more the rings that are out shut, one a click in
+## their order, each plane back into the nearest flat, and the rest turn as at rest.
 func _click(now: float) -> void:
 	clicks += 1
 	clicked = now
@@ -521,20 +653,139 @@ func _click(now: float) -> void:
 			opened = now
 		else:
 			closed = now
-		for ring in [MONEY, TIME]:
-			if open:
-				spin[ring] = roundi(float(spin[ring]) / PIVOT) * PIVOT
-				tumble[ring] += OPEN_TILT if ring == MONEY else -OPEN_TILT
+	var spun := false
+	if not spins.is_empty() and not spinning(now):  # a spin that waits takes this click: nothing else starts in it
+		var next: Array = spins.pop_front()
+		if not bound[next[0]]:
+			spin_ring(next[0], next[1], now)
+			spun = true
+	if want and spun:
+		return
+	if not want:
+		for ring in order:
+			if out[ring]:
+				_shut(ring)
+				break
+		for ring in RINGS:
+			if not bound[ring] and not out[ring]:
+				spin[ring] += gear[ring] if ring == NODES else 1
+		beat += 1
+		return
+	match figure:
+		LONE:
+			var lead := order[0] if order[0] != NODES else order[1]
+			var other := MONEY + TIME - lead
+			if out[other]:
+				_shut(other)
+			elif not bound[lead]:
+				if not out[lead]:
+					_open(lead)
+				else:
+					tumble[lead] += way[lead] * LONE_CLICKS
+		PAIR:
+			var clicks_ := step_of(seed, beat, MONEY, maxi(gear[MONEY], gear[TIME]))
+			var opening := not out[MONEY] or not out[TIME]
+			for ring in [MONEY, TIME]:
+				if bound[ring]:
+					continue
+				if not out[ring]:
+					_open(ring)
+				elif not opening:
+					tumble[ring] += (1 if ring == MONEY else -1) * way[MONEY] * clicks_
+		WHEEL when beat < WHEEL_BEATS * RINGS:
+			if beat % WHEEL_BEATS == 0:
+				if spinning(now):
+					return  # the ring before is still turning: this one waits a click
+				if not bound[order[beat / WHEEL_BEATS]]:
+					spin_ring(order[beat / WHEEL_BEATS], WHEEL_SIDES[beat / WHEEL_BEATS], now)
+		_:
+			if figure == ALIGN and beat < ALIGN_BEATS:
+				if beat == 0:
+					for ring in RINGS:
+						spin[ring] = roundi(float(spin[ring] - (PIVOT / 2 if ring == TIME else 0)) / PIVOT) * PIVOT + (PIVOT / 2 if ring == TIME else 0)
 			else:
-				tumble[ring] = roundi(float(tumble[ring]) / FLAT) * FLAT
-	elif open:
-		for ring in [MONEY, TIME]:
-			if not bound[ring]:
-				tumble[ring] += gear[ring] if ring == MONEY else -gear[ring]
+				for ring in movers_of(seed, beat - (ALIGN_BEATS if figure == ALIGN else WHEEL_BEATS * RINGS if figure == WHEEL else 0), order):
+					_move(ring, now)
+	beat += 1
+
+
+## A ring's move on its turn in a round: a move of step_of, or one time in SPIN_EVERY (and when
+## no ring spins) a flick in its own plane instead.
+func _move(ring: int, now: float) -> void:
+	if bound[ring]:
+		return
+	var clicks_ := step_of(seed, beat, ring, gear[ring])
+	if (ring == NODES or out[ring]) and not spinning(now) and roll(seed, beat, 50 + ring) % SPIN_EVERY == 0:
+		spin_ring(ring, (1 + roll(seed, beat, 60 + ring) % 3) * (1 if roll(seed, beat, 70 + ring) % 2 == 0 else -1), now)
+	elif ring == NODES:
+		spin[ring] += clicks_
+	elif not out[ring]:
+		_open(ring)
+	else:
+		if roll(seed, beat, 40 + ring) % BACK_EVERY == 0:
+			way[ring] = -way[ring]
+		tumble[ring] += way[ring] * clicks_
+
+
+## A ring leaves the plane: it stops on the nearest place with a corner on its axis and stands
+## out by out_of, the money's one way and the time's the other.
+func _open(ring: int) -> void:
+	out[ring] = true
+	way[ring] = 1 if ring == MONEY else -1
+	spin[ring] = roundi(float(spin[ring]) / PIVOT) * PIVOT
+	tumble[ring] += way[ring] * out_of(seed, ring)
+
+
+## Spins `ring` by `sides` sides of its hexagon from `now` (the other way under 0).
+func spin_ring(ring: int, sides: int, now: float) -> void:
+	whirl_from[ring] = whirl_clicks(ring, now)
+	whirl[ring] += sides * PIVOT
+	whirled[ring] = now
+	whirl_secs[ring] = SPIN_SECS + SPIN_SIDE_SECS * absi(sides)
+
+
+## Whether a ring is being spun at `now`.
+func spinning(now: float) -> bool:
 	for ring in RINGS:
-		if bound[ring] or (open and ring != NODES):
-			continue
-		spin[ring] += gear[ring] if ring == NODES else 1
+		if now - whirled[ring] < whirl_secs[ring]:
+			return true
+	return false
+
+
+## How far `ring` was spun at `now` (clicks): on its place between spins.
+func whirl_clicks(ring: int, now: float) -> float:
+	return lerpf(whirl_from[ring], whirl[ring], whirl_ease((now - whirled[ring]) / whirl_secs[ring]))
+
+
+## A spin's motion: fast at first and slower to a little past its place, then a line back onto
+## it, then still.
+static func whirl_ease(t: float) -> float:
+	if t >= 1.0:
+		return 1.0
+	if t <= 0.0:
+		return 0.0
+	if t < 0.85:
+		return 1.03 * (1.0 - pow(1.0 - t / 0.85, 3.0))
+	return lerpf(1.03, 1.0, (t - 0.85) / 0.15)
+
+
+## The sides a ring is spun by when its amount goes from `was` to `now_` between two plans (the
+## plan `seed_`): none under SPIN_FROM apart or with an amount the feed does not carry; else one
+## side, half a turn, a turn or two turns by how far apart, now and then a side more; the
+## ring's way for an amount that grew, the other for one that shrank.
+static func spin_sides(was: float, now_: float, seed_: int, ring: int) -> int:
+	if was < 0.0 or now_ < 0.0 or absf(now_ - was) < SPIN_FROM:
+		return 0
+	var apart := absf(now_ - was)
+	var sides := 1 if apart < 0.1 else 3 if apart < 0.25 else 6 if apart < 0.5 else 12
+	sides += roll(seed_, 0, 80 + ring) % 2
+	return sides if now_ > was else -sides
+
+
+## A ring goes back into the nearest flat.
+func _shut(ring: int) -> void:
+	out[ring] = false
+	tumble[ring] = roundi(float(tumble[ring]) / FLAT) * FLAT
 
 
 ## The clicks a ring makes in one for `amount` (0..1) of its quantity in play: 1 to GEARS; 1 for
@@ -548,7 +799,7 @@ static func gear_of(amount: float) -> int:
 ## other two the other, the time's a twelfth of a turn off, so a ring that has stopped for its
 ## axis has a corner on it (the money's axis is the rest plane's first, the time's its second).
 func spin_at(ring: int, now: float) -> float:
-	var at := lerpf(spin_from[ring], spin[ring], snap((now - clicked) / CLICK)) * TAU / CLICKS
+	var at := (lerpf(spin_from[ring], spin[ring], snap((now - clicked) / CLICK)) + whirl_clicks(ring, now)) * TAU / CLICKS
 	return -at if ring == MONEY else at + PI / 6.0 if ring == TIME else at
 
 

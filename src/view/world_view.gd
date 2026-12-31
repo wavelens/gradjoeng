@@ -812,11 +812,12 @@ const SOLVER_HEX := [1.7, 2.05]
 ## Their rest plane is the plane the bodies orbit in (dial_frame), parallel with the system from
 ## every camera; with `dial_facing` it is the plane that faces the eye instead. At rest all
 ## three lie in it and turn in it in clicks, each against the next. While the planner solves or
-## its plan changes the fleet they open (SolverShow.open): the nodes' ring stays in the rest
-## plane, where the nodes are, and goes on turning about the plane's axis; the money's ring
-## turns about the plane's first axis and the time's about its second (ring_frame), each with a
+## its plan changes the fleet they are at work (SolverShow.open): the nodes' ring stays in the
+## rest plane, where the nodes are, and turns about the plane's axis; the money's ring turns
+## about the plane's first axis and the time's about its second (ring_frame), each with a
 ## corner on its axis, in clicks, so the three sweep through each other round the sun about
-## three axes square to each other. The axes are the rest plane's: nothing follows the camera.
+## three axes square to each other. Which ring moves at a click, how far, and when a ring is
+## spun in its own plane is the plan's program (SolverShow.program): they take turns. The axes are the rest plane's: nothing follows the camera.
 ## How far the rings leave the plane follows the screen's effects (host_mesh: whole at the
 ## usual effects, a rocking under them, flat with `--calm`, where they turn as at rest).
 ## The time's ring stands off by up to SOLVER_APART of its radius, by how far the plans under
