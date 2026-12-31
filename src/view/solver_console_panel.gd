@@ -53,12 +53,11 @@ static var narrow: float:
 const EDGE_MARK := 4.0
 ## The least room between two columns of a table.
 const COLUMN_GAP := 6.0
-## The room at a screen's right edge and at the left of a line of text that is kept free of
-## text: a changed thing's mark and a new line's bar stand there, clear of the letters.
+## The room at the left of a line of text on the message screen that is kept free of text: a
+## new line's bar stands there, clear of the letters.
 const GUTTER := 6.0
-## How far a changed thing's mark stands from the thing, and its size.
-const MARK_CLEAR := 2.0
-const MARK := Vector2(2.0, 4.0)
+## The most a changed thing's mark (a line under it) is wide.
+const MARK_MOST := 16.0
 const INK := Color("d0f0f9")
 const DARK := Color(0.035, 0.04, 0.06)
 const BEZEL_FILL := Color(0.02, 0.02, 0.06, 0.9)
@@ -66,7 +65,14 @@ const BEZEL_EDGE := Color(0.78, 0.74, 1.0, 0.35)
 const WARN := Color("c9780a")
 const WARN_INK := Color("ffb347")
 const GOOD_INK := Color("7dffb0")
-const BAD_INK := Color("ff7a85")
+const BAD_INK := Color("ff4d5e")
+## What stands badly on the performance screen flashes: its red at full strength and at
+## BAD_LOW of it by turns, BAD_BEAT seconds each (two flat levels, so the figure is never
+## gone); on a still screen it is steady at full strength. `bad_low` is the level of the
+## moment, set while that screen is drawn.
+const BAD_LOW := 0.5
+const BAD_BEAT := 0.3
+static var bad_low := false
 ## The screens' fields: the money's, the time's and the nodes' in their rings' hues (deeper,
 ## so the pale ink reads on them), the rest in flat colours of their own; the lines on black.
 const FIELDS := {"MNY": Color("5f2fc4"), "TIM": Color("0a6f99"), "NOD": Color("ab2376"), "MTH": Color("1a2a78"), "DMD": Color("1c6e3c"), "PRF": Color("0d4f5c"),
@@ -152,6 +158,7 @@ func place(window: Vector2, scale: float, top: float, right_inset: float, left_i
 	var shown := "%s|%s" % [revision, debug_line()]
 	for label in console.flashes:
 		shown += "|%s" % console.flashing(label, clock)
+	shown += "|%s" % flashing_low()
 	if shown != _shown:
 		_shown = shown
 		queue_redraw()
@@ -206,6 +213,12 @@ func debug_line() -> String:
 	return out
 
 
+## Whether what stands badly on the performance screen is at its low level at this moment:
+## every other BAD_BEAT by the scene's clock; never on a still screen.
+func flashing_low() -> bool:
+	return not Calm.on and console != null and console.performance_bad and int(floorf(clock / BAD_BEAT)) % 2 == 1
+
+
 ## Whether the strip's label of the screen at `index` is in its one blink.
 func _chip_blinks(index: int) -> bool:
 	return not Calm.on and local(index) >= 0.0 and local(index) < SolverConsole.BLINK * 2.0
@@ -227,11 +240,13 @@ func _draw() -> void:
 			if flash or (not now["changed"].is_empty() and _chip_blinks(index)):
 				ink = field
 				field = INK
+			elif label == "PRF" and console.performance_bad and not flashing_low():
+				field = BAD_INK  # the strip's label of the performance screen is red, flashing, while a measure stands badly
 			var chip := Rect2(Vector2(3.0 + index * (CHIP.x + 2.0), 3.0), CHIP)
 			draw_rect(chip, field)
 			_text(label, chip.position + Vector2(0.0, 9.5), chip.size.x, Color(ink, 0.35 if screen["state"] == "dark" else 1.0), LABEL, true, HORIZONTAL_ALIGNMENT_CENTER)
 			if not now["changed"].is_empty():
-				draw_rect(Rect2(_px(chip.position + Vector2(1.0, 1.0)), MARK * stroke()), Color.WHITE)
+				_mark(Rect2(chip.position + Vector2(3.0, 0.0), chip.size - Vector2(6.0, 2.0)), ink)
 			continue
 		if flash:
 			ink = field
@@ -246,8 +261,10 @@ func _draw() -> void:
 		_active = now["changed"][now["pointer"]] if now["pointer"] >= 0 else ""
 		_lit = now["lit"]
 		_spots = {}
+		bad_low = label == "PRF" and flashing_low()
 		_page(rect, label, screen["pages"][now["page"]], ink, field, screen["state"] == "warn" and not flash)
-		var pointer := Color.WHITE if not flash else ink
+		bad_low = false
+		var pointer := ink
 		for place_index in mini(now["marked"], now["changed"].size()):
 			if _spots.has(now["changed"][place_index]) and not str(now["changed"][place_index]).begins_with("l"):  # a new line's mark is its bar
 				_mark(_spots[now["changed"][place_index]], pointer)
@@ -266,15 +283,16 @@ func _spot(place: String, box: Rect2, color: Color) -> Color:
 	return color
 
 
-## Where the mark of a changed thing stands: a short upright stroke MARK_CLEAR to the right of
-## the thing's own bounds (`box`: a figure's measured width, a row's, a point's), at its top,
-## on the window's pixels (`unit`: a stroke's width): clear of the thing's letters, and, in a
-## table, of the next column's, which starts COLUMN_GAP further on.
+## Where the mark of a changed thing stands: a line under the thing, a stroke high (`unit`)
+## and a stroke's clear below it, as wide as the thing's own bounds (`box`: a figure's
+## measured width, a point's) and never wider than MARK_MOST (under a whole row it is drawn
+## under the row's name): an underline of the figure itself, so it cannot be taken for a
+## stray mark beside it, lines up with its column and never leaves the screen.
 static func mark_box(box: Rect2, unit: float) -> Rect2:
-	return Rect2(Vector2(box.end.x + MARK_CLEAR, box.position.y), MARK * unit)
+	return Rect2(Vector2(box.position.x, box.end.y + unit), Vector2(minf(box.size.x, MARK_MOST), unit))
 
 
-## The mark of a changed thing (mark_box), in one flat tone.
+## The mark of a changed thing (mark_box), in the ink the thing is written in.
 func _mark(box: Rect2, color: Color) -> void:
 	var at := mark_box(box, stroke())
 	draw_rect(Rect2(_px(at.position), at.size), color)
@@ -312,7 +330,7 @@ static func tone_ink(tone: String, ink: Color, bound: bool) -> Color:
 		"warn":
 			return Color(0.1, 0.05, 0.0) if bound else WARN_INK
 		"bad":
-			return BAD_INK
+			return Color(BAD_INK, BAD_LOW) if bad_low else BAD_INK
 		"good":
 			return GOOD_INK
 		"dim":
@@ -353,7 +371,7 @@ static func clip(text: String, width: float, measure: Callable) -> String:
 
 
 func _page(rect: Rect2, label: String, page: Dictionary, ink: Color, field: Color, bound: bool) -> void:
-	var inner := Rect2(rect.position + Vector2(3.0, 3.0), rect.size - Vector2(3.0 + GUTTER, 6.0))
+	var inner := rect.grow(-3.0)
 	if page["kind"] == "card":
 		_card(rect, label, page, ink)
 		return
@@ -681,8 +699,9 @@ func _lamps(body: Rect2, page: Dictionary, ink: Color) -> void:
 		_text(row["cells"][1], Vector2(body.position.x, top + height - 2.0), body.size.x, color, TEXT, false, HORIZONTAL_ALIGNMENT_RIGHT)
 
 
-## Rows of a name and a bar from a middle line: to the right what a pool had too many of
-## (amber), to the left what it was short of (red), with the two counts at the row's ends;
+## Rows of a name and a bar from a middle line: to the right what a pool had too many of (in
+## the screen's ink: idle nodes are not a fault by themselves), to the left what it was short
+## of (red), with the two counts at the row's ends;
 ## both of the most any row has.
 func _signed(body: Rect2, page: Dictionary, ink: Color, bound: bool) -> void:
 	var rows: Array = page["rows"]
@@ -707,13 +726,13 @@ func _signed(body: Rect2, page: Dictionary, ink: Color, bound: bool) -> void:
 			draw_rect(Rect2(middle - length, top + 2.0, length, height - 5.0), tone_ink("bad", ink, bound))
 		if over > 0:
 			var length := maxf(roundf(half * over / most * _build), 1.0)
-			draw_rect(Rect2(middle + stroke(), top + 2.0, length, height - 5.0), tone_ink("warn", ink, bound))
+			draw_rect(Rect2(middle + stroke(), top + 2.0, length, height - 5.0), ink)
 		_text("%d" % under, Vector2(body.position.x + NAME, top + height - 3.0), figure, tone_ink("bad", ink, bound) if under > 0 else Color(ink, 0.75), TEXT)
-		_text("%d" % over, Vector2(body.end.x - figure, top + height - 3.0), figure, tone_ink("warn", ink, bound) if over > 0 else Color(ink, 0.75), TEXT, false, HORIZONTAL_ALIGNMENT_RIGHT)
+		_text("%d" % over, Vector2(body.end.x - figure, top + height - 3.0), figure, ink if over > 0 else Color(ink, 0.75), TEXT, false, HORIZONTAL_ALIGNMENT_RIGHT)
 
 
-## One bar shared out among the parts by their shares (the first solid, the next ones in
-## amber, hatched and red, in the page's order), and rows of figures under it.
+## One bar shared out among the parts by their shares (the first in green, the next two in
+## the screen's ink, paler, the last in red, in the page's order), and rows of figures under it.
 func _shares(body: Rect2, page: Dictionary, ink: Color, bound: bool) -> void:
 	var parts: Array = page["parts"]
 	var total := 0.0
@@ -722,7 +741,7 @@ func _shares(body: Rect2, page: Dictionary, ink: Color, bound: bool) -> void:
 	var y := body.position.y
 	if total > 0.0:
 		var x := body.position.x
-		var tones := [ink, tone_ink("warn", ink, bound), Color(ink, 0.5), tone_ink("bad", ink, bound)]
+		var tones := [GOOD_INK, Color(ink, 0.8), Color(ink, 0.45), tone_ink("bad", ink, bound)]
 		for index in parts.size():
 			var length := roundf(body.size.x * float(parts[index]["share"]) / total * _build)
 			if length >= 1.0:

@@ -798,6 +798,7 @@ static func scale_of(reading: Solver.Reading, ring: int) -> Dictionary:
 ## A value of a ring's scale as its corner says it: `$12`, `$1.50` (cents only under ten),
 ## `100s`, `17%`, `4`.
 static func value_text(value: float, unit: String) -> String:
+	value = SolverConsole.whole(value, 0.005)  # never a negative nothing
 	match unit:
 		"$":
 			return "$%.2f" % value if value < 10.0 and not is_equal_approx(value, roundf(value)) else "$%d" % roundi(value)
