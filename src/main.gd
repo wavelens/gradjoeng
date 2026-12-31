@@ -1611,7 +1611,7 @@ func _track_dispatch(delta: float) -> void:
 ## tags too (TypePlates.money).
 func _track_types(delta: float) -> void:
 	if _plate_tick % FACTS_EVERY == 0:
-		_plate_rows = fleet.machine_types.rows(world, fleet, fleet_moons if moon_overlay.visible else null, system.federation_show) if system.feed.shown() else []
+		_plate_rows.assign(fleet.machine_types.rows(world, fleet, fleet_moons if moon_overlay.visible else null, system.federation_show) if system.feed.shown() else [])
 	_plate_tick += 1
 	type_plates.money = cost_overlay.visible
 	var sight := 1.0 - clampf(TreeLayout.blend * 2.0, 0.0, 1.0)
