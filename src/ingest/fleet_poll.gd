@@ -28,6 +28,9 @@ const GONE_CODES := [HTTPClient.RESPONSE_NOT_FOUND, HTTPClient.RESPONSE_METHOD_N
 const NOT_A_FEED := "not a fleet feed"
 
 var _url: String
+## The key the feed wants with a note (`--dispatch-key-file`); "" when this console has none.
+## It is sent in the note's header and never shown, logged or put in a URL.
+var note_key := ""
 ## Whether the URL is a probe (derived, not given): a definitive no ends the polling (`absent`).
 var probe := false
 var absent := false
@@ -72,9 +75,18 @@ func poll() -> void:
 	_request(KEY, Fleet.lean_url(_url) + ("&have=" + _digest if _digest and _last else ""))
 
 
+## The headers of a note: JSON, and the feed's key (Dispatch.KEY_HEADER) when this console has one.
+static func note_headers(key: String) -> PackedStringArray:
+	var headers := PackedStringArray(["Content-Type: application/json"])
+	if key:
+		headers.append("%s: %s" % [Dispatch.KEY_HEADER, key])
+	return headers
+
+
 ## Posts a small JSON note to a route beside the feed (Dispatch.REQUEST_ROUTE: a request for
 ## the server's machine, which the feed only writes down) and tells the owner what the feed
 ## said (`posted`); the feed is polled again at once so the document that shows it comes soon.
+## A feed that wants a key gets `note_key` in a header of this request alone.
 func post(route: String, body: Dictionary = {}) -> void:
 	var request := HTTPRequest.new()
 	request.timeout = PollGuard.LONGEST_REQUEST
@@ -85,7 +97,7 @@ func post(route: String, body: Dictionary = {}) -> void:
 		var document: Variant = EventDecoder.decode(answer.get_string_from_utf8()) if result == HTTPRequest.RESULT_SUCCESS else null
 		posted.emit(route, post_ok(result, code, document), document if document is Dictionary else {"error": "no answer (result %d, HTTP %d)" % [result, code]})
 		poll())
-	var error := request.request(Fleet.sibling_url(_url, route), PackedStringArray(["Content-Type: application/json"]), HTTPClient.METHOD_POST, JSON.stringify(body))
+	var error := request.request(Fleet.sibling_url(_url, route), FleetPoll.note_headers(note_key), HTTPClient.METHOD_POST, JSON.stringify(body))
 	if error != OK:
 		request.queue_free()
 		posted.emit.call_deferred(route, false, {"error": error_string(error)})

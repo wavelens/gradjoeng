@@ -8,7 +8,8 @@ extends RefCounted
 ## object): the instance type, its vcpus, memory and price per hour, the node it is (name, node
 ## group, architecture, capacity type, zone, launch time), the types it could run on instead
 ## (`options`), whether the feed takes a request for another type (`requests`) and the one asked
-## for now (`requested`: {type, from, at, by}). A request is a note the feed keeps and serves back:
+## for now (`requested`: {type, from, at, by}), whether a request needs a key (`key`) and why
+## none is taken for now (`locked`). A request is a note the feed keeps and serves back:
 ## it shows here as pending until it is cancelled or the server runs on that type; nothing in
 ## this console resizes a server. Unknown without the object. Pure: parse() reads, the rest
 ## answers.
@@ -16,6 +17,12 @@ extends RefCounted
 ## The routes beside the feed a request and its cancellation are posted to.
 const REQUEST_ROUTE := "dispatch/request"
 const CANCEL_ROUTE := "dispatch/cancel"
+## The header a feed that wants a key reads it from, on those two routes.
+const KEY_HEADER := "X-Dispatch-Key"
+## `locked_why` of a console without the key a feed wants.
+const NO_KEY := "this feed wants a key (--dispatch-key-file)"
+## The most of a feed's own `locked` word that is kept.
+const LOCKED_MOST := 60
 ## The most vcpu pips the plate draws one by one; past that a pip stands for several.
 const PIPS := 16
 
@@ -36,6 +43,12 @@ var error := ""
 ## [{type, vcpu, mem_gb, usd_h}], the smallest first; the current type is always among them.
 var options: Array[Dictionary] = []
 var requests := false
+## Whether the feed wants a key with a request (`key`: the Dispatch.KEY_HEADER header of the
+## two POSTs); a console without one is locked (lock()).
+var keyed := false
+## Why no request is taken although the feed has the routes: the feed's own word (`locked`, e.g.
+## that its key file is absent) or NO_KEY for a console without the key; "" otherwise.
+var locked_why := ""
 ## The type asked for ("" for none), the type it was asked from and when (unix seconds).
 var requested := ""
 var requested_from := ""
@@ -78,6 +91,10 @@ static func parse(document: Variant) -> Dispatch:
 		return str(a["type"]).naturalnocasecmp_to(str(b["type"])) < 0)
 	var takes: Variant = document.get("requests", false)
 	dispatch.requests = takes is bool and takes
+	var wants: Variant = document.get("key", false)
+	dispatch.keyed = wants is bool and wants
+	var why: Variant = document.get("locked", "")
+	dispatch.locked_why = why.strip_edges().left(LOCKED_MOST) if why is String and not dispatch.requests else ""
 	var asked: Variant = document.get("requested")
 	if asked is Dictionary and str(asked.get("type", "")) and str(asked["type"]) != dispatch.instance_type:
 		dispatch.requested = str(asked["type"])
@@ -89,6 +106,13 @@ static func parse(document: Variant) -> Dispatch:
 
 static func _number(value: Variant) -> float:
 	return float(value) if value is float or value is int else 0.0
+
+
+## A console that cannot send what the feed wants takes no request: nothing is armed, and the
+## section says `why`.
+func lock(why: String) -> void:
+	requests = false
+	locked_why = why
 
 
 func pending() -> bool:

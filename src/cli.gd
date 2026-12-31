@@ -5,7 +5,7 @@
 class_name Cli
 extends RefCounted
 
-const USAGE := "usage: gradjoeng (--file FILE | --url URL | --demo [federation] [--demo-seed N] [--demo-speed SPEED]) [--token-file FILE | --token TOKEN] [--hide-private-names] [--screen-fx 0..1 | --calm] [--solver-dial plane|facing] [--comets N] [--sky classic|indigo|violet|teal|ember|amber|emerald|silver|plain] [--sky-color RRGGBB] [--sky-accent RRGGBB] [--sky-hue -1..1] [--sky-nebula 0..2] [--sky-band 0..2] [--sky-stars 0..2] [--sky-star-light 0..2] [--sky-twinkle 0..1] [--view-only] [--poll SECONDS] [--fleet-url URL] [--fleet-poll SECONDS] [--control-url URL] [--control-poll SECONDS] [--events-url URL] [--url URL [--token-file FILE | --token TOKEN] [...]]... [--speed SPEED] [--size WIDTHxHEIGHT] [--banner DECT] [--fullscreen] [--flat|--tree]"
+const USAGE := "usage: gradjoeng (--file FILE | --url URL | --demo [federation] [--demo-seed N] [--demo-speed SPEED]) [--token-file FILE | --token TOKEN] [--hide-private-names] [--dispatch-key-file FILE] [--operator NAME] [--screen-fx 0..1 | --calm] [--solver-dial plane|facing] [--comets N] [--sky classic|indigo|violet|teal|ember|amber|emerald|silver|plain] [--sky-color RRGGBB] [--sky-accent RRGGBB] [--sky-hue -1..1] [--sky-nebula 0..2] [--sky-band 0..2] [--sky-stars 0..2] [--sky-star-light 0..2] [--sky-twinkle 0..1] [--view-only] [--poll SECONDS] [--fleet-url URL] [--fleet-poll SECONDS] [--control-url URL] [--control-poll SECONDS] [--events-url URL] [--url URL [--token-file FILE | --token TOKEN] [...]]... [--speed SPEED] [--size WIDTHxHEIGHT] [--banner DECT] [--fullscreen] [--flat|--tree]"
 ## The feeds a bridge serves beside the Gradient API, under the one `--url`, unless given on their own.
 const FLEET_PATH := "/fleet"
 const CONTROL_PATH := "/control"
@@ -46,6 +46,11 @@ var sky_given: Array = []
 var sky := SkyLook.new()
 ## Nothing of a control server: none is asked, and the controls panel is not offered.
 var view_only := false
+## `--operator`: who sits at this console, sent as `by` with a request for the server's machine
+## and its cancellation (Cli.clean_operator: plain letters, digits, . _ @ - and single spaces,
+## at most OPERATOR_MOST characters); "" sends none.
+const OPERATOR_MOST := 40
+var operator := ""
 ## The built-in scene instead of a server or a replay (DemoFeed): its seed and its speed.
 var demo := false
 var demo_seed := 0
@@ -79,6 +84,11 @@ class Connection:
 	var control_url := ""
 	var control_poll := 5.0
 	var events_url := ""
+	## `--dispatch-key-file`: the file with the key the fleet feed wants with a request for the
+	## server's machine, and the key read from it at the start. The key goes into one request
+	## header (FleetPoll.note_key) and nowhere else: no panel, line or log shows it.
+	var dispatch_key_file := ""
+	var dispatch_key := ""
 	## Whether each feed was given by flag (else derived from the server's URL: a probe, see FeedGate).
 	var fleet_given := false
 	var control_given := false
@@ -97,6 +107,8 @@ class Connection:
 			return "--control-url needs http:// or https:// and a host, without user, query and fragment"
 		if events_url and not RegEx.create_from_string(URL_FORM).search(events_url):
 			return "--events-url needs http:// or https:// and a host, without user, query and fragment"
+		if dispatch_key_file and url.is_empty() and fleet_url.is_empty():
+			return "--dispatch-key-file needs --url or --fleet-url: the key goes to that connection's fleet feed"
 		return ""
 
 	## One port serves everything: with `--url` alone, the fleet feed, the control server and the
@@ -117,6 +129,26 @@ class Connection:
 		if token.is_empty():
 			return "Cannot read --token-file %s or the file is empty" % token_file
 		return "Multiple lines in --token-file %s" % token_file if "\n" in token else ""
+
+	## The key of `--dispatch-key-file`, one line, trimmed. The messages name the file, never
+	## what is in it.
+	func read_dispatch_key() -> String:
+		dispatch_key = FileAccess.get_file_as_string(Cli.resolve_file_path(dispatch_key_file)).strip_edges()
+		if dispatch_key.is_empty():
+			return "Cannot read --dispatch-key-file %s or the file is empty" % dispatch_key_file
+		if "\n" in dispatch_key or "\r" in dispatch_key:
+			dispatch_key = ""
+			return "Multiple lines in --dispatch-key-file %s" % dispatch_key_file
+		return ""
+
+	## Whether the dispatch key would cross the network in the clear: a fleet feed over plain
+	## http on a host that is not this machine.
+	func is_dispatch_key_sent_unencrypted() -> bool:
+		var feed := fleet_url if fleet_url else url
+		var host := feed.trim_prefix("http://").get_slice("/", 0)
+		if not host.ends_with("]"):
+			host = host.left(host.rfind(":")) if ":" in host else host
+		return dispatch_key != "" and feed.begins_with("http://") and host not in LOCAL_HOSTS
 
 	func is_token_sent_unencrypted() -> bool:
 		var host := url.trim_prefix("http://").get_slice("/", 0)
@@ -170,6 +202,8 @@ static func parse(arguments: PackedStringArray) -> Cli:
 		connection.derive_feeds()
 		if connection.token_file:
 			options.error = connection.read_token()
+		if connection.dispatch_key_file and not options.error:
+			options.error = connection.read_dispatch_key()
 	options._mirror()
 	return options
 
@@ -187,6 +221,30 @@ func _mirror() -> void:
 	control_url = first.control_url
 	control_poll = first.control_poll
 	events_url = first.events_url
+
+
+## A name fit to send as `by` and to stand in a feed's log: plain letters, digits, . _ @ - and
+## single spaces, at most OPERATOR_MOST characters; everything else is dropped.
+static func clean_operator(name: String) -> String:
+	var kept := ""
+	for index in mini(name.length(), 512):
+		var code := name.unicode_at(index)
+		var plain := (code >= 48 and code <= 57) or (code >= 65 and code <= 90) or (code >= 97 and code <= 122)
+		if plain or code in [46, 95, 64, 45]:
+			kept += char(code)
+		elif code == 32 or code == 9:
+			kept += " "
+	while "  " in kept:
+		kept = kept.replace("  ", " ")
+	return kept.strip_edges().left(OPERATOR_MOST).strip_edges()
+
+
+## Whether any connection sends its dispatch key over plain http to a host that is not this machine.
+func is_dispatch_key_sent_unencrypted() -> bool:
+	for connection in pairs:
+		if connection.is_dispatch_key_sent_unencrypted():
+			return true
+	return false
 
 
 static func resolve_file_path(path: String) -> String:
@@ -219,6 +277,12 @@ func _assign(flag: String, value: String, pair: Connection) -> void:
 			pair.token = value
 		"--token-file":
 			pair.token_file = value
+		"--dispatch-key-file":
+			pair.dispatch_key_file = value
+		"--operator":
+			operator = Cli.clean_operator(value)
+			if operator.is_empty():
+				error = "--operator needs a name of plain letters, digits, . _ @ - or spaces"
 		"--speed":
 			speed = _read_positive_number(flag, value)
 		"--demo-seed":
@@ -280,7 +344,7 @@ func _validate() -> String:
 		if file or pairs.size() > 1:
 			return "--demo is exclusive with --file and --url"
 		var first := pairs[0]
-		for given in [first.url, first.token, first.token_file, first.fleet_url, first.control_url, first.events_url]:
+		for given in [first.url, first.token, first.token_file, first.fleet_url, first.control_url, first.events_url, first.dispatch_key_file]:
 			if given:
 				return "--demo is exclusive with --file and --url: it asks no server, no feed and no control server"
 		return "--demo shows every name: --hide-private-names has nothing to hide" if first.hide_private_names else ""

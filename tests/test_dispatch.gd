@@ -328,6 +328,18 @@ func test_the_section_takes_presses_and_names_a_type_from_the_card() -> void:
 	panel.key(KEY_ENTER)
 	panel.refresh(World.new(), null)
 	equal([notes, locked.stage, section.status()["text"]], [["this feed takes no request for another type"], "rest", "locked · this feed takes no request"])
+	notes.clear()
+	var keyless := DispatchDesk.new()
+	var wants := Dispatch.parse(keyed())
+	wants.lock(Dispatch.NO_KEY)
+	keyless.observe(wants, 0, 0.0)
+	panel.desk = keyless
+	panel.open_dispatch()
+	panel.key(KEY_DOWN)
+	panel.key(KEY_ENTER)
+	panel.refresh(World.new(), null)
+	equal([notes, keyless.stage, section.status()], [["locked: " + Dispatch.NO_KEY], "rest", {"text": "locked · " + Dispatch.NO_KEY, "tone": MachineSection.DIM, "button": ""}],
+		"a console without the key the feed wants arms nothing and says why")
 	panel.free()
 
 
@@ -353,6 +365,47 @@ func test_the_rows_share_the_height_the_window_leaves() -> void:
 	var lines := Array(panel.machines.texts())
 	equal([panel.machines.shown_rows(), lines[1].substr(3, 6), lines[6].substr(0, 9), lines[8].substr(3, 6)], [8, "m1.s4 ", "▸  m1.s9 ", "m1.s11"], "a window of the types that holds the cursor")
 	panel.free()
+
+
+static func keyed(requests: bool = true, locked: Variant = "") -> Dictionary:
+	var feed := document(null, requests)
+	feed["key"] = true
+	feed["locked"] = locked
+	return feed
+
+
+func test_a_feed_that_wants_a_key_is_locked_for_a_console_without_one() -> void:
+	var open := Dispatch.parse(keyed())
+	equal([open.requests, open.keyed, open.locked_why], [true, true, ""], "the feed takes a request, with a key")
+	var plain := Dispatch.parse(document())
+	equal([plain.requests, plain.keyed, plain.locked_why], [true, false, ""], "a feed that says nothing of a key wants none")
+	var shut := Dispatch.parse(keyed(false, "the key file is absent"))
+	equal([shut.requests, shut.keyed, shut.locked_why], [false, true, "the key file is absent"], "the feed's own word why it takes none")
+	equal(Dispatch.parse(keyed(false, "x".repeat(300))).locked_why.length(), Dispatch.LOCKED_MOST, "a long word is cut")
+	equal([Dispatch.parse(keyed(false, 7)).locked_why, Dispatch.parse(keyed(true, "stale word")).locked_why], ["", ""], "not text, or a feed that takes requests")
+	var desk := DispatchDesk.new()
+	desk.observe(shut, 0, 0.0)
+	desk.point("m1.4xlarge")
+	equal([desk.enter(), desk.stage, desk.open(), desk.facts()["locked"], desk.facts()["locked_why"]], [DispatchDesk.ASK_LOCKED, "rest", false, true, "the key file is absent"])
+	open.lock(Dispatch.NO_KEY)
+	var keyless := DispatchDesk.new()
+	keyless.observe(open, 0, 0.0)
+	keyless.point("m1.4xlarge")
+	equal([keyless.enter(), keyless.stage, keyless.open(), keyless.facts()["locked"], keyless.facts()["locked_why"]], [DispatchDesk.ASK_LOCKED, "rest", false, true, Dispatch.NO_KEY],
+		"nothing is armed without the key")
+	var free := DispatchDesk.new()
+	free.observe(plain, 0, 0.0)
+	equal([free.facts()["locked"], free.facts()["locked_why"]], [false, ""])
+
+
+func test_a_note_carries_the_key_in_a_header_only_when_there_is_one() -> void:
+	equal(FleetPoll.note_headers(""), PackedStringArray(["Content-Type: application/json"]), "no key, no header")
+	equal(FleetPoll.note_headers("a-key-of-no-value"), PackedStringArray(["Content-Type: application/json", "X-Dispatch-Key: a-key-of-no-value"]))
+	var poll := FleetPoll.new("http://127.0.0.1:8081/fleet", 5.0)
+	equal(poll.note_key, "", "none unless given")
+	poll.note_key = "a-key-of-no-value"
+	check(not poll.route_url(Dispatch.REQUEST_ROUTE).contains("a-key-of-no-value"), "never in a URL")
+	poll.free()
 
 
 func test_a_posted_note_is_taken_only_on_the_feeds_own_yes() -> void:

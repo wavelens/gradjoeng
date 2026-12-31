@@ -69,6 +69,39 @@ func test_token_file_rejects_missing_file_and_token_conflict() -> void:
 	check(Cli.parse(["--url", "http://u", "--token", "t", "--token-file", "res://project.godot"]).error.contains("exclusive"), "token and token file")
 
 
+func test_dispatch_key_file_is_read_per_connection_and_never_named_in_an_error() -> void:
+	var path := "user://dispatch_key"
+	FileAccess.open(path, FileAccess.WRITE).store_string("  a-key-of-no-value  \n")
+	var options := Cli.parse(["--url", "https://one.example", "--dispatch-key-file", path, "--url", "https://two.example"])
+	equal([options.error, options.pairs[0].dispatch_key, options.pairs[1].dispatch_key], ["", "a-key-of-no-value", ""], "the key of the connection it follows")
+	equal(Cli.parse(["--file", "x", "--fleet-url", "http://127.0.0.1:8081/fleet", "--dispatch-key-file", path]).pairs[0].dispatch_key, "a-key-of-no-value", "a replay with a feed")
+	check(not options.is_dispatch_key_sent_unencrypted(), "https")
+	check(not Cli.parse(["--url", "http://127.0.0.1:8080", "--dispatch-key-file", path]).is_dispatch_key_sent_unencrypted(), "this machine")
+	check(Cli.parse(["--url", "https://one.example", "--fleet-url", "http://far.example/fleet", "--dispatch-key-file", path]).is_dispatch_key_sent_unencrypted(), "plain http to another host")
+	check(not Cli.parse(["--url", "http://far.example"]).is_dispatch_key_sent_unencrypted(), "no key, nothing to warn of")
+	var two := "user://dispatch_key_two"
+	FileAccess.open(two, FileAccess.WRITE).store_string("first-line-of-no-value\nsecond\n")
+	var wrong := Cli.parse(["--url", "http://u", "--dispatch-key-file", two])
+	check(wrong.error.begins_with("Multiple lines in --dispatch-key-file"), "one line only")
+	check(not wrong.error.contains("first-line-of-no-value") and wrong.pairs[0].dispatch_key.is_empty(), "the error names the file, not what is in it")
+	check(Cli.parse(["--url", "http://u", "--dispatch-key-file", "user://missing"]).error.begins_with("Cannot read --dispatch-key-file"), "a missing file stops the start")
+	check(Cli.parse(["--file", "x", "--dispatch-key-file", path]).error.contains("needs --url or --fleet-url"), "no feed to send it to")
+	check(Cli.parse(["--demo", "--dispatch-key-file", path]).error.contains("--demo is exclusive"), "the scene asks no feed")
+	check(Cli.parse(["--url", "http://u", "--dispatch-key-file"]).error.contains("needs a value"))
+	check(not Cli.USAGE.contains("a-key-of-no-value") and Cli.USAGE.contains("--dispatch-key-file FILE") and Cli.USAGE.contains("--operator NAME"))
+	DirAccess.remove_absolute(path)
+	DirAccess.remove_absolute(two)
+
+
+func test_operator_is_a_plain_name_cut_short() -> void:
+	equal(Cli.parse(["--file", "x"]).operator, "", "nobody unless said")
+	equal(Cli.parse(["--file", "x", "--operator", "  ada   lovelace "]).operator, "ada lovelace")
+	equal(Cli.clean_operator("ada\n[forged] line <b>é</b>\t@ops-1_a.b"), "adaforged line bb @ops-1_a.b")
+	equal(Cli.clean_operator("x".repeat(200)).length(), Cli.OPERATOR_MOST)
+	check(Cli.parse(["--file", "x", "--operator", "<>"]).error.begins_with("--operator needs a name"), "nothing left of it")
+	check(Cli.parse(["--file", "x", "--operator"]).error.contains("needs a value"))
+
+
 func test_empty_token_file_is_an_error() -> void:
 	var path := "user://empty_token"
 	FileAccess.open(path, FileAccess.WRITE).store_string("\n")

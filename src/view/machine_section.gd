@@ -140,7 +140,8 @@ func status() -> Dictionary:
 		DispatchDesk.FAILED:
 			return {"text": move + "  not taken", "tone": BAD, "button": ""}
 	if facts["locked"]:
-		return {"text": "locked · this feed takes no request", "tone": DIM, "button": ""}
+		var why := str(facts.get("locked_why", ""))
+		return {"text": "locked · " + (why if why else "this feed takes no request"), "tone": DIM, "button": ""}
 	return {"text": "a request is a note · nothing is resized from here", "tone": DIM, "button": ""}
 
 

@@ -172,7 +172,8 @@ func cancelled(ok: bool, answer: Dictionary, now: float) -> String:
 
 ## The section in numbers, at `now` (unix seconds): {} when the machine is unknown, else
 ## {plate (Dispatch.plate's, with the desk's own stage as its request), vcpu, memory, price
-## (texts), locked, stage, asked, from, age ("" unknown), by, delta, cheaper, cursor, rows}.
+## (texts), locked, locked_why ("" for a feed that takes none at all), stage, asked, from, age
+## ("" unknown), by, delta, cheaper, cursor, rows}.
 ## A row: {type, tone, size_class, vcpu, vcpu_share, memory, mem_share (shares by the root of
 ## the largest option's), price, delta ("" for the current type or without prices), cheaper,
 ## current, mark ("current", "pending", "sending", "armed", "failed" or "")}.
@@ -197,6 +198,6 @@ func facts(now: float = 0.0) -> Dictionary:
 	var at := dispatch.requested_at if stage == PENDING and asked == dispatch.requested else 0.0
 	var by := dispatch.requested_by if stage == PENDING and asked == dispatch.requested and dispatch.requested_by else ("here" if own else "")
 	return {"plate": dispatch.plate(now), "vcpu": str(dispatch.vcpu) if dispatch.vcpu > 0 else "?", "memory": Dispatch.memory_text(dispatch.mem_gb) if dispatch.mem_gb > 0.0 else "?",
-		"price": Dispatch.price_text(dispatch.usd_h), "locked": not dispatch.requests, "stage": stage, "asked": asked, "from": dispatch.instance_type,
+		"price": Dispatch.price_text(dispatch.usd_h), "locked": not dispatch.requests, "locked_why": dispatch.locked_why if not dispatch.requests else "", "stage": stage, "asked": asked, "from": dispatch.instance_type,
 		"age": CardRows.age(now - at) if at > 0.0 and now >= at else "", "by": by, "delta": InstanceLever.price_text(delta) if priced else "", "cheaper": priced and delta < 0.0,
 		"cursor": cursor(), "rows": rows}

@@ -132,6 +132,8 @@ var _lever_asked := -INF
 ## another type, which the list shows and walks (`t`).
 var dispatch_overlay: DispatchOverlay
 var dispatch_desk: DispatchDesk
+## Who sits at this console (`--operator`): sent as `by` with a request for the server's machine.
+var operator := ""
 ## The plates of every other body that runs on a machine (TypePlates) and their numbers
 ## (MachineTypes.rows), made again when the feed answers and once in a while between.
 var type_plates: TypePlates
@@ -234,6 +236,7 @@ func _ready() -> void:
 		_add_system(StarSystem.new(index, options.pairs[index]))
 	screen_fx = options.screen_fx
 	view_only = options.view_only
+	operator = options.operator
 	var sky := SkyLook.from(Settings.load_sky(settings_path), options.sky_given)
 	for note in sky.notes:
 		print(note)
@@ -1166,6 +1169,9 @@ func _open_fleet(pair: Cli.Connection, star: StarSystem) -> void:
 	star.feed.configured = true
 	star.feed.given = pair.fleet_given
 	star.fleet_poll = FleetPoll.new(pair.fleet_url, pair.fleet_poll, not pair.fleet_given)
+	star.fleet_poll.note_key = pair.dispatch_key
+	if pair.is_dispatch_key_sent_unencrypted():
+		push_warning("Don't send the dispatch key unencrypted over http://. Use https:// for this host.")
 	star.fleet_poll.fleet_ready.connect(_on_fleet.bind(star))
 	star.fleet_poll.rows_ready.connect(_on_fleet_rows.bind(star))
 	star.fleet_poll.feed_absent.connect(_on_feed_absent.bind(star))
@@ -1582,6 +1588,8 @@ func _sync_dispatch() -> void:
 	var dispatch := fleet.dispatch if system.feed.shown() else Dispatch.new()
 	if view_only:
 		dispatch.requests = false
+	elif dispatch.keyed and dispatch.requests and not system.demo and (fleet_poll == null or fleet_poll.note_key.is_empty()):
+		dispatch.lock(Dispatch.NO_KEY)
 	var busy := 0
 	for evaluation in world.evaluations.values():
 		busy += 0 if evaluation.finished else 1
@@ -1667,13 +1675,21 @@ func _dispatch_key(keycode: int) -> bool:
 func _on_dispatch_request(_type: String) -> void:
 	var type := dispatch_desk.sending(ApiSource.now())
 	if type:
-		_post_dispatch(Dispatch.REQUEST_ROUTE, {"type": type})
+		_post_dispatch(Dispatch.REQUEST_ROUTE, _signed({"type": type}))
 
 
 ## Del on a pending request: the cancellation goes to the feed.
 func _on_dispatch_cancel() -> void:
 	dispatch_desk.cancelling(ApiSource.now())
-	_post_dispatch(Dispatch.CANCEL_ROUTE, {})
+	_post_dispatch(Dispatch.CANCEL_ROUTE, _signed({}))
+
+
+## A note with who sits here (`--operator`), when that was said: the feed keeps it as the
+## request's `by` and may write it into its log.
+func _signed(body: Dictionary) -> Dictionary:
+	if operator:
+		body["by"] = operator
+	return body
 
 
 func _post_dispatch(route: String, body: Dictionary) -> void:

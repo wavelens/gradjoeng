@@ -182,7 +182,7 @@ func _act(ask: String) -> void:
 		DispatchDesk.ASK_CANCEL:
 			dispatch_cancelled.emit()
 		DispatchDesk.ASK_LOCKED:
-			dispatch_noted.emit("this feed takes no request for another type")
+			dispatch_noted.emit("locked: " + desk.dispatch.locked_why if desk.dispatch.locked_why else "this feed takes no request for another type")
 
 
 func close() -> void:

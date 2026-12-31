@@ -48,6 +48,8 @@ nix run .#gradjoeng -- --file events/1.log
 | `--url URL` | | Gradient instance to stream events from; through a bridge that serves the fleet feed, the control server and the event feed beside the Gradient API, this one URL is enough: they default to `<url>/fleet`, `<url>/control` and `<url>/events`. Repeatable: every further `--url` starts another connection, and the token, poll and feed flags typed after it belong to that one (see [Star systems](#star-systems)) |
 | `--token-file FILE` | | File containing the API token, exclusive with `--token`; see [API Key](#api-key) |
 | `--token TOKEN` | | API token, for `--url` only. Prefer `--token-file`, since other users on the computer can see it in the process list. |
+| `--dispatch-key-file FILE` | | File with the key the fleet feed of that connection wants with a request for the server's machine (one line); it is read at the start, sent in the `X-Dispatch-Key` header of those requests alone and never shown or logged. Without it, a feed that wants a key shows as `locked`; see [Dispatch server](#dispatch-server) |
+| `--operator NAME` | | Who sits at this console: sent as `by` with a request for the server's machine and its cancellation (plain letters, digits, `. _ @ -` and spaces, at most 40 characters). Nothing is sent without it. |
 | `--hide-private-names` | off | Show only the names of public projects and caches when `--url` is present. |
 | `--poll SECONDS` | `5` | Interval for worker load and network polling |
 | `--speed SPEED` | `1` | Replay speed of `--file` |
@@ -300,13 +302,15 @@ With a fleet feed that carries a `dispatch` object, the server (the sun) wears t
     "node": "system-1", "nodegroup": "system", "arch": "x86_64", "capacity": "on-demand", "zone": "zone-a",
     "launched_at": 1767225600, "currency": "USD", "basis": "list price", "error": "",
     "options": [{"type": "m8i.xlarge", "vcpu": 4, "mem_gb": 16, "usd_h": 0.21}, {"type": "m8i.4xlarge", "vcpu": 16, "mem_gb": 64, "usd_h": 0.84}],
-    "requests": true,
+    "requests": true, "key": true, "locked": "",
     "requested": {"type": "m8i.4xlarge", "from": "m8i.2xlarge", "at": 1767225900, "by": "ops"}
   }
 }
 ```
 
 `options` are the types the server could run on (the current one is added when it is missing), `usd_h` 0 for a type without a known price, `requested` null (or absent) while nothing is asked for, its `by` optional. The two routes answer `{"ok": true, "stage": "awaiting", "requested": {...}}` or `{"ok": false, "error": "..."}`.
+
+A feed may want a key with the two routes: it says `"key": true`, and the console sends the one line of `--dispatch-key-file` in the `X-Dispatch-Key` header of a request and of a cancellation, and in nothing else. A console without the file shows such a feed as `locked · this feed wants a key (--dispatch-key-file)` and arms nothing. A feed that cannot take a request for now (its own key is missing, say) answers `"requests": false` with the reason in `locked`, which the section shows after `locked ·`; a wrong or missing key is the feed's to refuse (`{"ok": false, "error": "..."}`, shown as `request not taken: ...`). With `--operator NAME` both bodies carry `"by": "NAME"`, which the feed may keep as `requested.by` and write into its own log. Keep the key file readable by you alone, and use `https://` for a feed that is not on this machine: the console warns when the key would cross plain `http://` to another host.
 
 ## Machines
 
