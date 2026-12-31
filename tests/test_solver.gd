@@ -509,6 +509,7 @@ func test_a_resize_is_marked_only_beside_a_released_worker_that_has_a_body() -> 
 func test_the_home_rings_are_centred_on_the_sun_and_inside_the_first_lane() -> void:
 	var centre := World.server_position()
 	var face := WorldView.dial_frame(centre, centre + Vector3(30, 40, 90))
+	equal(face["normal"], Vector3.UP, "the dial lies in the plane of the orbits unless it is asked to face the eye")
 	for index in WorldView.SOLVER_RINGS.size():
 		var radius: float = World.SUN_RADIUS * WorldView.SOLVER_RINGS[index]
 		var middle := Vector3.ZERO
@@ -523,13 +524,47 @@ func test_the_home_rings_are_centred_on_the_sun_and_inside_the_first_lane() -> v
 	check(World.EVAL_ORBIT - outermost >= 1.0, "the dial's outermost part, the ceiling's ring, is nearer the sun than the evaluations' first lane whichever way it faces: %.1f" % (World.EVAL_ORBIT - outermost))
 
 
-func test_the_dial_faces_the_eye_from_every_side_so_its_rings_are_never_seen_on_edge() -> void:
+func test_the_dial_lies_in_the_orbits_plane_from_every_camera_and_its_rings_never_tip() -> void:
+	var centre := World.server_position()
+	for offset in [Vector3(0, 0, 120), Vector3(0, 60, 104), Vector3(0, 150, 0), Vector3(90, 30, -70), Vector3(3, 2, 14)]:
+		var face := WorldView.dial_frame(centre, centre + offset)
+		equal([face["right"], face["up"], face["normal"]], [Vector3.RIGHT, Vector3.BACK, Vector3.UP], "the same plane from %s" % offset)
+		near(WorldView.home_point(centre, 1.3, 8.0, face).y, centre.y, 1e-5, "every point of a ring is in the plane of the orbits")
+	var world := World.new()
+	var far := feed("a")
+	far["solver"]["actual_per_hour"] = 10.0
+	far["solver"]["planned_per_hour"] = 10.0
+	far["solver"]["other"] = {"objective": "time", "planned_per_hour": 40.0, "types": [{"instance_type": "big.a", "keep": 0, "add": 9, "release": 3}]}
+	var show := SolverShow.new()
+	show.observe(Fleet.parse(far).solver, 0.0)
+	for frame in 40:
+		show.update(0.1, frame * 0.1)
+	check(show.lean_at(4.0) > 0.0, "the two plans stand apart")
+	var view := WorldView.new()
+	view._ready()
+	view.solver = show
+	check(not view.dial_facing, "in the plane unless asked")
+	for offset in [Vector3(0, 1, 120), Vector3(80, 90, -20)]:
+		view.draw(world, centre + offset)
+		check(view.hub._count > 0, "the dial is drawn")
+		var widest := 0.0
+		for index in view.hub._count:
+			var from := Vector3(view.hub._buffer[index * SpriteBatch.STRIDE], view.hub._buffer[index * SpriteBatch.STRIDE + 4], view.hub._buffer[index * SpriteBatch.STRIDE + 8])
+			var to := Vector3(view.hub._buffer[index * SpriteBatch.STRIDE + 1], view.hub._buffer[index * SpriteBatch.STRIDE + 5], view.hub._buffer[index * SpriteBatch.STRIDE + 9])
+			near(from.y, centre.y, 1e-3, "every stroke of both rings and the dial starts in the orbits' plane, the plans standing apart or not")
+			near(to.y, centre.y, 1e-3, "and ends in it: no ring tips against the other")
+			widest = maxf(widest, from.distance_to(centre))
+		check(widest > World.SUN_RADIUS * WorldView.SOLVER_RINGS[1], "the second ring stands off in the plane instead")
+	view.free()
+
+
+func test_the_dial_faces_the_eye_from_every_side_when_asked_to() -> void:
 	var centre := World.server_position()
 	var eyes := [Vector3(0, 0, 120), Vector3(0, 0.5, 120), Vector3(0, 60, 104), Vector3(0, 104, 60), Vector3(0, 150, 0.01), Vector3(0, 150, 0), Vector3(0, -150, 0),
 		Vector3(90, 30, -70), Vector3(-200, 5, 3), Vector3(3, 2, 14)]
 	for offset in eyes:
 		var eye: Vector3 = centre + offset
-		var face := WorldView.dial_frame(centre, eye)
+		var face := WorldView.dial_frame(centre, eye, true)
 		var normal: Vector3 = face["normal"]
 		near(normal.dot((eye - centre).normalized()), 1.0, 1e-4, "the dial's normal points at the eye from %s" % offset)
 		near(absf(face["right"].dot(face["up"])) + absf(face["right"].dot(normal)) + absf(face["up"].dot(normal)), 0.0, 1e-4, "a square frame")
@@ -547,6 +582,7 @@ func test_the_dial_faces_the_eye_from_every_side_so_its_rings_are_never_seen_on_
 	var view := WorldView.new()
 	view._ready()
 	view.solver = show
+	view.dial_facing = true
 	for offset in [Vector3(0, 1, 120), Vector3(80, 90, -20)]:
 		var eye: Vector3 = centre + offset
 		var normal: Vector3 = (eye - centre).normalized()

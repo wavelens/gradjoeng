@@ -167,3 +167,12 @@ func test_comets_take_a_multiplier_and_calm_keeps_one() -> void:
 	for value in ["0", "0.5", "17", "many"]:
 		check(Cli.parse(["--file", "x", "--comets", value]).error != "", "--comets %s" % value)
 	check(Cli.parse(["--file", "x", "--comets"]).error != "", "--comets without a number")
+
+
+func test_solver_dial_is_plane_unless_facing_is_asked_for() -> void:
+	equal(Cli.parse(["--file", "x"]).solver_dial, "plane")
+	equal(Cli.parse(["--file", "x", "--solver-dial", "facing"]).solver_dial, "facing")
+	equal(Cli.parse(["--file", "x", "--solver-dial", "plane"]).solver_dial, "plane")
+	check(Cli.parse(["--file", "x", "--solver-dial", "sideways"]).error != "")
+	check(Cli.parse(["--file", "x", "--solver-dial"]).error != "")
+	check(Cli.USAGE.contains("--solver-dial plane|facing"))

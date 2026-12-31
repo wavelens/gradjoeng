@@ -5,7 +5,7 @@
 class_name Cli
 extends RefCounted
 
-const USAGE := "usage: gradjoeng (--file FILE | --url URL | --demo [--demo-seed N] [--demo-speed SPEED]) [--token-file FILE | --token TOKEN] [--hide-private-names] [--screen-fx 0..1 | --calm] [--comets N] [--view-only] [--poll SECONDS] [--fleet-url URL] [--fleet-poll SECONDS] [--control-url URL] [--control-poll SECONDS] [--events-url URL] [--url URL [--token-file FILE | --token TOKEN] [...]]... [--speed SPEED] [--size WIDTHxHEIGHT] [--banner DECT] [--fullscreen] [--flat|--tree]"
+const USAGE := "usage: gradjoeng (--file FILE | --url URL | --demo [--demo-seed N] [--demo-speed SPEED]) [--token-file FILE | --token TOKEN] [--hide-private-names] [--screen-fx 0..1 | --calm] [--solver-dial plane|facing] [--comets N] [--view-only] [--poll SECONDS] [--fleet-url URL] [--fleet-poll SECONDS] [--control-url URL] [--control-poll SECONDS] [--events-url URL] [--url URL [--token-file FILE | --token TOKEN] [...]]... [--speed SPEED] [--size WIDTHxHEIGHT] [--banner DECT] [--fullscreen] [--flat|--tree]"
 ## The feeds a bridge serves beside the Gradient API, under the one `--url`, unless given on their own.
 const FLEET_PATH := "/fleet"
 const CONTROL_PATH := "/control"
@@ -31,6 +31,8 @@ var events_url := ""
 var flat := false
 ## How much the screen moves by itself (the lens's tears, wobble and grain, the camera's shake): 0 a still screen, 1 the strongest.
 var screen_fx := Transmission.SCREEN_FX
+## `--solver-dial`: the node planner's hexagons lie in the orbits' plane (`plane`) or face the viewer (`facing`).
+var solver_dial := "plane"
 ## How many comets a flow sends (`--comets`, World.comets): COMETS unless given, and 1 (one
 ## comet per message, the short trail) with `--calm`.
 const COMETS := 4.0
@@ -212,6 +214,11 @@ func _assign(flag: String, value: String, pair: Connection) -> void:
 			if not value.is_valid_float() or not is_finite(scale) or scale < 0.0 or scale > 1.0:
 				error = "--screen-fx needs a number from 0 to 1"
 			screen_fx = scale
+		"--solver-dial":
+			if value not in ["plane", "facing"]:
+				error = "--solver-dial needs plane or facing"
+			else:
+				solver_dial = value
 		"--comets":
 			comets = _read_positive_number(flag, value)
 			_comets_given = true

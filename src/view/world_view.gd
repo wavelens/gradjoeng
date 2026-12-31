@@ -581,7 +581,7 @@ func _build_links(world: World, moons: FleetMoons) -> void:
 
 
 ## The node planner (SolverShow), drawn with light only (the ribbons and the glows; no words).
-## Its home is the sun: two hexagons centred on it and facing the eye, one for each objective's plan, turning against
+## Its home is the sun: two hexagons centred on it in the orbits' plane, one for each objective's plan, turning against
 ## each other in clicks past a dial of index marks, the second standing off by how far the two plans stand apart (see _solver_machine
 ## for what shows between solves). Its lattice joins the planned workers: a spoke from the sun to
 ## each, each to its neighbour and to the one after. At rest the lattice is barely there; a solve
@@ -595,14 +595,16 @@ func _build_links(world: World, moons: FleetMoons) -> void:
 ## adds nothing), and the sun to every ghost no released worker feeds. Nothing in
 ## the flat view or the tree.
 const SOLVER_HEX := [1.7, 2.05]
-## The planner's home: its two rings are centred on the sun and face the eye (dial_frame), the
-## sun in the middle of them like a hub in a gear from wherever it is seen: regular hexagons at
-## every pitch and turn of the camera, never a band seen on edge. They are SOLVER_RINGS sun radii
+## The planner's home: its two rings are centred on the sun in the plane the bodies orbit in
+## (dial_frame), the sun in the middle of them like a hub in a gear, parallel with the system
+## and with each other from every camera; with `dial_facing` they face the eye instead. They are SOLVER_RINGS sun radii
 ## wide (outside the sun's disc, and with the dial nearer the sun than the evaluations' first
 ## lane, World.EVAL_ORBIT, by a clear gap), in SOLVER_RING_TONES (the inner, the outer),
 ## SOLVER_RING_LINES lines thick. The second ring stands off the first by up to SOLVER_APART of
-## its radius, by how far the two plans stand apart: it grows, it does not tip.
+## its radius, by how far the two plans stand apart: it grows in its plane, it never tips.
 const SOLVER_APART := 0.05
+## Whether the planner's home faces the eye instead of lying in the orbits' plane (`--solver-dial`).
+var dial_facing := false
 const SOLVER_RINGS := [1.3, 1.62]
 const SOLVER_RING_TONES := [Color("a05bff"), Color("1fd0ff")]
 const SOLVER_RING_LINES := 2.2
@@ -658,14 +660,14 @@ func _solver(world: World) -> void:
 	var strength := solver.strength() if SOLVER_FLASH else 0.0
 	var tone := Palette.SOLVER if solver.exact else Palette.SOLVER.lerp(Palette.SOLVER_RELEASE, 0.45)
 	var breath := 0.85 + 0.15 * sin(now * 0.9)
-	# the two objectives' plans: two rings turning against each other in clicks, the second standing off by their distance, both facing the eye
+	# the two objectives' plans: two rings turning against each other in clicks, the second standing off by their distance, both in the dial's plane
 	var core := minf(SOLVER_HOME * breath + solver.flash(now, 0.0) * strength * 0.4, 1.0)
 	var turn := solver.turn(now)
 	var lean := solver.lean_at(now)
 	var k := _solver_line / SOLVER_LINE
 	_solver_line = solver_line(maxf(eye.distance_to(centre) - World.SUN_RADIUS * 1.1, 1.0))
 	var dial: float = World.SUN_RADIUS * SOLVER_RINGS[1] * 1.08
-	var face := dial_frame(centre, eye)
+	var face := dial_frame(centre, eye, dial_facing)
 	var apart := 1.0 + SOLVER_APART * clampf(lean / SolverShow.LEAN, 0.0, 1.0)
 	hub.material_override.set_shader_parameter("exposure", SHOW_EXPOSURE)
 	for pass_ in 2:  # a dark stroke under each line, then the line: it reads over the white a busy sun adds up to
@@ -1056,12 +1058,16 @@ static func packet_slot(frame: Dictionary, at: Vector3, index: int) -> Vector3:
 	return at - up * half * 1.35 + right * across * step
 
 
-## The plane the planner's home is drawn in ({right, up, normal}): through `centre`, the sun's,
-## and square to the line from `from_eye` to it, so the rings, the dial's marks and the ceiling's
-## ring are one flat figure facing the eye wherever the camera stands; `right` is level (the
-## screen's right for a camera that does not roll), and for an eye straight above or below the
-## sun it is the world's.
-static func dial_frame(centre: Vector3, from_eye: Vector3) -> Dictionary:
+## The plane the planner's home is drawn in ({right, up, normal}), through `centre`, the sun's.
+## It is the plane the bodies orbit in: the rings, the dial's marks and the ceiling's ring are
+## one flat figure parallel with the system, turning about the system's axis, and seen on edge
+## from a camera in that plane. With `facing` (`--solver-dial facing`) it is the plane square
+## to the line from `from_eye` to the sun instead, so the figure faces the eye wherever the
+## camera stands; `right` is level then (the screen's right for a camera that does not roll),
+## and for an eye straight above or below the sun it is the world's.
+static func dial_frame(centre: Vector3, from_eye: Vector3, facing: bool = false) -> Dictionary:
+	if not facing:
+		return {"right": Vector3.RIGHT, "up": Vector3.BACK, "normal": Vector3.UP}
 	var toward := centre - from_eye
 	var normal := -toward.normalized() if toward.length() > 0.001 else Vector3.BACK
 	var right := Vector3.UP.cross(normal)
