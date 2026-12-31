@@ -6,8 +6,10 @@ class_name Startup
 extends RefCounted
 ## What the startup screen stands on: the feeds the console waits for (a lane each: a system's
 ## API, a system's fleet feed), and the turn of the logo's three rings. The screen covers the
-## console from the first frame until every lane has had data; a lane that cannot be reached
-## keeps it up, with the reason.
+## console from the first frame and never waits for every feed: it goes when every lane has had
+## data, or SETTLE seconds after the first lane had some, or after WAIT seconds (`--startup-wait`)
+## with none at all. A lane that is not in by then is a link that is down: the console starts
+## without it, shows it as down where it shows links, and takes it in when it answers.
 
 const CONNECTING := 0
 const OK := 1
@@ -24,6 +26,11 @@ const WAYS := [1, -1, 1]
 const RINGS := 3
 ## A reason is cut to this many characters on the strip.
 const REASON := 56
+## Seconds the screen waits for a first answer of any feed before the console starts without one.
+const WAIT := 4.0
+const WAIT_MOST := 60.0
+## Seconds the other lanes get after the first one is in (they are usually a moment behind).
+const SETTLE := 1.0
 
 
 class Lane:
@@ -35,6 +42,8 @@ class Lane:
 
 
 var lanes: Array[Lane] = []
+## When the first lane had data (seconds since the screen came up; negative while none had).
+var first_in := -1.0
 
 
 func add(system: String, kind: String) -> Lane:
@@ -63,6 +72,54 @@ func done() -> bool:
 	return true
 
 
+## Whether any lane has had data.
+func any_in() -> bool:
+	for lane in lanes:
+		if lane.state == OK:
+			return true
+	return false
+
+
+## Whether the console starts now, `elapsed` seconds after the screen came up: every lane is in,
+## or one has been for SETTLE seconds, or `wait` seconds have gone with none (the lanes still
+## out are down links, taken in when they answer).
+func ready(elapsed: float, wait: float = WAIT) -> bool:
+	if done():
+		return true
+	if any_in():
+		if first_in < 0.0:
+			first_in = elapsed
+		return elapsed - first_in >= minf(SETTLE, wait)
+	return elapsed >= wait
+
+
+## The lanes that are not in.
+func out() -> Array[Lane]:
+	var found: Array[Lane] = []
+	for lane in lanes:
+		if lane.state != OK:
+			found.append(lane)
+	return found
+
+
+## Whether a system's lanes say it is down: one of them failed and none is in.
+static func dark(of_system: Array) -> bool:
+	var failed_ := false
+	for lane: Lane in of_system:
+		if lane.state == OK:
+			return false
+		failed_ = failed_ or lane.state == FAILED
+	return failed_
+
+
+## Whether one of a system's lanes is in.
+static func lit(of_system: Array) -> bool:
+	for lane: Lane in of_system:
+		if lane.state == OK:
+			return true
+	return false
+
+
 func failed() -> bool:
 	for lane in lanes:
 		if lane.state == FAILED:
@@ -85,6 +142,28 @@ func lanes_of(system: String) -> Array[Lane]:
 		if lane.system == system:
 			found.append(lane)
 	return found
+
+
+## What a request's failure ("result R, HTTP C", as the polls word it) is in plain words on the
+## strip: how the connection failed, or the answer's code; any other reason as it is.
+const RESULTS := {
+	HTTPRequest.RESULT_CANT_CONNECT: "refused",
+	HTTPRequest.RESULT_CANT_RESOLVE: "unknown host",
+	HTTPRequest.RESULT_CONNECTION_ERROR: "connection dropped",
+	HTTPRequest.RESULT_TLS_HANDSHAKE_ERROR: "TLS failed",
+	HTTPRequest.RESULT_NO_RESPONSE: "no response",
+	HTTPRequest.RESULT_TIMEOUT: "timed out",
+}
+
+
+static func plain(reason: String) -> String:
+	var found := RegEx.create_from_string("^result (\\d+), HTTP (\\d+)$").search(reason)
+	if found == null:
+		return reason
+	var result := found.get_string(1).to_int()
+	if result == HTTPRequest.RESULT_SUCCESS:
+		return "HTTP %s" % found.get_string(2)
+	return RESULTS.get(result, reason)
 
 
 static func short(reason: String) -> String:

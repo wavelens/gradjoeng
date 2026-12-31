@@ -53,6 +53,14 @@ func failing_for() -> float:
 	return _guard.failing_for(ApiSource.now())
 
 
+## The link is known to answer again (LinkWatch): a poll waiting out a failure's pause asks now.
+func retry_now() -> void:
+	if absent or not _guard.failing():
+		return
+	_guard.release()
+	poll()
+
+
 func poll() -> void:
 	var now := ApiSource.now()
 	if _guard.running(KEY) or _guard.held(KEY, now):

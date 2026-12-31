@@ -95,6 +95,8 @@ var stream: WebSource
 var control_poll: ControlPoll
 var events_poll: EventsPoll
 var hide_private_names := false
+## The system's links seen together: one that answers again has the others try at once.
+var link_watch := LinkWatch.new()
 var stream_reset := false
 var events_primed := false
 var parents_tick := 0
@@ -174,6 +176,47 @@ func down() -> bool:
 	return refused != "" or not transmission.connected or transmission.reconnecting > 0.0
 
 
+## How each of the system's links stands now ({name: whether it is out}), for LinkWatch: the API
+## polls, the event stream, the fleet feed, the control server and the operator's events, those
+## the system has (a probe that found nothing there is no link).
+func links_out() -> Dictionary:
+	var out := {}
+	if metrics:
+		out["api"] = metrics.failing_for() > 0.0
+	if stream:
+		out["stream"] = not transmission.connected
+	if fleet_poll and not fleet_poll.absent:
+		out["fleet"] = fleet_poll.failing_for() > 0.0
+	if control_poll and not control_poll.absent:
+		out["control"] = control_poll.failing_for() > 0.0
+	if events_poll and not events_poll.absent:
+		out["events"] = events_poll.failing_for() > 0.0
+	return out
+
+
+## A link of the system answered again after failing: the others that are still out try now
+## (each keeps its own growing pause when it fails again). The names of the links tried.
+func retry_links() -> PackedStringArray:
+	var due := link_watch.observe(links_out(), ApiSource.now())
+	for link in due:
+		match link:
+			"api":
+				metrics.retry_now()
+				if directory:
+					directory.release()
+				if details:
+					details.release()
+			"stream":
+				stream.retry_now()
+			"fleet":
+				fleet_poll.retry_now()
+			"control":
+				control_poll.retry_now()
+			"events":
+				events_poll.retry_now()
+	return due
+
+
 ## The status line under the sun while the link is down ("" when it is up).
 static func status_text(connected: bool, reconnecting: float, p_refused: String) -> String:
 	if p_refused:
@@ -234,7 +277,7 @@ func tick(delta: float, step: float, paused: bool, parents_every: int) -> void:
 		fleet_moons.update(step, worker_anchors(), worker_swells())
 	_cost_seconds += delta
 	if _cost_seconds >= COST_STEP:
-		if not fleet.stale:
+		if not FleetHealth.old(fleet):
 			cost_ledger.step(fleet.cost, fleet, _cost_seconds)
 		_cost_seconds = 0.0
 	build_links.update(step)

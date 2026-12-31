@@ -7,9 +7,14 @@ extends Control
 ## The startup screen: the logo (three hexagon rings round a sun) with its rings clicking round,
 ## and under it a flat strip with a row a system: its name and a mark a feed (hollow with a
 ## travelling bar while it connects, a green tick once its data is in, a red cross and the
-## reason when it cannot be reached). It covers the console from the first frame, fades when
-## every feed has had data, and goes at a click or Escape. As `--splash` it is all there is: the
-## logo and one short line, asking nothing of any server.
+## reason when it cannot be reached). It covers the console from the first frame and fades when
+## the console starts (Startup.ready: every feed in, or a moment after the first, or after
+## `wait` seconds with none), and goes at a click or Escape; it never waits for a link that is
+## down. As `--splash` it is all there is: the logo and one short line, asking nothing of any
+## server.
+
+## The screen starts to go; `model` says which lanes were in and which were not.
+signal leaving
 
 const BACK := Color("080810")
 const INK := Color("d0f0f9")
@@ -39,9 +44,13 @@ var model := Startup.new()
 var note := ""
 ## As `--splash`: no feed is waited for and the screen never goes by itself.
 var only := false
+## Seconds a first answer is waited for (`--startup-wait`).
+var wait := Startup.WAIT
 var _now := 0.0
 var _done_at := -1.0
 var _probes: Array[Callable] = []
+## The lanes of each system watched (the system's title may change once its feed names it).
+var _watched := {}
 
 
 ## The screen over everything `host` shows, waiting for the feeds of `systems`.
@@ -66,8 +75,10 @@ func _ready() -> void:
 ## polls) and its fleet feed (a first document; a probed feed the server does not have is none).
 func watch(star: StarSystem) -> void:
 	var title := star.world.title
+	_watched[star] = []
 	if star.stream != null and star.metrics != null:
 		var lane := model.add(title, "api")
+		_watched[star].append(lane)
 		var seen := {"stream": false, "answer": false}
 		star.stream.connection_changed.connect(func(connected: bool) -> void:
 			if connected:
@@ -86,8 +97,11 @@ func watch(star: StarSystem) -> void:
 				model.set_state(lane, Startup.CONNECTING))
 	if star.fleet_poll != null:
 		var lane := model.add(title, "fleet")
+		_watched[star].append(lane)
 		star.fleet_poll.fleet_ready.connect(func(_fleet: Fleet) -> void: model.set_state(lane, Startup.OK))
-		star.fleet_poll.feed_absent.connect(func(_reason: String) -> void: model.drop(lane))
+		star.fleet_poll.feed_absent.connect(func(_reason: String) -> void:
+			model.drop(lane)
+			_watched[star].erase(lane))
 		_probes.append(func() -> void:
 			if lane.state == Startup.OK:
 				return
@@ -97,12 +111,23 @@ func watch(star: StarSystem) -> void:
 				model.set_state(lane, Startup.CONNECTING))
 
 
+## Whether `star` turned out to be down (a feed of it failed, none is in), and whether one of
+## its feeds is in.
+func dark(star: StarSystem) -> bool:
+	return Startup.dark(_watched.get(star, []))
+
+
+func lit(star: StarSystem) -> bool:
+	return Startup.lit(_watched.get(star, []))
+
+
 func _process(delta: float) -> void:
 	_now += delta
 	for probe in _probes:
 		probe.call()
-	if not only and _done_at < 0.0 and model.done():
+	if not only and _done_at < 0.0 and model.ready(_now, wait):
 		_done_at = _now
+		leaving.emit()
 	if _done_at >= 0.0:
 		var gone := (_now - _done_at - HOLD) / Calm.jump(FADE) if not Calm.on else 1.0
 		modulate.a = 1.0 - clampf(gone, 0.0, 1.0)
@@ -119,6 +144,7 @@ func _input(event: InputEvent) -> void:
 	var click: bool = event is InputEventMouseButton and event.pressed
 	if escape or click:
 		_done_at = _now - HOLD
+		leaving.emit()
 		get_viewport().set_input_as_handled()
 
 
@@ -182,7 +208,7 @@ func _row(system: String, at: Vector2, unit: float) -> void:
 	var reason := ""
 	for lane in lanes:
 		if lane.state == Startup.FAILED and reason.is_empty():
-			reason = lane.reason
+			reason = Startup.plain(lane.reason)
 	var x := at.x - (name_wide + 22.0 * unit + lanes.size() * lane_wide) * 0.5
 	draw_string(font, Vector2(x, at.y + text * 0.36), system, HORIZONTAL_ALIGNMENT_LEFT, -1, maxi(roundi(text), 1), INK)
 	x += name_wide + 22.0 * unit

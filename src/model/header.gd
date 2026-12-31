@@ -181,7 +181,7 @@ static func rows(clock: String, fleet: Fleet, world: World, transmission: Transm
 		result.append(row("fleet", [segment(empty_fleet_text(fleet), "dim")]))
 	for pool in pools:
 		result.append(row(pool if pool else "?", [segment(short_count_text(pools[pool]), "text", {"kind": "tiles", "items": states.get(pool, [])})]))
-	var stale := shown and fleet != null and fleet.stale
+	var stale := shown and FleetHealth.old(fleet)
 	result.append(row("feed", [segment(FeedGate.text_of(feed_state, fleet if shown else null), "warn" if stale else ("text" if feed_state == FeedGate.LIVE else "dim"))]))
 	result.append_array(evaluation_rows(world))
 	var depth := int(control.get("mq_depth", -1))

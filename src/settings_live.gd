@@ -231,6 +231,13 @@ func apply_operator() -> void:
 	main.operator = desk.value("operator")
 
 
+## How long the startup screen waits for a first answer (`--startup-wait`): for the screen that
+## is still up, and kept for the next start.
+func apply_startup_wait() -> void:
+	if is_instance_valid(main.startup):
+		main.startup.wait = desk.value("startup_wait")
+
+
 ## `--view-only`: the control servers are let go (and asked again when it is turned off), and
 ## the controls panel is offered or not.
 func apply_view_only() -> void:

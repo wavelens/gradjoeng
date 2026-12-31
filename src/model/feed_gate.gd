@@ -55,6 +55,6 @@ func observe_absent() -> void:
 
 ## The card's word for a state, the feed's own staleness marker on a live one.
 static func text_of(p_state: String, fleet: Fleet = null) -> String:
-	if p_state == LIVE and fleet and fleet.stale:
+	if p_state in [LIVE, WAITING] and FleetHealth.old(fleet):
 		return FleetHealth.marker(fleet)
 	return p_state

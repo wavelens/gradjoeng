@@ -67,6 +67,12 @@ func failure() -> String:
 	return "" if _failures.is_empty() else str(_failures.values()[0])
 
 
+## The link is known to answer again (LinkWatch): the paths waiting out a failure's pause may be
+## asked now (the owner's next poll asks them).
+func release() -> void:
+	_guard.release()
+
+
 func _fetch(path: String, headers: PackedStringArray, on_message: Callable) -> void:
 	var key := [path, headers.is_empty()]
 	if _guard.running(key) or _guard.held(key, now()):

@@ -852,7 +852,7 @@ func _draw_tile(host: Fleet.Host, rect: Rect2, now: float) -> void:
 	var moon := moon_of(host)
 	var facts := tile_facts(host, jobs, moon)
 	var color := tile_color(host)
-	var dim := FleetHealth.DIM if _fleet.stale else 1.0
+	var dim := FleetHealth.DIM if FleetHealth.old(_fleet) else 1.0
 	var alpha: float = (moon.alpha if moon != null else 1.0) * dim
 	var centre := rect.get_center()
 	var radius := tile_radius(rect)

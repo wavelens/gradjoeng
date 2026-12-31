@@ -24,6 +24,13 @@ func _ready() -> void:
 	poll()
 
 
+func retry_now() -> void:
+	if failing_for() <= 0.0:
+		return
+	release()
+	poll()
+
+
 func poll() -> void:
 	_fetch(WORKERS_PATH, _headers, func(answer: Variant) -> void: effects_ready.emit(workers_connected(answer)))
 	_fetch(NETWORK_PATH, _headers, func(answer: Variant) -> void: effects_ready.emit(worker_networks(answer)))

@@ -69,7 +69,7 @@ var queue_bodies: QueueBodies:
 	get:
 		return system.queue_bodies
 var hud: Hud
-## The startup screen, over everything until every feed has had data (freed after).
+## The startup screen, over everything until the console starts (Startup.ready; freed after).
 var startup: StartupScreen
 var metrics: MetricsPoll:
 	get:
@@ -227,12 +227,17 @@ var _highlight_picked := false
 var hide_private_names: bool:
 	get:
 		return system.hide_private_names
+## The systems' link tones as the title card's pips show them: set again when one changes (a
+## link is down while its polls fail, which no signal tells of).
+var _tones_shown := PackedStringArray()
+## The command line the console reads at its start (a test hands it its own).
+var arguments := OS.get_cmdline_user_args()
 
 
 func _ready() -> void:
 	settings = SettingsLive.new(self)
 	add_child(settings)
-	var options := settings.boot(OS.get_cmdline_user_args(), settings_path)
+	var options := settings.boot(arguments, settings_path)
 	if settings.printed:
 		set_process(false)
 		get_tree().quit(0)
@@ -377,6 +382,8 @@ func _ready() -> void:
 	_apply_system_ui()
 	_apply_visibility()
 	startup = StartupScreen.cover(self, systems)
+	startup.wait = options.startup_wait
+	startup.leaving.connect(_start_on_a_live_system)
 	settings.attach()
 	toolkit = ToolkitLive.new(self)
 	add_child(toolkit)
@@ -2189,8 +2196,22 @@ func _fall_back() -> void:
 	focus.fall_back(parent[0], parent[1])
 
 
+## The console starts (the startup screen goes): when the system it stands on turned out to be
+## down and another answered, it starts on the first that answered, so a link that is down never
+## hides the systems that are up. The operator's own switch (`,` `.`) is left alone after that.
+func _start_on_a_live_system() -> void:
+	if not is_instance_valid(startup) or systems.size() < 2 or not startup.dark(system):
+		return
+	for index in systems.size():
+		if startup.lit(systems[index]):
+			_go_to_system(index, 1)
+			return
+
+
 ## The telemetry readout shows how long the API polls have failed; a long outage drops the event
 ## stream so it reconnects as soon as the link is back, and the fleet band shows its own outage.
+## Each system's links are watched together (LinkWatch): when one answers again, the others
+## still out try at once, and a fleet feed that stopped answering dims its moons until it is back.
 func _watch_link() -> void:
 	for star in systems:
 		if star.metrics:
@@ -2201,6 +2222,16 @@ func _watch_link() -> void:
 				star.stream.reset()
 			elif star.transmission.reconnecting == 0.0:
 				star.stream_reset = false
+		star.retry_links()
+		if star.fleet_poll and star.fleet_moons and not paused:
+			for line in star.fleet_health.observe_link(star.fleet_poll.failing_for(), star.fleet_poll.failure(), Time.get_unix_time_from_system()):
+				star.world.note(line["text"], line["tone"])
+			star.fleet_moons.dim = star.fleet_health.dim()
+			star.fleet.unreachable_s = star.fleet_poll.failing_for() if star.fleet_health.out else 0.0
+	var tones := _system_tones()
+	if tones != _tones_shown:
+		_tones_shown = tones
+		hud.set_systems(_system_titles(), current, tones)
 	if fleet_panel:
 		fleet_panel.show_outage(fleet_poll.failing_for() if fleet_poll and system.feed.shown() else 0.0)
 

@@ -43,11 +43,31 @@ round as the node planner's do, one or two of them at rest at a time. Under it s
 system: its name and a mark for each feed it waits for, `API` (the event stream up and a first
 answer of the polls) and `FLT` (the fleet feed's first document). A mark is a hollow box with a
 bar stepping across it while the feed connects, a green box with a tick once its data is in, and
-a red box with a cross when it cannot be reached, with the reason beside the row. When every
-feed has had data the screen fades to the live view; with a feed that fails it stays, and a
-click or Escape puts it away. A fleet feed that was only probed for and is not there is not
-waited for. `--file` and `--demo` wait for nothing, so the screen fades at once. On a still
-screen (`--calm`) the rings stand and the screen goes without a fade.
+a red box with a cross when it cannot be reached, with the reason beside the row. The screen
+never waits for every feed: it fades to the live view when every feed has had data, or a second
+after the first one had some, or after `--startup-wait` seconds (4 unless told) when nothing
+answers at all; a click or Escape puts it away sooner. A fleet feed that was only probed for
+and is not there is not waited for. `--file` and `--demo` wait for nothing, so the screen fades
+at once. On a still screen (`--calm`) the rings stand and the screen goes without a fade.
+
+### Links that are down
+
+A link that is down never holds the console up and never hides a cluster that answers. A
+connection refused, a port that takes the connection and drops it (a tunnel with nothing behind
+it) and a proxy's `502` are all the same thing: the link is down. With several clusters the
+console starts on the first one that answered when the one it would stand on is down. A cluster
+that is down shows a red pip on the title card, `NO SIGNAL` on the card's link row and under its
+sun, and goes dim; a fleet feed that stopped answering dims its moons and tiles and the card's
+`feed` row counts `feed down Ns`. What is on screen of a link that is down is its last answer,
+shown as old, never as live.
+
+Every link (the API's polls, the event stream, the fleet feed, the control server, the
+operator's events) is tried again in the background, each after a pause that doubles with every
+failure up to 30 s, so a dead port costs a handful of connections a minute. When one link of a
+cluster answers again the others of that cluster are tried at once, so a cluster that comes
+back joins the running console whole within moments, with no restart; a cluster that was down
+at the start has its token checked when its server first answers. The same when a link drops
+while the console runs. Each cluster stands by itself: none waits for another.
 
 Godot's own boot splash is the same logo (`src/splash.png`) on the same colour.
 
@@ -87,6 +107,7 @@ come from `icons/gradjoeng-small.svg`, the same drawing with heavier rings.
 | `--operator NAME` | | Who sits at this console: sent as `by` with a request for the server's machine and its cancellation (plain letters, digits, `. _ @ -` and spaces, at most 40 characters). Nothing is sent without it. |
 | `--hide-private-names` | off | Show only the names of public projects and caches when `--url` is present. |
 | `--poll SECONDS` | `5` | Interval for worker load and network polling |
+| `--startup-wait SECONDS` | `4` | How long the [startup screen](#startup-screen) waits for a first answer of any feed before the console starts without one, from `0` (at once) to `60`. A feed that is down then joins the running console when it answers; see [Links that are down](#links-that-are-down). |
 | `--speed SPEED` | `1` | Replay speed of `--file` |
 | `--screen-fx N` | `0.4` | How much the screen moves by itself, from `0` (a still screen) to `1`: the lens's tears, its rows' wobble and its grain, and the camera's shake. The tears come in bursts of a fifth of a second, when the link's state changes or the stream is heavy, at most one in ten seconds; they are not held for as long as the link is slow or busy. The lens's still parts (the curve, the fringe, the vignette, the scan lines) stay. |
 | `--view-only` | off | Nothing of a control server: none is asked, the controls panel and its key `c` are not offered, and nothing about a control server is shown. Without the flag, a control server that has never answered since the start shows as one dim line on the panel (`view only: no control server`); errors, addresses and counts of seconds are for a server that did answer and then went away. |

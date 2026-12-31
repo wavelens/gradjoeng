@@ -76,6 +76,14 @@ func failure() -> String:
 	return str(_failures.get(KEY, ""))
 
 
+## The link is known to answer again (LinkWatch): a poll waiting out a failure's pause asks now.
+func retry_now() -> void:
+	if absent or not _guard.failing():
+		return
+	_guard.release()
+	poll()
+
+
 func poll() -> void:
 	_request(KEY, Fleet.lean_url(_url) + ("&have=" + _digest if _digest and _last else ""))
 

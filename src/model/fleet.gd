@@ -185,6 +185,9 @@ var stale := false
 var stale_s := 0.0
 var stale_since := ""
 var last_error := ""
+## Seconds the console's own link to the feed has been out (FleetHealth.observe_link; 0 while
+## the feed answers): what is held is then the last answer, shown as stale.
+var unreachable_s := 0.0
 var received := 0.0
 ## jobs_on's index (host name -> its running jobs) and the host and job counts it was built for;
 ## groups() and the host count it was built for.

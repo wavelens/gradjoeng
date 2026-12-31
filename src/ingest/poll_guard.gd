@@ -124,3 +124,15 @@ func retry_in(now: float) -> float:
 
 func pause_of(key: Variant) -> float:
 	return _pause.get(key, 0.0)
+
+
+## The link is known to answer again: the keys waiting out a failure's pause may try now. What
+## each key's next failure would wait is kept, so a key that fails again waits longer still.
+func release() -> void:
+	for key in _pause:
+		_held_until.erase(key)
+
+
+## Whether a key is waiting out a failure's pause.
+func failing() -> bool:
+	return _failing_since >= 0.0

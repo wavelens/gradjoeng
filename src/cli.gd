@@ -5,7 +5,7 @@
 class_name Cli
 extends RefCounted
 
-const USAGE := "usage: gradjoeng (--file FILE | --url URL | --demo [federation] [--demo-seed N] [--demo-speed SPEED] | --splash [TEXT]) [--token-file FILE | --token TOKEN] [--hide-private-names] [--dispatch-key-file FILE] [--operator NAME] [--screen-fx 0..1 | --calm] [--solver-dial plane|facing] [--font-width narrow|regular] [--font-dir DIR] [--music-dir DIR] [--comets N] [--sky classic|indigo|violet|teal|ember|amber|emerald|silver|plain] [--sky-color RRGGBB] [--sky-accent RRGGBB] [--sky-hue -1..1] [--sky-nebula 0..2] [--sky-band 0..2] [--sky-stars 0..2] [--sky-star-light 0..2] [--sky-twinkle 0..1] [--view-only] [--poll SECONDS] [--fleet-url URL] [--fleet-poll SECONDS] [--control-url URL] [--control-poll SECONDS] [--events-url URL] [--url URL [--token-file FILE | --token TOKEN] [...]]... [--speed SPEED] [--size WIDTHxHEIGHT] [--banner DECT] [--window windowed|maximized|fullscreen | --fullscreen] [--flat|--tree] [--no-saved-settings] [--print-settings] [--settings-file FILE]"
+const USAGE := "usage: gradjoeng (--file FILE | --url URL | --demo [federation] [--demo-seed N] [--demo-speed SPEED] | --splash [TEXT]) [--token-file FILE | --token TOKEN] [--hide-private-names] [--dispatch-key-file FILE] [--operator NAME] [--screen-fx 0..1 | --calm] [--solver-dial plane|facing] [--font-width narrow|regular] [--font-dir DIR] [--music-dir DIR] [--comets N] [--sky classic|indigo|violet|teal|ember|amber|emerald|silver|plain] [--sky-color RRGGBB] [--sky-accent RRGGBB] [--sky-hue -1..1] [--sky-nebula 0..2] [--sky-band 0..2] [--sky-stars 0..2] [--sky-star-light 0..2] [--sky-twinkle 0..1] [--view-only] [--poll SECONDS] [--startup-wait SECONDS] [--fleet-url URL] [--fleet-poll SECONDS] [--control-url URL] [--control-poll SECONDS] [--events-url URL] [--url URL [--token-file FILE | --token TOKEN] [...]]... [--speed SPEED] [--size WIDTHxHEIGHT] [--banner DECT] [--window windowed|maximized|fullscreen | --fullscreen] [--flat|--tree] [--no-saved-settings] [--print-settings] [--settings-file FILE]"
 ## The feeds a bridge serves beside the Gradient API, under the one `--url`, unless given on their own.
 const FLEET_PATH := "/fleet"
 const CONTROL_PATH := "/control"
@@ -59,6 +59,9 @@ var sky_given: Array = []
 var sky := SkyLook.new()
 ## Nothing of a control server: none is asked, and the controls panel is not offered.
 var view_only := false
+## `--startup-wait`: seconds the startup screen waits for a first answer of any feed before the
+## console starts without one (0 starts at once); a feed that is down joins when it answers.
+var startup_wait := Startup.WAIT
 ## `--operator`: who sits at this console, sent as `by` with a request for the server's machine
 ## and its cancellation (Cli.clean_operator: plain letters, digits, . _ @ - and single spaces,
 ## at most OPERATOR_MOST characters); "" sends none.
@@ -336,6 +339,10 @@ func _assign(flag: String, value: String, pair: Connection) -> void:
 				error = "--comets needs a number from 1 to %d" % int(COMETS_MOST)
 		"--poll":
 			pair.poll = _read_positive_number(flag, value)
+		"--startup-wait":
+			startup_wait = value.to_float()
+			if not value.is_valid_float() or not is_finite(startup_wait) or startup_wait < 0.0 or startup_wait > Startup.WAIT_MOST:
+				error = "--startup-wait needs a number of seconds from 0 to %d" % int(Startup.WAIT_MOST)
 		"--banner":
 			banner = true
 			dect = value
