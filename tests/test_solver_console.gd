@@ -502,3 +502,19 @@ func test_one_reticle_is_one_block_and_a_reticle_that_leaves_takes_its_block_wit
 	var revision := console.revision
 	console.aim([] as Array[Dictionary])
 	check(console.revision > revision and screen(console, "TGT")["pages"].back()["kind"] == "card", "the reticle gone: the screen is made again, without the block")
+
+
+func test_a_changed_things_mark_stands_clear_of_its_letters_and_of_the_next_columns() -> void:
+	var letters := func(text: String) -> float: return text.length() * 4.0
+	for unit in [1.0, 0.9, 0.72, 0.5]:
+		var figure := Rect2(40.0, 20.0, letters.call("1>1"), 9.0)
+		var mark := SolverConsolePanel.mark_box(figure, unit)
+		check(mark.position.x >= figure.end.x + 2.0 - 0.001 and not mark.intersects(figure), "two pixels clear of the figure's own bounds")
+		check(mark.end.x <= figure.end.x + SolverConsolePanel.COLUMN_GAP - 2.0 + 0.001, "and two clear of the column after it, which starts a gap further on")
+		check(mark.end.x <= figure.end.x + SolverConsolePanel.GUTTER + 0.001, "inside the screen's gutter for the last column and for a row")
+		check(mark.position.y >= figure.position.y and mark.end.y <= figure.end.y, "beside the figure, not over the row above")
+	var layout: Dictionary = SolverConsolePanel.column_places([["", "ACT", "WRT", "NODES"], ["X86", "1", "1", "126>131"]], 95.0, letters, SolverConsolePanel.COLUMN_GAP)
+	var rights: Array = Array(layout["rights"])
+	for column in range(1, 3):
+		check(rights[column + 1] - letters.call(["", "ACT", "WRT", "NODES"][column + 1]) - rights[column] >= SolverConsolePanel.COLUMN_GAP - 0.001, "the gap is kept between two columns")
+	check(SolverConsolePanel.GUTTER >= SolverConsolePanel.MARK_CLEAR + SolverConsolePanel.MARK.x + 2.0, "the gutter holds a mark with room to spare")

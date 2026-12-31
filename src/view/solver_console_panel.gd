@@ -52,7 +52,13 @@ static var narrow: float:
 ## How long the reticle's marks at a screen's edges are on a page of rows and figures.
 const EDGE_MARK := 4.0
 ## The least room between two columns of a table.
-const COLUMN_GAP := 4.0
+const COLUMN_GAP := 6.0
+## The room at a screen's right edge and at the left of a line of text that is kept free of
+## text: a changed thing's mark and a new line's bar stand there, clear of the letters.
+const GUTTER := 6.0
+## How far a changed thing's mark stands from the thing, and its size.
+const MARK_CLEAR := 2.0
+const MARK := Vector2(2.0, 4.0)
 const INK := Color("d0f0f9")
 const DARK := Color(0.035, 0.04, 0.06)
 const BEZEL_FILL := Color(0.02, 0.02, 0.06, 0.9)
@@ -225,7 +231,7 @@ func _draw() -> void:
 			draw_rect(chip, field)
 			_text(label, chip.position + Vector2(0.0, 9.5), chip.size.x, Color(ink, 0.35 if screen["state"] == "dark" else 1.0), LABEL, true, HORIZONTAL_ALIGNMENT_CENTER)
 			if not now["changed"].is_empty():
-				_mark(chip.grow(-2.0), Color.WHITE)
+				draw_rect(Rect2(_px(chip.position + Vector2(1.0, 1.0)), MARK * stroke()), Color.WHITE)
 			continue
 		if flash:
 			ink = field
@@ -243,7 +249,7 @@ func _draw() -> void:
 		_page(rect, label, screen["pages"][now["page"]], ink, field, screen["state"] == "warn" and not flash)
 		var pointer := Color.WHITE if not flash else ink
 		for place_index in mini(now["marked"], now["changed"].size()):
-			if _spots.has(now["changed"][place_index]):
+			if _spots.has(now["changed"][place_index]) and not str(now["changed"][place_index]).begins_with("l"):  # a new line's mark is its bar
 				_mark(_spots[now["changed"][place_index]], pointer)
 		if _spots.has(_active):
 			_reticle(rect, _spots[_active], pointer, screen["pages"][now["page"]]["kind"] in ["plot", "scatter", "grid"])
@@ -260,10 +266,18 @@ func _spot(place: String, box: Rect2, color: Color) -> Color:
 	return color
 
 
-## The corner mark of a changed thing: a small solid corner at its top right.
+## Where the mark of a changed thing stands: a short upright stroke MARK_CLEAR to the right of
+## the thing's own bounds (`box`: a figure's measured width, a row's, a point's), at its top,
+## on the window's pixels (`unit`: a stroke's width): clear of the thing's letters, and, in a
+## table, of the next column's, which starts COLUMN_GAP further on.
+static func mark_box(box: Rect2, unit: float) -> Rect2:
+	return Rect2(Vector2(box.end.x + MARK_CLEAR, box.position.y), MARK * unit)
+
+
+## The mark of a changed thing (mark_box), in one flat tone.
 func _mark(box: Rect2, color: Color) -> void:
-	var corner := Vector2(box.end.x + 1.0, box.position.y - 1.0)
-	draw_colored_polygon(PackedVector2Array([corner, corner + Vector2(-4.0, 0.0), corner + Vector2(0.0, 4.0)]), color)
+	var at := mark_box(box, stroke())
+	draw_rect(Rect2(_px(at.position), at.size), color)
 
 
 ## The reticle on `box` inside the screen `rect`: a bracket at each of the box's corners and
@@ -331,7 +345,7 @@ static func clip(text: String, width: float, measure: Callable) -> String:
 
 
 func _page(rect: Rect2, label: String, page: Dictionary, ink: Color, field: Color, bound: bool) -> void:
-	var inner := rect.grow(-3.0)
+	var inner := Rect2(rect.position + Vector2(3.0, 3.0), rect.size - Vector2(3.0 + GUTTER, 6.0))
 	if page["kind"] == "card":
 		_card(rect, label, page, ink)
 		return
@@ -684,7 +698,7 @@ func _target(body: Rect2, page: Dictionary, ink: Color, bound: bool) -> void:
 			if not part.is_empty():
 				facts += (" " if not facts.is_empty() else "") + part
 		_text(clip(facts, body.size.x - pips - COLUMN_GAP, func(text: String) -> float: return wide(text, TEXT - 1)), Vector2(body.position.x, top + 18.0), -1.0, ink, TEXT - 1)
-		_round(Rect2(body.position.x, top + 21.0, body.size.x, 4.0), int(row["index"]), int(row["count"]), ink)
+		_round(Rect2(body.position.x, top + 23.0, body.size.x, 4.0), int(row["index"]), int(row["count"]), ink)
 
 
 ## The whole pixel of the window nearest to `at` (a place inside the console).
@@ -750,7 +764,7 @@ func _brackets(box: Rect2, color: Color, arm: float) -> void:
 ## fit; a line said since the last plan has a bar in the margin (out for the blinks of its turn).
 func _lines(body: Rect2, page: Dictionary, ink: Color, bound: bool) -> void:
 	var size_px := TEXT - 1
-	var left := body.position.x + 4.0
+	var left := body.position.x + GUTTER
 	var columns := maxi(int(floorf((body.end.x - left) / wide("M", size_px))), 8)
 	var y := body.position.y + size_px
 	var lines: Array = page["lines"]
