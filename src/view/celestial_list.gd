@@ -16,7 +16,9 @@ extends PanelContainer
 ## the first row, or a click on the line): the same keys move there, Enter arms a type and
 ## Enter again asks the owner to send the request, Del asks to cancel a pending one, Down past
 ## the last type (or typing a filter) goes back to the bodies. The rows share the height the
-## window leaves: the bodies keep BODY_ROWS at the least, the types TYPE_ROWS.
+## window leaves: the bodies keep BODY_ROWS at the least, the types TYPE_ROWS at the most.
+## A body that runs on a machine wears its type's chip before its kind in its row, the chip its
+## plate wears and the legend explains; typing a type, a family or its word keeps those rows.
 
 signal selected(kind: String, id: String, name: String)
 signal closed
@@ -37,7 +39,7 @@ const ROWS := 26
 ## The least rows the bodies keep, and the types of the dispatch server (the most, the least).
 const BODY_ROWS := 4
 const TYPE_ROWS := 8
-const TYPE_ROWS_LEAST := 3
+const TYPE_ROWS_LEAST := 1
 const BODIES := "bodies"
 const DISPATCH := "dispatch"
 ## Seconds between two listings while nothing the operator did asks for one sooner.
@@ -220,7 +222,7 @@ func refresh(world: World, moons: FleetMoons, now: float = -1.0) -> void:
 	_dirty = false
 	if now >= 0.0:
 		_refreshed_at = now
-	listing = Celestials.list(world, moons, model.query, queues)
+	listing = Celestials.list(world, moons, model.query, queues, machines_of())
 	var count := listing.rows.size()
 	model.clamp_cursor(count)
 	_refresh_machines()
@@ -229,7 +231,7 @@ func refresh(world: World, moons: FleetMoons, now: float = -1.0) -> void:
 	var shown: Array[Dictionary] = []
 	for at in range(_first, mini(_first + _body_rows, count)):
 		var entry := listing.rows[at]
-		shown.append({"kind": entry.kind, "color": entry.color, "cells": [entry.label, Celestials.short_name(entry.kind, entry.name), entry.state, entry.detail]})
+		shown.append({"kind": entry.kind, "color": entry.color, "chip": entry.chip(), "cells": [entry.label, Celestials.short_name(entry.kind, entry.name), entry.state, entry.detail]})
 	rows.set_rows(shown, model.cursor - _first if zone == BODIES else -1)
 	var notes := PackedStringArray()
 	if listing.hidden_builds > 0:
@@ -238,6 +240,19 @@ func refresh(world: World, moons: FleetMoons, now: float = -1.0) -> void:
 		notes.append("builds appear once you type a filter")
 	note_label.text = "\n".join(notes)
 	note_label.visible = not notes.is_empty()
+
+
+## The instance type of every body that runs on a machine the feed names (Celestials.list's
+## `machines`): the bodies' plates and the server's own machine.
+func machines_of() -> Dictionary:
+	var result := {}
+	for row in plates:
+		var type := str(row["plate"].get("type", ""))
+		if type and row["kind"] in ["worker", "moon"]:
+			result[Celestials.machine_key(row["kind"], row["id"])] = {"type": type, "vcpu": row["plate"].get("vcpu", 0)}
+	if has_dispatch():
+		result[Celestials.machine_key("sun", "")] = {"type": desk.dispatch.instance_type, "vcpu": desk.dispatch.vcpu}
+	return result
 
 
 ## The section on machines for this refresh, and how the rows share the height: the server's

@@ -6,9 +6,10 @@ class_name Celestials
 extends RefCounted
 ## Every selectable body as a list: the server, the Gradient workers, the fleet moons, the
 ## evaluations, the caches, the substituter beacons and, behind a filter so thousands of dots do
-## not flood it, the builds. One row per body: kind, name, state, a one-line detail. A query of
-## words narrows the list (every word must appear in the row; `kind:moon` keeps one kind), and a
-## cursor walks it. Pure, no nodes.
+## not flood it, the builds. One row per body: kind, name, state, a one-line detail, and the
+## instance type of a body that runs on a machine the feed names. A query of words narrows the
+## list (every word must appear in the row, its type and its type family's word among it;
+## `kind:moon` keeps one kind), and a cursor walks it. Pure, no nodes.
 
 ## Kinds in the order the list shows them.
 const KINDS := ["sun", "worker", "exec", "moon", "evaluation", "queue", "ship", "cache", "beacon", "build"]
@@ -36,12 +37,22 @@ class Entry:
 	var role := ""
 	## The body's colour in the view (its state's, its pool's, its kind's).
 	var color := Color.WHITE
+	## The instance type the body runs on ("" when the feed names none) and its vcpus (0 unknown).
+	var machine := ""
+	var vcpu := 0
 
 	func row() -> PackedStringArray:
 		return PackedStringArray([kind, name, state, detail])
 
 	func haystack() -> String:
-		return ("%s %s %s %s %s" % [kind, label, name, state, detail]).to_lower()
+		var text := "%s %s %s %s %s" % [kind, label, name, state, detail]
+		if machine:
+			text += " %s %s %s" % [machine, WorkerFacts.short_type(machine), MachineTypes.family_word(machine)]
+		return text.to_lower()
+
+	## The chip the body's plate wears: {tone, size_class}; {} without a type.
+	func chip() -> Dictionary:
+		return {"tone": MachineTypes.tone(machine), "size_class": MachineTypes.size_class(machine, vcpu)} if machine else {}
 
 
 ## The listing: the rows that match the query in kind order, and how many builds the cap hid.
@@ -124,12 +135,21 @@ static func entries(world: World, moons: FleetMoons, with_builds: bool, queues: 
 	return result
 
 
+## The key of a body in `machines` (list()).
+static func machine_key(kind: String, id: String) -> String:
+	return kind if kind == "sun" else "%s/%s" % [kind, id]
+
+
 ## The rows for the query: builds join only while a query narrows them, at most BUILD_CAP.
-static func list(world: World, moons: FleetMoons, query_: String, queues: Array = []) -> Listing:
+## `machines` names the instance type of the bodies that run on one: machine_key -> {type, vcpu}.
+static func list(world: World, moons: FleetMoons, query_: String, queues: Array = [], machines: Dictionary = {}) -> Listing:
 	var listing := Listing.new()
 	var words := words_of(query_)
 	var with_builds := not words.is_empty()
 	for entry in entries(world, moons, with_builds, queues):
+		var on: Dictionary = machines.get(machine_key(entry.kind, entry.id), {}) if not machines.is_empty() else {}
+		entry.machine = str(on.get("type", ""))
+		entry.vcpu = int(on.get("vcpu", 0))
 		if not matches(entry, words):
 			continue
 		if entry.kind == "build":

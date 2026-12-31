@@ -127,3 +127,30 @@ func test_the_list_is_due_when_asked_or_every_half_second_and_the_grid_redraws_o
 	equal(ListRows.cut("abc", 0), "")
 	grid.free()
 	panel.free()
+
+
+func test_a_body_on_a_machine_wears_its_types_chip_in_its_row_and_is_found_by_it() -> void:
+	var panel := CelestialList.new()
+	var parts := fixtures()
+	panel.refresh(parts[0], parts[1])
+	check(panel.rows.rows.all(func(row: Dictionary) -> bool: return row["chip"].is_empty()), "no feed names a type: no chip, the cell stays empty")
+	var worker_id: String = panel.listing.rows[1].id
+	panel.plates = [{"kind": "worker", "id": worker_id, "plate": {"type": "m8i.xlarge", "vcpu": 4}}, {"kind": "moon", "id": "arm-0", "plate": {"type": "r8g.metal", "vcpu": 96}},
+		{"kind": "federation", "id": "f1", "plate": {"type": "c8i.large", "vcpu": 2}}, {"kind": "moon", "id": "gone", "plate": {"type": ""}}]
+	var desk := DispatchDesk.new()
+	desk.observe(Dispatch.parse({"instance_type": "c8i.2xlarge", "vcpu": 8}), 0, 0.0)
+	panel.desk = desk
+	equal(panel.machines_of(), {"worker/" + worker_id: {"type": "m8i.xlarge", "vcpu": 4}, "moon/arm-0": {"type": "r8g.metal", "vcpu": 96}, "sun": {"type": "c8i.2xlarge", "vcpu": 8}})
+	panel.refresh(parts[0], parts[1])
+	equal(panel.rows.rows.map(func(row: Dictionary) -> Dictionary: return row["chip"]).slice(0, 4),
+		[{"tone": MachineTypes.tone("c8i.2xlarge"), "size_class": 1}, {"tone": MachineTypes.tone("m8i.xlarge"), "size_class": 1}, {"tone": MachineTypes.tone("r8g.metal"), "size_class": 4}, {}], "the server, a worker and a host wear theirs; a host without a type none")
+	equal(shown(panel).size(), 7, "the rows' text is as it was")
+	var before := ListRows.signature_of(panel.rows.rows, 0)
+	panel.plates = []
+	panel.refresh(parts[0], parts[1])
+	check(ListRows.signature_of(panel.rows.rows, 0) != before, "a chip that goes is a change of the grid")
+	var machines := {"sun": {"type": "c8i.2xlarge", "vcpu": 8}, "worker/" + worker_id: {"type": "m8i.xlarge"}, "moon/arm-0": {"type": "r8g.metal"}}
+	var kinds := func(query: String) -> Array: return Array(Celestials.list(parts[0], parts[1], query, [], machines).rows.map(func(entry: Celestials.Entry) -> String: return entry.kind))
+	equal([kinds.call("m8i"), kinds.call("r8g.metal"), kinds.call("compute"), kinds.call("arm memory"), kinds.call("c8i.2xl"), kinds.call("kind:moon metal")], [["worker"], ["moon"], ["sun"], ["moon"], ["sun"], ["moon"]], "a type, a family, its word or the short type keeps the rows of that type")
+	equal(Celestials.list(parts[0], parts[1], "m8i").rows.size(), 0, "without machines nothing matches a type")
+	panel.free()
