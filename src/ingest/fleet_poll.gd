@@ -71,6 +71,11 @@ func failing_for() -> float:
 	return _guard.failing_for(ApiSource.now())
 
 
+## Why the feed's own document fails now ("" while it answers).
+func failure() -> String:
+	return str(_failures.get(KEY, ""))
+
+
 func poll() -> void:
 	_request(KEY, Fleet.lean_url(_url) + ("&have=" + _digest if _digest and _last else ""))
 

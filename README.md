@@ -36,13 +36,31 @@ nix run . -- --demo
 nix run .#gradjoeng -- --file events/1.log
 ```
 
+## Startup screen
+
+From its first frame the console shows the logo on the dark sky colour, its three rings clicking
+round as the node planner's do, one or two of them at rest at a time. Under it stands a row a
+system: its name and a mark for each feed it waits for, `API` (the event stream up and a first
+answer of the polls) and `FLT` (the fleet feed's first document). A mark is a hollow box with a
+bar stepping across it while the feed connects, a green box with a tick once its data is in, and
+a red box with a cross when it cannot be reached, with the reason beside the row. When every
+feed has had data the screen fades to the live view; with a feed that fails it stays, and a
+click or Escape puts it away. A fleet feed that was only probed for and is not there is not
+waited for. `--file` and `--demo` wait for nothing, so the screen fades at once. On a still
+screen (`--calm`) the rings stand and the screen goes without a fade.
+
+Godot's own boot splash is the same logo (`src/splash.png`) on the same colour.
+
+`--splash [TEXT]` shows only this screen, for as long as the process lives.
+
 ## App picker
 
 On Linux the package ships a desktop entry and its icon (`share/applications/gradjoeng.desktop`,
 `share/icons/hicolor`), so after `nix profile install .` the desktop's app picker lists Gradjöng.
 The entry starts the program with no arguments; a launcher with your own `--url` and
 `--token-file` is a desktop entry of your own whose `Exec` names them (`Icon=gradjoeng` finds
-the same icon).
+the same icon). The entry's `StartupWMClass` is `org.godotengine.Godot`, the id Godot gives
+every project's window on Wayland, so the dock shows this entry's icon for the running window.
 
 On macOS the `release` package holds `Applications/gradjoeng.app` with the same icon, but a Nix
 profile is not a place Launchpad or Spotlight look: copy or alias the bundle into `~/Applications`
@@ -59,6 +77,7 @@ come from `icons/gradjoeng-small.svg`, the same drawing with heavier rings.
 | `--file FILE` | | Event log to replay; exclusive with `--url` and `--demo` |
 | `--demo` | off | The built-in scene instead of a server or a replay; exclusive with `--file`, `--url` and the feed flags; see [Demo](#demo) |
 | `--demo federation` | off | The built-in scene with a federation on its fleet: every host runs an instance of its own; see [Federation](#federation) |
+| `--splash [TEXT]` | off | Only the [startup screen](#startup-screen), in a window of its own, with `TEXT` as one short line under the logo: no source is opened and no server asked. For a launcher that has something to wait for before the console can start. |
 | `--demo-seed N` | `0` | The scene's seed: the same seed plays the same scene |
 | `--demo-speed SPEED` | `1` | How fast the scene runs against the clock |
 | `--url URL` | | Gradient instance to stream events from; through a bridge that serves the fleet feed, the control server and the event feed beside the Gradient API, this one URL is enough: they default to `<url>/fleet`, `<url>/control` and `<url>/events`. Repeatable: every further `--url` starts another connection, and the token, poll and feed flags typed after it belong to that one (see [Star systems](#star-systems)) |

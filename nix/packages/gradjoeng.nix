@@ -72,6 +72,9 @@ stdenvNoCC.mkDerivation {
       categories = [ "Development" ];
       keywords = [ "gradient" "ci" "nix" "builds" ];
       terminal = false;
+      # the id Godot gives its windows on Wayland, the same for every project: the desktop
+      # ties the window to this entry (its name, its icon) by it
+      startupWMClass = "org.godotengine.Godot";
     })
   ];
 

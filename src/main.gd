@@ -69,6 +69,8 @@ var queue_bodies: QueueBodies:
 	get:
 		return system.queue_bodies
 var hud: Hud
+## The startup screen, over everything until every feed has had data (freed after).
+var startup: StartupScreen
 var metrics: MetricsPoll:
 	get:
 		return system.metrics
@@ -231,6 +233,9 @@ func _ready() -> void:
 	get_window().size = options.size
 	if options.fullscreen:
 		get_window().mode = Window.MODE_FULLSCREEN
+	if options.splash:
+		_show_splash(options)
+		return
 	rig = CameraRig.new()
 	hud = Hud.new(options.banner, options.dect)
 	hud.feeds_requested.connect(_toggle_feeds)
@@ -350,6 +355,21 @@ func _ready() -> void:
 			_open_demo(options, star)
 	_apply_system_ui()
 	_apply_visibility()
+	startup = StartupScreen.cover(self, systems)
+
+
+## `--splash`: the startup screen alone, with the line given; nothing else is built or asked.
+func _show_splash(options: Cli) -> void:
+	Fonts.width = options.font_width
+	Fonts.directory = options.font_dir
+	Fonts.reset()
+	Calm.on = options.screen_fx <= 0.0
+	set_process(false)
+	set_process_unhandled_input(false)
+	startup = StartupScreen.new()
+	startup.only = true
+	startup.note = options.splash_note
+	add_child(startup)
 
 
 ## A star system joins the galaxy (the first at the origin).

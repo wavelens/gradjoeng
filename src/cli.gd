@@ -5,7 +5,7 @@
 class_name Cli
 extends RefCounted
 
-const USAGE := "usage: gradjoeng (--file FILE | --url URL | --demo [federation] [--demo-seed N] [--demo-speed SPEED]) [--token-file FILE | --token TOKEN] [--hide-private-names] [--dispatch-key-file FILE] [--operator NAME] [--screen-fx 0..1 | --calm] [--solver-dial plane|facing] [--font-width narrow|regular] [--font-dir DIR] [--comets N] [--sky classic|indigo|violet|teal|ember|amber|emerald|silver|plain] [--sky-color RRGGBB] [--sky-accent RRGGBB] [--sky-hue -1..1] [--sky-nebula 0..2] [--sky-band 0..2] [--sky-stars 0..2] [--sky-star-light 0..2] [--sky-twinkle 0..1] [--view-only] [--poll SECONDS] [--fleet-url URL] [--fleet-poll SECONDS] [--control-url URL] [--control-poll SECONDS] [--events-url URL] [--url URL [--token-file FILE | --token TOKEN] [...]]... [--speed SPEED] [--size WIDTHxHEIGHT] [--banner DECT] [--fullscreen] [--flat|--tree]"
+const USAGE := "usage: gradjoeng (--file FILE | --url URL | --demo [federation] [--demo-seed N] [--demo-speed SPEED] | --splash [TEXT]) [--token-file FILE | --token TOKEN] [--hide-private-names] [--dispatch-key-file FILE] [--operator NAME] [--screen-fx 0..1 | --calm] [--solver-dial plane|facing] [--font-width narrow|regular] [--font-dir DIR] [--comets N] [--sky classic|indigo|violet|teal|ember|amber|emerald|silver|plain] [--sky-color RRGGBB] [--sky-accent RRGGBB] [--sky-hue -1..1] [--sky-nebula 0..2] [--sky-band 0..2] [--sky-stars 0..2] [--sky-star-light 0..2] [--sky-twinkle 0..1] [--view-only] [--poll SECONDS] [--fleet-url URL] [--fleet-poll SECONDS] [--control-url URL] [--control-poll SECONDS] [--events-url URL] [--url URL [--token-file FILE | --token TOKEN] [...]]... [--speed SPEED] [--size WIDTHxHEIGHT] [--banner DECT] [--fullscreen] [--flat|--tree]"
 ## The feeds a bridge serves beside the Gradient API, under the one `--url`, unless given on their own.
 const FLEET_PATH := "/fleet"
 const CONTROL_PATH := "/control"
@@ -21,6 +21,9 @@ var speed := 1.0
 var poll := 5.0
 var size := Vector2i(1280, 800)
 var fullscreen := false
+## `--splash [TEXT]`: only the startup screen, with one short line under the logo when given; no source, no server asked.
+var splash := false
+var splash_note := ""
 var banner := false
 var dect := ""
 var fleet_url := ""
@@ -177,6 +180,11 @@ static func parse(arguments: PackedStringArray) -> Cli:
 			options.screen_fx = 0.0
 			if not options._comets_given:
 				options.comets = 1.0
+		elif flag == "--splash":
+			options.splash = true
+			if index < arguments.size() and not arguments[index].begins_with("--"):
+				options.splash_note = arguments[index]
+				index += 1
 		elif flag == "--view-only":
 			options.view_only = true
 		elif flag == "--demo":
@@ -351,6 +359,8 @@ func _read_positive_number(flag: String, value: String) -> float:
 
 
 func _validate() -> String:
+	if splash:
+		return ""
 	if demo:
 		if file or pairs.size() > 1:
 			return "--demo is exclusive with --file and --url"

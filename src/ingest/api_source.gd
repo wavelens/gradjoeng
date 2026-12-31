@@ -62,6 +62,11 @@ func retry_in() -> float:
 	return _guard.retry_in(now())
 
 
+## Why a request fails now, in the words of its warning ("" while every path answers).
+func failure() -> String:
+	return "" if _failures.is_empty() else str(_failures.values()[0])
+
+
 func _fetch(path: String, headers: PackedStringArray, on_message: Callable) -> void:
 	var key := [path, headers.is_empty()]
 	if _guard.running(key) or _guard.held(key, now()):
