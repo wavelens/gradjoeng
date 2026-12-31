@@ -168,5 +168,7 @@ func test_the_panel_pulls_a_lever_on_the_finding_or_says_what_is_missing() -> vo
 	panel.escape()
 	check(not panel.desk.active())
 	panel.key(KEY_TAB)
+	equal(panel.tab, "inputs")
+	panel.key(KEY_3)
 	equal(panel.tab, "log")
 	panel.free()

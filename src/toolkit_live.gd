@@ -14,6 +14,10 @@ const EVERY := 0.5
 const DOCUMENT_EVERY := 4.0
 const ABSENT_FOR := 60.0
 const KEY := 33  # `!`, by its character: it sits on different keys
+const INPUTS_KEY := 35  # `#`: the planner's inputs
+## Seconds between reads of the planner's inputs while their page shows, and while it does not.
+const INPUTS_EVERY := 5.0
+const INPUTS_IDLE := 30.0
 
 var main: Node
 var panel: ResolvePanel
@@ -25,6 +29,8 @@ var _documents := {}
 var _ask_at := {}
 var _wired := {}
 var _demo := {}
+var _inputs := {}
+var _inputs_at := {}
 var _next := 0.0
 
 
@@ -37,7 +43,7 @@ func _init(p_main: Node = null) -> void:
 func attach() -> void:
 	panel = ResolvePanel.new()
 	mark = ResolveMark.new()
-	mark.pressed.connect(toggle)
+	mark.pressed.connect(toggle.bind(""))
 	panel.requested.connect(_on_requested)
 	mark.beside = main.music.button if main.get("music") != null else null
 	main.hud.add_child(panel)
@@ -46,11 +52,14 @@ func attach() -> void:
 	main.moon_overlay.shields.append(mark)
 
 
-## The panel's key and the mark.
-func toggle() -> void:
-	if panel.visible:
+## The panel's key and the mark; `tab` to open it on a page (and to turn to it when open).
+func toggle(tab: String = "") -> void:
+	if panel.visible and (tab.is_empty() or panel.tab == tab):
 		panel.close()
-	else:
+		return
+	if not tab.is_empty():
+		panel.tab = tab
+	if not panel.visible:
 		refresh()
 		panel.open()
 
@@ -87,6 +96,8 @@ func refresh() -> void:
 	panel.audit = document["audit"] if document.get("audit") is Array else []
 	panel.standing = document["standing"] if document.get("standing") is Array else []
 	panel.changes = document["changes"] if document.get("changes") is Array else []
+	_read_inputs(star)
+	panel.page.inputs = _inputs[star.index]
 	panel.focus = focus_of(star)
 	panel.candidates = candidates_of(star)
 	if star.demo:
@@ -188,7 +199,39 @@ func _read_document(star: StarSystem) -> void:
 		star.control_poll.read(ResolveDesk.DOCUMENT)
 
 
+## Reads the planner's inputs and their log when due; the demo's stand-in answers at once.
+func _read_inputs(star: StarSystem) -> void:
+	if not _inputs.has(star.index):
+		_inputs[star.index] = SolverInputs.new()
+	var inputs: SolverInputs = _inputs[star.index]
+	if star.demo:
+		var demo: DemoResolve = _demo[star.index]
+		inputs.update(demo.solver.document())
+		inputs.entries = demo.solver.entries
+		return
+	if star.control_poll == null:
+		inputs.update(null)
+		return
+	var now := Time.get_ticks_msec() / 1000.0
+	if now >= float(_inputs_at.get(star.index, 0.0)):
+		_inputs_at[star.index] = now + (INPUTS_EVERY if panel.visible and panel.tab == "inputs" else INPUTS_IDLE)
+		star.control_poll.read(SolverInputs.INPUTS)
+		if panel.visible and panel.tab == "inputs":
+			star.control_poll.read(SolverInputs.LOG)
+
+
 func _on_replied(path: String, ok: bool, answer: Dictionary, star: StarSystem) -> void:
+	if path == SolverInputs.INPUTS:
+		var inputs: SolverInputs = _inputs.get(star.index)
+		if inputs != null:
+			inputs.update(answer if ok else null)
+		if not ok and int(answer.get("http", 0)) in FleetPoll.GONE_CODES:
+			_inputs_at[star.index] = Time.get_ticks_msec() / 1000.0 + ABSENT_FOR
+		return
+	if path == SolverInputs.LOG:
+		if ok and answer.get("entries") is Array and _inputs.has(star.index):
+			_inputs[star.index].entries = answer["entries"]
+		return
 	if path == ResolveDesk.DOCUMENT:
 		if ok and answer.get("levers") is Array:
 			_documents[star.index] = answer
@@ -199,13 +242,19 @@ func _on_replied(path: String, ok: bool, answer: Dictionary, star: StarSystem) -
 		return
 	if star == main.system:
 		panel.answer(path, ok, answer)
-		_ask_at[star.index] = 0.0  # the log has a new line: read it now
+		if path != SolverInputs.DRY_RUN:
+			_ask_at[star.index] = 0.0  # the log has a new line: read it now
+			_inputs_at[star.index] = 0.0
 
 
 ## A request of the panel's desk goes to the shown system's control server, with the key.
 func _on_requested(path: String, body: Dictionary) -> void:
 	var star: StarSystem = main.system
 	if star.demo:
+		if path == SolverInputs.DRY_RUN:
+			var changes: Dictionary = body["changes"] if body.get("changes") is Dictionary else {}
+			panel.answer.call_deferred(path, true, _demo[star.index].solver.dry_run(changes, ApiSource.now()))
+			return
 		var reply: Dictionary = _demo[star.index].post(path, body, ApiSource.now())
 		panel.answer.call_deferred(path, reply["ok"], reply["answer"])
 	elif star.control_poll and not main.view_only:

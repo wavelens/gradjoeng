@@ -21,6 +21,8 @@ var changes := [
 	{"id": "server-41", "what": "server 0.9.3 -> 0.9.4", "at": 0.0, "by": "release", "rollback": {"registered": true, "proved_at": 0.0}},
 	{"id": "pool-arm-12", "what": "arm pool: 8 -> 16 vcpus", "at": 0.0, "by": "release", "rollback": {"registered": false, "proved_at": 0.0}},
 ]
+## The planner's inputs of the scene.
+var solver := DemoSolverInputs.new()
 var _tokens := {}
 var _seq := 0
 var _token := 0
@@ -30,6 +32,7 @@ func _init(now: float = 0.0) -> void:
 	changes[0]["at"] = now - 5400.0
 	changes[0]["rollback"]["proved_at"] = now - 5000.0
 	changes[1]["at"] = now - 86400.0
+	solver = DemoSolverInputs.new(now)
 
 
 ## `GET /control/resolve` at `clock` seconds of the scene, `now` on the wall.
@@ -73,6 +76,13 @@ func post(path: String, body: Dictionary, now: float) -> Dictionary:
 			if not lever.needs.is_empty() and name.is_empty():
 				return _refuse("pick a %s first" % lever.needs)
 			var undo: bool = body.get("undo") is bool and body["undo"]
+			if lever.id == SolverInputs.LEVER:
+				var wanted: Dictionary = body["changes"] if body.get("changes") is Dictionary else {}
+				var refused := solver.rejected(wanted)
+				if wanted.is_empty() or not refused.is_empty():
+					return _refuse("nothing to change" if wanted.is_empty() else "%s: %s" % [refused[0]["name"], refused[0]["why"]])
+				if int(body.get("expect_revision", solver.revision)) != solver.revision:
+					return _refuse("the inputs changed meanwhile: look again")
 			var answer := _preview(lever, name, body, undo)
 			if answer.has("error"):
 				return _refuse(str(answer["error"]))
@@ -94,6 +104,12 @@ func post(path: String, body: Dictionary, now: float) -> Dictionary:
 				return _refuse("the name typed is not %s" % preview.get("phrase", ""))
 			var key := "%s|%s" % [pulled.id, held["target"].get("id", "")]
 			var way_back := {}
+			if pulled.id == SolverInputs.LEVER:
+				var applied := solver.apply(held["body"]["changes"], str(body.get("by", "")), str(body.get("reason", "")), now)
+				var made := _log(now, str(body.get("by", "")), pulled.id, {"name": "%d inputs" % applied.size()}, str(body.get("reason", "")), "ok", "", {})
+				return {"ok": true, "answer": {"ok": true, "seq": made["seq"], "outcome": "ok", "lines": ["applied at the next plan"], "applied": applied}}
+			if pulled.id == SolverInputs.KILL:
+				solver.advisory(str(body.get("by", "")), str(body.get("reason", "")), now, held["undo"])
 			if held["undo"]:
 				standing.erase(key)
 			elif not pulled.undo.is_empty():
@@ -145,7 +161,8 @@ func _preview(lever: ResolveLevers.Lever, name: String, body: Dictionary, undo: 
 		"solver-kill-switch":
 			answer.merge({"will": ["the planner only advises", "the scalers get their own bounds back"], "runs": "planner advisory"}, true)
 		"solver-inputs":
-			answer.merge({"will": ["opens the planner's inputs"], "runs": "", "confirm": ResolveLevers.PRESS}, true)
+			var wanted: Dictionary = body["changes"] if body.get("changes") is Dictionary else {}
+			answer.merge({"will": ["%d inputs change at the next plan" % wanted.size()], "runs": "", "confirm": ResolveLevers.PRESS}, true)
 		"abort-evaluation":
 			answer.merge({"will": ["stops 31 running builds", "the evaluation ends as aborted"], "runs": "evaluation abort %s" % name, "loses": 31}, true)
 		"release-orphan-builds":

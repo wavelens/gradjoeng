@@ -605,7 +605,7 @@ anything opens a sheet and goes in four steps, none of which can be skipped:
    one with a way back, the target's name typed out for one without;
 4. the server's answer is shown, with the way back as a button where there is one.
 
-The second page (`tab`, `2`) is the log: what stands now (a pinned minimum, a held node), each
+The last page (`tab`, `3`) is the log: what stands now (a pinned minimum, a held node), each
 with the time it has left and its way back; what was pulled, when, by whom and why; and what
 is live on the instance, each change with whether a rollback is registered and proved for it
 (a change without one says `no rollback registered`, and no rollback is made up for it).
@@ -644,8 +644,54 @@ The control server's side of it:
 A refusal is `{error}` with a 4xx status. The lever ids are the ones in
 `src/model/resolve_levers.gd`.
 
+### Planner inputs
+
+`#` opens the resolve view on its second page (`tab`, `2`): the node planner's inputs, as the
+planner's server lists them. Each is a row: a mark for where its value comes from (a ring: its
+default; a disc: an override; a diamond: staged here and not applied), its name in two or
+three words, and its control by kind: a switch, chips, or a stepper whose track wears a notch
+at the default (a range of more than a few hundred runs on a logarithmic track). A small
+arrow at a row's end takes the input back to its default. The row under the cursor says at
+the foot what the input means, or who overrode it, when and why. Inputs somebody else owns
+(the node group, the cluster's scaler) stand beneath with their owner and cannot be changed.
+
+A change is only staged. The dry run at the right answers for what is staged, a moment after
+each change: for the pool and for the workers, the dollars an hour, the horizon (the seconds
+within which the planned nodes finish the work at hand) and the nodes of each type, a tile
+each (kept, added, released), as they are and as they would be. The planner has no estimate of
+a job's wait, so none is shown: the horizon and the nodes still to boot are what it knows.
+Nothing is applied before a reason is typed and enter is held; `ctrl+z` stages the undoing of
+this operator's own last change (it too is applied only on confirmation), `c` clears what is
+staged. Beneath the dry run stands the change log: what was changed, from what to what, by
+whom and why.
+
+In the head of the view, on every page, stands the planner's switch: `ACTING` or `ADVISORY`.
+A click on it (or `k`) opens the lever that turns every acting input off at once, so the
+planner only advises and the scalers get their own bounds back; from `ADVISORY` the same
+click is its way back.
+
+The control server's side of it (it passes the planner's own API on, and keeps its key):
+
+- `GET /control/solver/inputs`: `{revision, plan_every_secs, persisted, inputs}`; an input is
+  `{name, scope, group, meaning, unit, type, min, max, choices, value, default, source,
+  changed_by, changed_at, reason, live, owner}` with `type` one of `number`, `integer`,
+  `boolean`, `enum`, `source` `default` or `override`, and `group` one of `acting`,
+  `objective`, `budget`, `floor`, `pool`, `base`, `sizes`, `solver`. A change names an input
+  `name`, or `name@scope` for one that is per architecture.
+- `POST /control/solver/dry-run {changes}`: `{valid, rejected, based_on, now, would}`, `now`
+  and `would` each `{pool, workers}`, a plan `{rate_per_hour, horizon_secs, nodes,
+  unplaced_jobs, ceiling_binds, types: [{instance_type, existing, keep, add, release}]}`.
+  It changes nothing.
+- `GET /control/solver/log`: `{entries}`, newest first: `{revision, at, operator, reason,
+  kind, changes: [{name, scope, from, to, from_source}]}`.
+- An apply is the lever `solver-inputs` of the resolve view (`preview` with `changes` and
+  `expect_revision`, then `apply`), and the switch is the lever `solver-kill-switch`: both
+  carry the operator, the reason and the key, and both leave their line in the log.
+
+A server without these routes shows the page as wanting them, and the switch as unknown.
+
 `--demo` makes its incidents up (a worker holding builds, a pod that does not start, a store
-that fills) and answers the levers itself, as a server in `dry-run` would: every step can be
+that fills), lists a planner's inputs of its own with a toy plan behind the dry run, and answers the levers itself, as a server in `dry-run` would: every step can be
 walked through, the log fills, and nothing exists to be changed.
 
 ## Link outages

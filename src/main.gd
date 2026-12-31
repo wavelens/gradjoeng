@@ -787,8 +787,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		_escape()
 		get_viewport().set_input_as_handled()
 		return
-	if event.unicode == ToolkitLive.KEY and not celestial_list.visible:
-		toolkit.toggle()
+	if event.unicode in [ToolkitLive.KEY, ToolkitLive.INPUTS_KEY] and not celestial_list.visible:
+		toolkit.toggle("inputs" if event.unicode == ToolkitLive.INPUTS_KEY else "")
 		get_viewport().set_input_as_handled()
 		return
 	if event.unicode == COST_KEY and not celestial_list.visible:

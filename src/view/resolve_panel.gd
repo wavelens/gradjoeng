@@ -17,11 +17,14 @@ extends Control
 ## its answer shown. One that changes anything opens a sheet: a reason is typed, the server
 ## previews what it will do (its own words, what is lost, the way back, when it ends by
 ## itself), and only then is it confirmed: by a press, by enter held, or by typing the
-## target's name, as the lever asks. The second page is the log: what stands now (each with
+## target's name, as the lever asks. The last page is the log: what stands now (each with
 ## its way back and the time it has left), what was pulled and by whom, and what is live with
 ## whether a rollback is registered for it.
 ##
-## Keys: tab or 1-2 the pages, up and down pick a finding, left and right one of its levers,
+## Between them stands the page of the node planner's inputs (SolverInputsPage), and in the
+## head, on every page, the planner's switch: acting or advisory, one click from either.
+##
+## Keys: tab or 1-3 the pages, up and down pick a finding, left and right one of its levers,
 ## enter pulls it, esc leaves a sheet, esc or `!` closes. While it is closed the panel takes
 ## no key, click or wheel.
 
@@ -51,7 +54,8 @@ const GROUP_WORDS := {ResolveLevers.READ: "LOOK", ResolveLevers.REVERSIBLE: "WIT
 const TONES := {"": ACCENT, "warn": WARN, "bad": BAD, "good": LIT}
 const HINTS := "! close · tab page · ↑↓ finding · ←→ lever · ⏎ pull"
 const SHEET_HINTS := "esc back · ⏎ preview, then confirm · ctrl+←→ on · pgup pgdn value · ctrl+pgup pgdn minutes"
-const TABS := ["findings", "log"]
+const TABS := ["findings", "inputs", "log"]
+const INPUT_HINTS := "! close · tab page · ↑↓ input · ←→ change · ⌫ default · ⏎ reason, held ⏎ apply · ctrl+z undo mine · c clear · k advisory"
 const SHEET := Vector2(580.0, 292.0)
 const OUTCOMES := {"ok": LIT, "dry-run": WARN, "failed": BAD, "refused": BAD}
 
@@ -70,6 +74,7 @@ var feed_state := ""
 var title := ""
 var tab := "findings"
 var desk := ResolveDesk.new()
+var page := SolverInputsPage.new()
 ## The body the console has picked, for a lever pulled off the shelf: {kind, id, name}.
 var focus := {}
 ## The bodies a lever may be pulled on, by kind ({kind: [{kind, id, name}]}): the sheet's choice.
@@ -128,8 +133,12 @@ func close() -> void:
 		get_viewport().gui_release_focus()
 
 
-## Esc: a sheet is left, else the panel closes.
+## Esc: a sheet is left, else a step of the inputs' apply is taken back, else the panel closes.
 func escape() -> void:
+	if not desk.active() and tab == "inputs" and page.escape():
+		if is_inside_tree():
+			get_viewport().gui_release_focus()
+		return
 	if desk.active():
 		desk.cancel()
 		_edit.visible = false
@@ -210,6 +219,12 @@ func pull(lever: ResolveLevers.Lever, on: Dictionary = {}, undo: bool = false) -
 ## Enter: the lever under the cursor is pulled; in a sheet the reason goes for its preview,
 ## and a preview is confirmed where a press does that.
 func enter() -> void:
+	if not desk.active() and tab == "inputs":
+		page.enter(_edit.text)
+		if page.phase == SolverInputsPage.ARMED and is_inside_tree():
+			get_viewport().gui_release_focus()
+		_enter_fresh = false
+		return
 	match desk.stage:
 		ResolveDesk.IDLE:
 			var listed := offered()
@@ -226,6 +241,9 @@ func enter() -> void:
 
 ## The server's answer to a request of the desk's.
 func answer(path: String, ok: bool, body: Dictionary) -> void:
+	if page.awaits(path):
+		_send(page.answer(path, ok, body, str(seat.get("operator", ""))))
+		return
 	desk.answer(path, ok, body, ApiSource.now())
 	if desk.stage == ResolveDesk.READY:
 		_edit.text = ""
@@ -252,9 +270,27 @@ func _process(delta: float) -> void:
 		else:
 			_enter_fresh = false
 			desk.release()
+	elif not desk.active() and tab == "inputs" and page.phase == SolverInputsPage.ARMED:
+		if (_enter_fresh and Input.is_key_pressed(KEY_ENTER)) or _mouse_hold:
+			_send(page.hold(delta, str(seat.get("operator", ""))))
+		else:
+			_enter_fresh = false
+			page.release()
 	else:
 		_mouse_hold = false
+	if not desk.active() and tab == "inputs":
+		_send(page.due(Time.get_ticks_msec() / 1000.0))
 	queue_redraw()
+
+
+## The planner's switch: from acting to advisory, or back.
+func switch_planner() -> void:
+	var lever := levers.by_id(SolverInputs.KILL)
+	var acting := page.inputs.acting()
+	if acting < 0.0:
+		say("planner: needs its inputs on the control server")
+	else:
+		pull(lever, {}, acting == 0.0)
 
 
 ## The finding the detail shows: the picked one while it stands, else the worst.
@@ -310,6 +346,18 @@ func key(keycode: int, unicode: int = 0, ctrl: bool = false) -> void:
 				elif desk.has_value():
 					desk.step_value(by)
 		return
+	if keycode == KEY_K:
+		switch_planner()
+		return
+	if tab == "inputs":
+		if keycode in [KEY_ENTER, KEY_KP_ENTER]:
+			if page.phase == SolverInputsPage.ARMED:
+				_enter_fresh = true
+			else:
+				enter()
+			return
+		if page.key(keycode, ctrl, str(seat.get("operator", ""))):
+			return
 	match keycode:
 		KEY_TAB:
 			tab = TABS[posmod(TABS.find(tab) + 1, TABS.size())]
@@ -366,8 +414,11 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), EDGE, false, 1.0)
 	_draw_head(font, bold)
 	var body := Rect2(PAD, HEAD, size.x - 2.0 * PAD, size.y - HEAD - FOOT)
+	var page_edit := false
 	if tab == "log":
 		_draw_log(body, font, bold)
+	elif tab == "inputs":
+		page_edit = page.draw(self, body, font, bold)
 	else:
 		var shelf := minf(SHELF, body.size.y * 0.42)
 		var upper := Rect2(body.position, Vector2(body.size.x, body.size.y - shelf - 6.0))
@@ -376,14 +427,14 @@ func _draw() -> void:
 		draw_line(Vector2(PAD, upper.end.y + 3.0), Vector2(size.x - PAD, upper.end.y + 3.0), EDGE, 1.0)
 		_draw_shelf(Rect2(body.position.x, upper.end.y + 8.0, body.size.x, shelf - 2.0), font, bold)
 	var noticed := Time.get_ticks_msec() / 1000.0 < _notice_until
-	draw_string(font, Vector2(PAD, size.y - 8.0), _notice if noticed else (SHEET_HINTS if desk.active() else HINTS), HORIZONTAL_ALIGNMENT_LEFT, size.x - 2.0 * PAD, 8, Color(WARN if noticed else ACCENT, 0.9 if noticed else 0.8))
-	var wanted := ""
+	draw_string(font, Vector2(PAD, size.y - 8.0), _notice if noticed else (SHEET_HINTS if desk.active() else (INPUT_HINTS if tab == "inputs" else HINTS)), HORIZONTAL_ALIGNMENT_LEFT, size.x - 2.0 * PAD, 8, Color(WARN if noticed else ACCENT, 0.9 if noticed else 0.8))
+	var wanted := "inputs" if page_edit else ""
 	if desk.active():
 		_hits.clear()  # nothing under the sheet answers
 		wanted = _draw_sheet(font, bold)
 	if wanted != _edit_for:
 		_edit_for = wanted
-		_edit.text = desk.reason if wanted == "reason" else ""
+		_edit.text = desk.reason if wanted == "reason" else (page.reason if wanted == "inputs" else "")
 	_edit.visible = wanted != ""
 	if _edit.visible and is_inside_tree() and not _edit.has_focus():
 		_edit.grab_focus()
@@ -406,7 +457,20 @@ func _draw_head(font: Font, bold: Font) -> void:
 		draw_string(bold if active else font, rect.position + Vector2(8.0, 14.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(TEXT, 1.0 if active else 0.65))
 		_hit(rect, func() -> void: tab = page)
 		x += width + 4.0
-	x += 10.0
+	x += 6.0
+	var acting := page.inputs.acting()
+	var planner_word := "planner" if acting < 0.0 else ("ACTING" if acting == 1.0 else "ADVISORY")
+	var planner: Color = STEEL if acting < 0.0 else (LIT if acting == 1.0 else WARN)
+	var plate := Rect2(x, 10.0, 40.0 + font.get_string_size(planner_word, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x, 20.0)
+	draw_rect(plate, Color(planner, 0.1))
+	draw_rect(plate, Color(planner, 0.8 if acting >= 0.0 else 0.3), false, 1.0)
+	var track := Rect2(plate.position + Vector2(5.0, 5.0), Vector2(22.0, 10.0))
+	draw_rect(track, Color(planner, 0.2))
+	draw_rect(track, Color(planner, 0.9), false, 1.0)
+	draw_rect(Rect2(track.position.x + (track.size.x - 9.0 if acting == 1.0 else 2.0), track.position.y + 2.0, 7.0, 6.0), planner)
+	draw_string(bold if acting >= 0.0 else font, plate.position + Vector2(33.0, 14.0), planner_word, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(planner, 1.0 if acting >= 0.0 else 0.6))
+	_hit(plate, switch_planner)
+	x = plate.end.x + 8.0
 	for severity in [Findings.BAD, Findings.WARN, Findings.NOTE]:
 		var count := findings.listed.filter(func(finding: Findings.Finding) -> bool: return finding.severity == severity).size()
 		var tone: Color = SEVERITY[severity]
