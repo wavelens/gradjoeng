@@ -65,6 +65,27 @@ class Pool:
 	## Whether the server sets the pool's autoscaler by the plan, and whether this plan did.
 	var acting := false
 	var wrote := false
+	## What the planner weighed for the pool, where the feed says it (-1, or empty, where it
+	## does not): the spend ceiling, the horizon the plan chose and the other objective's, the
+	## objective and the method, whether the ceiling binds, the classes of work without a
+	## node, the nodes that hold work, the jobs it has to place, what the pool's autoscaler
+	## asks for and has, and the seconds a node takes to boot, stays idle before its release,
+	## and the window the demand is counted over.
+	var ceiling_per_hour := -1.0
+	var horizon_secs := -1.0
+	var other_horizon_secs := -1.0
+	var other_per_hour := -1.0
+	var objective := ""
+	var method := ""
+	var ceiling_binds := false
+	var unplaced := 0
+	var held := -1
+	var jobs := -1
+	var demand := -1
+	var replicas := -1
+	var boot_secs := -1.0
+	var idle_release_secs := -1.0
+	var window_secs := -1.0
 
 	## Whether the pool is hosts of the fleet (the feed's `nodes`) instead of workers.
 	func of_hosts() -> bool:
@@ -83,6 +104,77 @@ class Pool:
 		var share := float(maxi(add, release)) / maxi(nodes_now, 1)
 		var steps := 1 if share < 0.25 else 2 if share < 0.75 else 3
 		return steps if add > 0 else -steps
+
+
+## What the planner weighed for one pool of nodes, in the numbers the rings show (readings()):
+## nothing here is made up, and a number the feed does not carry is -1.
+class Reading:
+	var pool := ""
+	var objective := ""
+	var method := ""
+	## Money: the price per hour of the nodes as they are and as planned, and the spend ceiling.
+	var actual_per_hour := 0.0
+	var planned_per_hour := 0.0
+	var ceiling_per_hour := -1.0
+	var ceiling_binds := false
+	## What the plan under the other objective would cost an hour (-1 without one).
+	var other_per_hour := -1.0
+	## Time: the horizon the plan chose, and the target: the horizon of the plan for the least
+	## cost (the plan's own under that objective, else the other objective's).
+	var horizon_secs := -1.0
+	var target_secs := -1.0
+	var boot_secs := -1.0
+	var idle_release_secs := -1.0
+	## Nodes: how many there are, are added, are released, hold work; the jobs to place and
+	## the classes of work without a node.
+	var nodes_now := 0
+	var add := 0
+	var release := 0
+	var held := -1
+	var jobs := -1
+	var unplaced := 0
+	## Whether the server sets the pool's autoscaler by the plan, and whether this plan did.
+	var acting := false
+	var wrote := false
+	## The shares of the planned nodes' CPU time and memory time the work takes (0..1), and
+	## which bound holds the plan (`ceiling`, `time`, `capacity`, or none): only from a feed
+	## whose plan says what it considered.
+	var cpu := -1.0
+	var memory := -1.0
+	var binding := ""
+	## The horizons the planner tried, in its order: [{secs, per_hour, feasible}].
+	var horizons: Array = []
+
+	## The planned spend, and the spend as it is, as shares of the ceiling (-1 without one).
+	func spend_share() -> float:
+		return clampf(planned_per_hour / ceiling_per_hour, 0.0, 1.0) if ceiling_per_hour > 0.0 else -1.0
+
+	func actual_share() -> float:
+		return clampf(actual_per_hour / ceiling_per_hour, 0.0, 1.0) if ceiling_per_hour > 0.0 else -1.0
+
+	## The horizon as a share of the target (1: the plan takes all the time the target allows,
+	## or more; -1 without both).
+	func time_share() -> float:
+		return clampf(horizon_secs / target_secs, 0.0, 1.0) if horizon_secs >= 0.0 and target_secs > 0.0 else -1.0
+
+	## Whether the plan takes the whole target or more: it cannot be done sooner.
+	func time_binds() -> bool:
+		return horizon_secs >= 0.0 and target_secs > 0.0 and horizon_secs >= target_secs * 0.999
+
+	## Whether the plans under the two objectives differ in what they cost.
+	func disagrees() -> bool:
+		return other_per_hour >= 0.0 and absf(other_per_hour - planned_per_hour) > 0.005 * maxf(maxf(other_per_hour, planned_per_hour), 0.01)
+
+	## How much of the pool the plan moves (0 none, 1 all of it).
+	func moved() -> float:
+		return clampf(float(add + release) / (nodes_now + add), 0.0, 1.0) if nodes_now + add > 0 else 0.0
+
+	## The share of the pool's nodes that hold work, and that the plan keeps (-1 unknown).
+	func held_share() -> float:
+		return clampf(float(held) / nodes_now, 0.0, 1.0) if held >= 0 and nodes_now > 0 else -1.0
+
+	func kept_share() -> float:
+		return clampf(float(nodes_now - release) / nodes_now, 0.0, 1.0) if nodes_now > 0 else -1.0
 
 
 var known := false
@@ -109,6 +201,11 @@ var ceiling_binds := false
 ## other objective (-1 in a feed that carries none).
 var horizon_secs := -1.0
 var other_horizon_secs := -1.0
+## The spend ceiling for all nodes together (-1 in a feed without one).
+var ceiling_per_hour := -1.0
+## What the planner says it considered, per pool by name (the feed's `considered`, a section a
+## server may not have): {horizons: [{secs, per_hour, feasible}], cpu, memory, binding}.
+var considered := {}
 
 
 static func parse(document: Variant) -> Solver:
@@ -139,6 +236,12 @@ static func parse(document: Variant) -> Solver:
 	solver.ceiling_binds = document.get("ceiling_binds") is bool and document.get("ceiling_binds")
 	if document.has("horizon_secs"):
 		solver.horizon_secs = maxf(_number(document.get("horizon_secs")), 0.0)
+	if document.has("ceiling_per_hour"):
+		solver.ceiling_per_hour = _number(document.get("ceiling_per_hour"))
+	if document.get("considered") is Dictionary:
+		for name in document["considered"]:
+			if document["considered"][name] is Dictionary:
+				solver.considered[str(name)] = document["considered"][name]
 	var other: Variant = document.get("other")
 	if other is Dictionary and other.has("horizon_secs"):
 		solver.other_horizon_secs = maxf(_number(other.get("horizon_secs")), 0.0)
@@ -185,8 +288,107 @@ static func parse(document: Variant) -> Solver:
 		pool.planned_per_hour = _number(row.get("planned_per_hour"))
 		pool.acting = row.get("acting") is bool and row.get("acting")
 		pool.wrote = row.get("wrote") is bool and row.get("wrote")
+		pool.ceiling_per_hour = _given(row, "ceiling_per_hour")
+		pool.horizon_secs = _given(row, "horizon_secs")
+		pool.other_horizon_secs = _given(row, "other_horizon_secs")
+		pool.other_per_hour = _given(row, "other_per_hour")
+		pool.objective = str(row.get("objective", ""))
+		pool.method = str(row.get("method", ""))
+		pool.ceiling_binds = row.get("ceiling_binds") is bool and row.get("ceiling_binds")
+		pool.unplaced = _count(row.get("unplaced"))
+		pool.held = int(_given(row, "held"))
+		pool.jobs = int(_given(row, "jobs"))
+		pool.demand = int(_given(row, "demand"))
+		pool.replicas = int(_given(row, "replicas"))
+		pool.boot_secs = _given(row, "boot_secs")
+		pool.idle_release_secs = _given(row, "idle_release_secs")
+		pool.window_secs = _given(row, "window_secs")
 		solver.pools.append(pool)
 	return solver
+
+
+## What the planner weighed, one Reading per pool of the plan in the feed's order; for a plan
+## without pools one reading, of the plan's own numbers, named `plan`. A pool's row says its
+## own numbers where the feed has them; the pool of the plan's own nodes (the workers) falls
+## back to the plan's.
+func readings() -> Array[Reading]:
+	var result: Array[Reading] = []
+	if not known:
+		return result
+	var held_all := 0
+	var existing := 0
+	var jobs_all := 0
+	for type in types:
+		held_all += type.held
+		existing += type.existing
+	for class_ in work:
+		jobs_all += class_.jobs
+	if pools.is_empty():
+		var whole := Reading.new()
+		whole.pool = "plan"
+		whole.nodes_now = existing
+		whole.add = adds()
+		whole.release = releases()
+		_own(whole, held_all, jobs_all)
+		result.append(_weighed(whole))
+		return result
+	for pool in pools:
+		var reading := Reading.new()
+		reading.pool = pool.name
+		reading.objective = pool.objective
+		reading.method = pool.method
+		reading.actual_per_hour = pool.actual_per_hour
+		reading.planned_per_hour = pool.planned_per_hour
+		reading.ceiling_per_hour = pool.ceiling_per_hour
+		reading.ceiling_binds = pool.ceiling_binds
+		reading.other_per_hour = pool.other_per_hour
+		reading.horizon_secs = pool.horizon_secs
+		reading.target_secs = pool.horizon_secs if pool.objective == "cost" else pool.other_horizon_secs
+		reading.boot_secs = pool.boot_secs
+		reading.idle_release_secs = pool.idle_release_secs
+		reading.nodes_now = pool.nodes_now
+		reading.add = pool.add
+		reading.release = pool.release
+		reading.held = pool.held
+		reading.jobs = pool.jobs
+		reading.unplaced = pool.unplaced
+		reading.acting = pool.acting
+		reading.wrote = pool.wrote
+		if not pool.of_hosts() and pool.objective.is_empty():
+			var count := reading.nodes_now
+			_own(reading, held_all, jobs_all)
+			reading.actual_per_hour = pool.actual_per_hour
+			reading.planned_per_hour = pool.planned_per_hour
+			reading.nodes_now = count
+		result.append(_weighed(reading))
+	return result
+
+
+## The plan's own numbers into `reading`.
+func _own(reading: Reading, held_all: int, jobs_all: int) -> void:
+	reading.objective = objective
+	reading.method = method
+	reading.actual_per_hour = actual_per_hour
+	reading.planned_per_hour = planned_per_hour
+	reading.ceiling_per_hour = ceiling_per_hour
+	reading.ceiling_binds = ceiling_binds
+	reading.other_per_hour = other_per_hour
+	reading.horizon_secs = horizon_secs
+	reading.target_secs = horizon_secs if objective == "cost" else other_horizon_secs
+	reading.held = held_all if not types.is_empty() else -1
+	reading.jobs = jobs_all
+	reading.unplaced = unplaced
+
+
+## What the plan says it considered for the reading's pool, where it does.
+func _weighed(reading: Reading) -> Reading:
+	var said: Variant = considered.get(reading.pool)
+	if said is Dictionary:
+		reading.cpu = clampf(_number(said.get("cpu")), 0.0, 1.0) if said.has("cpu") else -1.0
+		reading.memory = clampf(_number(said.get("memory")), 0.0, 1.0) if said.has("memory") else -1.0
+		reading.binding = str(said.get("binding", ""))
+		reading.horizons = _rows(said.get("horizons"))
+	return reading
 
 
 ## The pools of the fleet's hosts.
@@ -326,6 +528,11 @@ func replacements() -> Array:
 			var steps := 1 if ratio < 1.5 else 2 if ratio < 2.5 else 3
 			pairs.append({"from": from.instance_type, "to": to.instance_type, "steps": steps if to.price > from.price else -steps})
 	return pairs
+
+
+## A number of `row` under `key`, -1 when the row has none.
+static func _given(row: Dictionary, key: String) -> float:
+	return _number(row.get(key)) if row.get(key) is float or row.get(key) is int else -1.0
 
 
 static func _number(value: Variant) -> float:

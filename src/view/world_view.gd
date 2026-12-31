@@ -803,11 +803,11 @@ const SOLVER_HEX := [1.7, 2.05]
 ## the money the nodes cost an hour, the time within which the work at hand is done, and the
 ## nodes. The nodes' ring is the innermost (it never leaves the plane), the money's is round it
 ## and the time's is the outermost. Each is a hexagon of sides open in the middle (a slot between two short teeth), a
-## pin at each corner and a thin broken trace inside its sides; the nodes' ring has two traces,
-## for the two measures the work is packed into a node by (its CPU time and its memory time).
+## pin at each corner and a thin trace inside its sides, which is a gauge (ring_gauges); the
+## nodes' ring has two traces.
 ## The ring of the quantity the plan minimises (its objective) is the heavier, with longer pins;
-## a ring whose quantity is bound (the spend ceiling for the money, work no node takes for the
-## nodes) stands still in the bound's amber.
+## a ring whose quantity is bound in a pool (the spend ceiling for the money, work no node takes
+## for the nodes) shows in the bound's amber.
 ##
 ## Their rest plane is the plane the bodies orbit in (dial_frame), parallel with the system from
 ## every camera; with `dial_facing` it is the plane that faces the eye instead. At rest all
@@ -815,9 +815,10 @@ const SOLVER_HEX := [1.7, 2.05]
 ## its plan changes the fleet they are at work (SolverShow.open): the nodes' ring stays in the
 ## rest plane, where the nodes are, and turns about the plane's axis; the money's ring turns
 ## about the plane's first axis and the time's about its second (ring_frame), each with a
-## corner on its axis, in clicks, so the three sweep through each other round the sun about
-## three axes square to each other. Which ring moves at a click, how far, and when a ring is
-## spun in its own plane is the plan's program (SolverShow.program): they take turns. The axes are the rest plane's: nothing follows the camera.
+## corner on its axis, in clicks, so the three stand round the sun about three axes square to
+## each other. How far a ring stands out of the plane is a reading of the plan's (the planned
+## spend of the ceiling, the horizon of the target), pool by pool, and so is every spin
+## (SolverShow._click, SolverShow.program). The axes are the rest plane's: nothing follows the camera.
 ## How far the rings leave the plane follows the screen's effects (host_mesh: whole at the
 ## usual effects, a rocking under them, flat with `--calm`, where they turn as at rest).
 ## The time's ring stands off by up to SOLVER_APART of its radius, by how far the plans under
@@ -825,6 +826,15 @@ const SOLVER_HEX := [1.7, 2.05]
 const SOLVER_APART := 0.04
 ## Whether the planner's rest plane faces the eye instead of lying in the orbits' plane (`--solver-dial`).
 var dial_facing := false
+## Whether the rings' readings stand beside them in words and numbers (the `n` key): the pool
+## whose turn it is, then a line for each ring in its tone (SolverShow.tiles), for checking the
+## rings against the plan by eye. SOLVER_TILE_TEXT is their size, SOLVER_TILE_OUT how far from
+## the sun's centre their left edge stands (in dial radii) and SOLVER_TILE_LINE the height of a
+## line of them (in heights of the text).
+var solver_tiles := false
+const SOLVER_TILE_TEXT := 2.2
+const SOLVER_TILE_OUT := 1.3
+const SOLVER_TILE_LINE := 2.0
 const SOLVER_RINGS := [1.48, 1.68, 1.3]
 const SOLVER_RING_TONES := [Color("a05bff"), Color("1fd0ff"), Color("ff4fb8")]
 const SOLVER_RING_LINES := 1.9
@@ -910,6 +920,9 @@ func _solver(world: World) -> void:
 	var apart := 1.0 + SOLVER_APART * clampf(lean / SolverShow.LEAN, 0.0, 1.0)
 	var sweep := host_mesh(_screen_fx)
 	var blink := 1.0 if fposmod(now, 0.5) < 0.3 else 0.3
+	var gauges := ring_gauges(solver)
+	var gauge_marks := ring_marks(solver)
+	var pools := solver.readings.size()
 	hub.material_override.set_shader_parameter("exposure", SHOW_EXPOSURE)
 	for pass_ in 2:  # a dark stroke under each line, then the line: it reads over the white a busy sun adds up to
 		for ring in SolverShow.RINGS:
@@ -924,15 +937,18 @@ func _solver(world: World) -> void:
 				light = level * blink
 			var color := Color(0.0, 0.0, 0.0, 0.75 * level) if pass_ == 0 else Color(shown.r, shown.g, shown.b, light)
 			var lines := (2.0 if pass_ == 0 else 1.0) * (1.35 if ring == solver.driven else 1.0)
-			_solver_ring(centre, plane, radius, phase, color, ring_lines(k) * lines, SOLVER_PIN_DRIVEN if ring == solver.driven else SOLVER_PIN, 2 if ring == SolverShow.NODES else 1, k <= SOLVER_FINE, pass_ == 1)
+			_solver_ring(centre, plane, radius, phase, color, ring_lines(k) * lines, SOLVER_PIN_DRIVEN if ring == solver.driven else SOLVER_PIN, gauges[ring], gauge_marks[ring], k <= SOLVER_FINE, pass_ == 1)
 		# the index marks the rings click past: one per click of the turn, every fourth longer, the ones at the pins of the outermost ring lit
 		var marks := Palette.SOLVER_WIRE.srgb_to_linear()
 		var lugs := solver.spin[SolverShow.TIME] if sweep > 0.0 else solver.clicks
 		for index in SolverShow.CLICKS:
 			var a := index * TAU / SolverShow.CLICKS
 			var at_lug := posmod(index - 2 - lugs, SolverShow.CLICKS / 6) == 0
-			var mark := Color(0.0, 0.0, 0.0, 0.6 * level) if pass_ == 0 else Color(marks.r, marks.g, marks.b, level * (1.0 if at_lug else 0.5))
-			_hub_segment(home_point(centre, a, dial, face), home_point(centre, a, dial * (1.06 if index % 4 == 0 else 1.03), face), mark, 2.6 if pass_ == 0 else 1.3)
+			var turn_of := pools > 1 and solver.open and dial_pool(index, pools) == solver.cursor  # the marks of the pool whose turn it is stand out
+			var mark := Color(0.0, 0.0, 0.0, 0.6 * level) if pass_ == 0 else Color(marks.r, marks.g, marks.b, level * (1.0 if at_lug or turn_of else 0.5))
+			_hub_segment(home_point(centre, a, dial, face), home_point(centre, a, dial * (1.1 if turn_of else 1.06 if index % 4 == 0 else 1.03), face), mark, 2.6 if pass_ == 0 else 1.3)
+	if solver_tiles:
+		_solver_tiles(centre, dial)
 	var wire := Palette.SOLVER_WIRE
 	# the spend ceiling: a segmented ring outside the dial that blinks while it binds the plan
 	if solver.ceiling:
@@ -1374,17 +1390,80 @@ static func ring_turn(ring: int, turn: float) -> float:
 	return -turn if ring == SolverShow.MONEY else turn + PI / 6.0 if ring == SolverShow.TIME else turn
 
 
+## The readings in words beside the dial (solver_tiles), facing the eye: the pool's line in the
+## wire's colour, then the money's, the time's and the nodes' in their rings' tones.
+func _solver_tiles(centre: Vector3, dial: float) -> void:
+	var lines := solver.tiles()
+	if lines.is_empty():
+		return
+	var frame := host_frame(centre, eye)
+	var right: Vector3 = frame["right"]
+	var up: Vector3 = frame["up"]
+	var tones := [Palette.SOLVER_WIRE, SOLVER_RING_TONES[SolverShow.MONEY], SOLVER_RING_TONES[SolverShow.TIME], SOLVER_RING_TONES[SolverShow.NODES]]
+	var pixel := LabelPool.PIXEL_SIZE * SOLVER_TILE_TEXT * LabelPool.scale_for(centre.distance_to(eye), labels.reference)
+	for index in lines.size():
+		var size := LabelPool.extent(lines[index], pixel)
+		var at := centre + right * (dial * SOLVER_TILE_OUT + size.x * 0.5) + up * size.y * SOLVER_TILE_LINE * (1.5 - index)
+		labels.show_text(lines[index], at, Color(tones[index].lightened(0.25), 1.0), SOLVER_TILE_TEXT, LabelPool.RANK_TAG, "solver:tile", "solver:tile:%d" % index)
+
+
 ## How many lines wide a ring of the planner's is where a line is drawn `k` times SOLVER_LINE
 ## wide (1 from near, more from far away): SOLVER_RING_LINES from near, fewer from far.
 static func ring_lines(k: float) -> float:
 	return clampf(SOLVER_RING_LINES / maxf(k, 1.0) * 1.5, SOLVER_RING_LINES_FAR, SOLVER_RING_LINES)
 
 
+## What the traces inside each ring show of the pool whose turn it is (the first at rest), as
+## shares (0..1; -1 for a trace without a reading, drawn broken and dim): the money's the
+## planned spend of the spend ceiling, the time's the horizon of the target, and the nodes' two
+## the shares of the planned nodes' CPU time and memory time the work takes where the plan says
+## them, else the nodes that hold work and the nodes the plan keeps, of the nodes there are.
+static func ring_gauges(show: SolverShow) -> Array:
+	if show.readings.is_empty():
+		return [[-1.0], [-1.0], [-1.0, -1.0]]
+	var reading := show.readings[mini(show.cursor, show.readings.size() - 1)]
+	var packed := reading.cpu >= 0.0 and reading.memory >= 0.0
+	return [[reading.spend_share()], [reading.time_share()], [reading.cpu if packed else reading.held_share(), reading.memory if packed else reading.kept_share()]]
+
+
+## The marks across each ring's first trace, as shares: on the money's the spend as it is; on
+## the time's every horizon the planner says it tried (none in a feed without them).
+static func ring_marks(show: SolverShow) -> Array:
+	if show.readings.is_empty():
+		return [[], [], []]
+	var reading := show.readings[mini(show.cursor, show.readings.size() - 1)]
+	var tried := []
+	for step in reading.horizons:
+		if reading.target_secs > 0.0 and (step.get("secs") is float or step.get("secs") is int):
+			tried.append(clampf(float(step["secs"]) / reading.target_secs, 0.0, 1.0))
+	return [[reading.actual_share()] if reading.actual_share() >= 0.0 else [], tried, []]
+
+
+## The pool (its place among `pools` of them) the dial's mark `index` belongs to: the dial is
+## shared out among the plan's pools in their order, and the marks of the pool whose turn it is
+## stand out.
+static func dial_pool(index: int, pools: int) -> int:
+	return clampi(index * pools / SolverShow.CLICKS, 0, maxi(pools - 1, 0))
+
+
+## The point at `share` (0..1) of the way round a hexagon of `radius` in `plane`, from its first
+## corner at `phase` on.
+static func ring_point(centre: Vector3, plane: Dictionary, radius: float, phase: float, share: float) -> Vector3:
+	var along := clampf(share, 0.0, 1.0) * 6.0
+	var side := mini(int(along), 5)
+	var from := home_point(centre, phase + side * TAU / 6.0, radius, plane)
+	return from.lerp(home_point(centre, phase + (side + 1) * TAU / 6.0, radius, plane), along - side)
+
+
 ## One ring of the planner's in `plane` (ring_frame), `radius` wide, its first corner at `phase`:
 ## six sides open in the middle, a pin at each corner (`pin`: from, to, in radii) and, with
-## `fine`, two teeth at each slot and `traces` thin broken traces inside the sides (the traces
-## are left out of the dark stroke under the ring, `lit` false).
-func _solver_ring(centre: Vector3, plane: Dictionary, radius: float, phase: float, color: Color, lines: float, pin: Array, traces: int, fine: bool, lit: bool) -> void:
+## `fine`, two teeth at each slot and a thin trace inside the sides for each of `gauges` (the
+## traces are left out of the dark stroke under the ring, `lit` false). A trace is a gauge: from
+## the first corner on it is whole and bright for its share of the way round (ring_gauges) and
+## broken and dim for the rest, with a stop across it at the first corner, where the whole
+## would end; a trace without a reading is broken all the way. `marks` are short strokes across
+## the first trace at their shares of the way round (ring_marks).
+func _solver_ring(centre: Vector3, plane: Dictionary, radius: float, phase: float, color: Color, lines: float, pin: Array, gauges: Array, marks: Array, fine: bool, lit: bool) -> void:
 	for side in 6:
 		var a := phase + side * TAU / 6.0
 		var from := home_point(centre, a, radius, plane)
@@ -1401,11 +1480,24 @@ func _solver_ring(centre: Vector3, plane: Dictionary, radius: float, phase: floa
 		if not fine or not lit:
 			continue
 		var thin := Color(color.r, color.g, color.b, color.a * 0.6)
-		for trace in traces:
+		for trace in gauges.size():
 			var inner_from := home_point(centre, a, radius * SOLVER_TRACES[trace], plane)
 			var inner_to := home_point(centre, a + TAU / 6.0, radius * SOLVER_TRACES[trace], plane)
+			var filled := clampf(float(gauges[trace]) * 6.0 - side, 0.0, 1.0) if float(gauges[trace]) >= 0.0 else 0.0
+			if filled > 0.0:
+				_hub_segment(inner_from.lerp(inner_to, 0.04), inner_from.lerp(inner_to, maxf(filled - 0.04, 0.05)), color, lines * 0.8)
 			for dash in SOLVER_TRACE_DASHES:
-				_hub_segment(inner_from.lerp(inner_to, dash[0]), inner_from.lerp(inner_to, dash[1]), thin, lines * 0.55)
+				if dash[1] > filled + 0.02:
+					_hub_segment(inner_from.lerp(inner_to, maxf(dash[0], filled + 0.02)), inner_from.lerp(inner_to, dash[1]), Color(thin.r, thin.g, thin.b, thin.a * (0.55 if float(gauges[trace]) >= 0.0 else 1.0)), lines * 0.55)
+	if not fine or not lit:
+		return
+	for trace in gauges.size():
+		if float(gauges[trace]) >= 0.0:  # the stop: where the whole would end
+			_hub_segment(home_point(centre, phase, radius * (SOLVER_TRACES[trace] - 0.035), plane), home_point(centre, phase, radius * (SOLVER_TRACES[trace] + 0.035), plane), color, lines * 1.2)
+	for share in marks:
+		var at := ring_point(centre, plane, radius * SOLVER_TRACES[0], phase, share)
+		var out := (at - centre).normalized() * radius * 0.03
+		_hub_segment(at - out, at + out, Color(1.0, 1.0, 1.0, color.a), lines * 0.9)
 
 
 ## A point of the planner's home: at `angle` round the sun's centre and `radius` from it in the

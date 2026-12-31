@@ -732,6 +732,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			_home_camera()
 		KEY_B:
 			_on_fleet_requested()
+		KEY_N:
+			for star in systems:
+				star.view.solver_tiles = not star.view.solver_tiles
 		KEY_M:
 			if fleet_moons:
 				moon_overlay.visible = not moon_overlay.visible

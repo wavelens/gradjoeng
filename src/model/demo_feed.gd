@@ -45,6 +45,11 @@ const PLAN_EVERY := 5.0
 ## as long again while the spend ceiling binds). The plan for the least time is done in the
 ## longest job's time and a quarter.
 const TARGET_SECS := 600.0
+## The same for the two partitions, and the seconds one of their nodes takes to boot and stays
+## idle before the plan releases it.
+const BUILD_TARGET_SECS := 300.0
+const BUILD_BOOT_SECS := 150.0
+const BUILD_IDLE_SECS := 300.0
 const PROJECT := "atlas"
 const STAGING := "atlas-staging"
 const SYSTEMS := ["x86_64-linux", "x86_64-linux", "x86_64-linux", "aarch64-linux"]
@@ -1281,7 +1286,7 @@ func _plan(act: bool) -> void:
 		var jobs := float(need[pool]["jobs"])
 		types.append({"instance_type": spec["instance_type"], "existing": up.size(), "keep": keep, "add": add, "release": up.size() - keep, "held": held,
 			"jobs": jobs, "price_per_hour": spec["price"]})
-		var faster := mini(int(spec["cap"]), want[pool] + (ceili(want[pool] / 3.0) if want[pool] > 0 else 0))
+		var faster := maxi(mini(want[pool], held), want[pool] - want[pool] / 3)  # the plan for the least cost: fewer nodes, more time
 		others.append({"instance_type": spec["instance_type"], "keep": mini(up.size(), faster), "add": maxi(0, faster - up.size()), "release": maxi(0, up.size() - faster), "jobs": jobs})
 		actual += up.size() * float(spec["price"])
 		planned += want[pool] * float(spec["price"])
@@ -1304,11 +1309,30 @@ func _plan(act: bool) -> void:
 	stats["ceiling"] += 1 if binds else 0
 	stats["unplaced"] += 1 if not unplaced.is_empty() else 0
 	stats["fallback"] += 1 if _method != "exact" else 0
-	_solver = {"known": true, "planned_at": _stamp(), "method": _method, "objective": "cost", "mode": "act", "actual_per_hour": snappedf(actual, 0.01),
+	var cores := 0
+	var used := 0
+	var holding := 0
+	var load := 0.0
+	for pool in [BUILDERS, HEAVY]:
+		cores += want[pool] * int(POOLS[pool]["cores"])
+		load += float(need[pool]["jobs"]) * float(need[pool]["secs"]) * (1.0 if pool == BUILDERS else 6.0)
+		for machine in _up(pool):
+			used += machine.used
+			holding += 1 if machine.jobs > 0 else 0
+	var horizon := _horizon(longest, load, cores, binds)
+	var ceiling := 0.0
+	for pool in [BUILDERS, HEAVY]:
+		ceiling += int(POOLS[pool]["cap"]) * float(POOLS[pool]["price"])
+	_solver = {"known": true, "planned_at": _stamp(), "method": _method, "objective": "time", "mode": "act", "actual_per_hour": snappedf(actual, 0.01),
 		"planned_per_hour": snappedf(planned, 0.01), "ceiling_binds": binds, "unplaced": unplaced.size(), "types": types, "nodes": nodes, "work": classes, "unplaced_work": unplaced,
-		"horizon_secs": TARGET_SECS * (1.5 if binds else 1.0),
-		"other": {"objective": "time", "method": "exact", "planned_per_hour": snappedf(other_planned, 0.01), "horizon_secs": snappedf(minf(TARGET_SECS, maxf(longest, 15.0) * 1.25), 0.1), "types": others}}
+		"horizon_secs": horizon, "ceiling_per_hour": snappedf(ceiling + _build_ceiling(), 0.01),
+		"other": {"objective": "cost", "method": "exact", "planned_per_hour": snappedf(other_planned, 0.01), "horizon_secs": TARGET_SECS, "types": others}}
 	_solver["pools"] = _pools(want, need, actual, planned)
+	_solver["pools"][0].merge({"objective": "time", "method": _method, "ceiling_per_hour": snappedf(ceiling, 0.01), "horizon_secs": horizon, "other_horizon_secs": TARGET_SECS,
+		"other_per_hour": snappedf(other_planned, 0.01), "ceiling_binds": binds, "unplaced": unplaced.size(), "held": holding, "jobs": outstanding})
+	var busy_share := clampf(float(used) / cores, 0.0, 1.0) if cores > 0 else 0.0
+	_solver["considered"] = {"workers": {"cpu": snappedf(busy_share, 0.01), "memory": snappedf(busy_share * 0.7, 0.01),
+		"binding": "ceiling" if binds else "capacity" if not unplaced.is_empty() else "time" if horizon >= TARGET_SECS else "", "horizons": _tried(horizon, planned, binds)}}
 	_note_resize(types)
 	if not act:
 		return
@@ -1332,6 +1356,30 @@ func _plan(act: bool) -> void:
 			_disconnect(machine)
 			refs.append({"kind": "worker", "id": machine.name})
 		_say("planner", "scale-in", "the plan releases %d %s: %s %d -> %d" % [stopped.size(), spec["instance_type"], spec["label"], up.size() + stopped.size(), up.size()], refs)
+
+
+## The horizon of the plan for the least time (seconds): the longest job and a quarter, and the
+## work at hand (`load`, core seconds) shared out over the planned `cores`; never under a
+## quarter of a minute or over the `target`, and past the target by half when the spend ceiling binds.
+static func _horizon(longest: float, load: float, cores: int, binds: bool, target: float = TARGET_SECS) -> float:
+	var secs := maxf(longest, 15.0) * 1.25 + load / maxi(cores, 1)
+	return snappedf(target * 1.5 if binds else clampf(secs, 15.0, target), 0.1)
+
+
+## The spend ceiling of the two partitions together: every node they may have, by its price.
+static func _build_ceiling() -> float:
+	return int(POOLS[X86]["cap"]) * float(POOLS[X86]["price"]) + int(POOLS[ARM]["cap"]) * float(POOLS[ARM]["price"])
+
+
+## The horizons the planner says it tried on the way to `horizon` (the plan's `considered`):
+## the shortest first, each with what its fleet would cost an hour; the ones a ceiling that
+## binds allows no fleet for are not feasible.
+static func _tried(horizon: float, per_hour: float, binds: bool) -> Array:
+	var rows := []
+	var steps := [0.5, 0.75, 1.0] if binds else [1.0]
+	for step in steps:
+		rows.append({"secs": snappedf(horizon * step, 0.1), "per_hour": snappedf(per_hour / step, 0.01), "feasible": step == 1.0})
+	return rows
 
 
 ## The plan's pools (the feed's `solver.pools`): the workers in one row, then the Slurm
@@ -1359,9 +1407,15 @@ func _pools(want: Array[int], need: Array[Dictionary], actual: float, planned: f
 		var release := clampi(mini(up - wanted_nodes, up - busy), 0, STOPS)
 		stats["pool_adds"] += 1 if add > 0 else 0
 		stats["pool_releases"] += 1 if release > 0 else 0
+		var capped := want[pool] >= int(spec["cap"]) and int(need[pool]["jobs"]) > want[pool]
+		var planned_nodes := there + add - release
 		rows.append({"name": "slurm/%s" % SYSTEMS[pool], "architecture": SYSTEMS[pool], "instance_type": spec["instance_type"], "queued": maxi(0, int(need[pool]["jobs"]) - busy), "running": busy,
-			"nodes_now": there, "nodes_planned": there + add - release, "add": add, "release": release, "actual_per_hour": snappedf(there * float(spec["price"]), 0.01),
-			"planned_per_hour": snappedf((there + add - release) * float(spec["price"]), 0.01), "min": spec["floor"], "max": spec["cap"], "acting": true, "wrote": add > 0 or release > 0})
+			"nodes_now": there, "nodes_planned": planned_nodes, "add": add, "release": release, "actual_per_hour": snappedf(there * float(spec["price"]), 0.01),
+			"planned_per_hour": snappedf(planned_nodes * float(spec["price"]), 0.01), "min": spec["floor"], "max": spec["cap"], "acting": true, "wrote": add > 0 or release > 0,
+			"objective": "time", "method": "exact", "ceiling_per_hour": snappedf(_build_ceiling(), 0.01), "ceiling_binds": capped, "unplaced": 0,
+			"horizon_secs": _horizon(float(need[pool]["secs"]), float(need[pool]["jobs"]) * float(need[pool]["secs"]) * 8.0, planned_nodes * int(spec["cores"]), capped, BUILD_TARGET_SECS),
+			"other_horizon_secs": BUILD_TARGET_SECS, "other_per_hour": snappedf(maxi(busy, int(spec["floor"])) * float(spec["price"]), 0.01), "held": busy, "jobs": int(need[pool]["jobs"]),
+			"demand": wanted_nodes, "replicas": there, "boot_secs": BUILD_BOOT_SECS, "idle_release_secs": BUILD_IDLE_SECS, "window_secs": 120.0})
 	return rows
 
 

@@ -92,49 +92,43 @@ const RINGS := 3
 ## Seconds the rings stay open after a plan lands (a solve); a plan that changes the fleet keeps
 ## them open until one that keeps it lands.
 const SOLVE := 2.4
-## Clicks a ring is out of the plane by as it opens: OPEN_TILT (an eighth of a turn) or one
-## less or more, by the plan (out_of); and the clicks in the half turn that brings a ring back
-## into the plane.
+## How far a ring that can leave the plane stands out of it is a gauge: QUARTER clicks (a
+## quarter turn, the ring upright) for the whole of what it is measured against, the money's
+## ring for the planned spend against the spend ceiling, the time's for the plan's horizon
+## against the target (gauge_clicks); OPEN_TILT for a quantity the feed does not carry. FLAT is
+## the clicks in the half turn that brings a ring back into the plane.
 const OPEN_TILT := 3
+const QUARTER := CLICKS / 4
 const FLAT := CLICKS / 2
-## The figures the rings make while they are open (see _click). TURNS is the usual one: the
-## rings take turns. Now and then (one plan in FIGURE_EVERY, by the plan's own time) a plan has
-## another: LONE, one ring turns steadily about its axis, LONE_CLICKS a click, while the other
-## two hold in the plane; PAIR, the money's ring and the time's turn together, one each way,
-## while the nodes' holds; ALIGN, all three stop with their corners in one line for ALIGN_BEATS
-## clicks before they take their turns; WHEEL, the rings are spun one after the other, each in
-## its own plane (whirl), WHEEL_SIDES sides each, the second the other way, and nothing else moves until the last
-## was spun (no other spin waits beside a wheel).
+## The figures of a plan (see _click). TURNS is the usual one: the rings go over the plan's
+## pools and take each pool's readings in turns. A plan with an event has another first: ALIGN,
+## for every SETTLED-th plan in a row that keeps the fleet and weighs the same numbers as the
+## one before (the planner has settled): all three stop with their corners in one line for
+## ALIGN_BEATS clicks; WHEEL, for a plan whose method is not the last one's (exact, or the
+## fallback): the rings are spun one after the other, each in its own plane (whirl),
+## WHEEL_SIDES sides each, the second the other way, and nothing else moves until the last was
+## spun. PAIR is no plan's figure but a pool's: in the turns of a pool whose plans under the
+## two objectives differ in cost, the money's ring and the time's move in one click.
 const TURNS := 0
-const LONE := 1
 const PAIR := 2
 const ALIGN := 3
 const WHEEL := 4
 const WHEEL_SIDES := [12, -6, 6]
 const WHEEL_BEATS := 2
+const ALIGN_BEATS := 2
+const SETTLED := 3
 ## A spin: a ring turned fast in its own plane about its own middle, like a wheel, apart from
 ## its slow turn in clicks and from the turn of its plane about its axis. It goes a whole
 ## number of the hexagon's sides (PIVOT clicks each, so a ring that is out keeps a corner on
 ## its axis), fast at first, slower to a little past its place and back onto it (whirl_ease),
-## in SPIN_SECS and SPIN_SIDE_SECS more a side. One ring spins at a time. A plan whose amount
-## for a ring differs from the plan before by SPIN_FROM or more spins that ring: the further
-## apart the longer (spin_sides: one side, half a turn, a turn, two), its usual way when the
-## amount grew and back when it shrank. In a round one move in SPIN_EVERY is a flick of one
-## to three sides either way in place of the ring's move.
+## in SPIN_SECS and SPIN_SIDE_SECS more a side. One ring spins at a time. A spin says that a
+## pool's number changed between two plans: the money's ring for its planned spend, the time's
+## for its horizon, the nodes' for the nodes it plans; SPIN_FROM or more of the larger of the
+## two numbers apart, and the further apart the longer (spin_sides: one side, half a turn, a
+## turn, two), the ring's way for a number that grew and back for one that shrank.
 const SPIN_SECS := 0.3
 const SPIN_SIDE_SECS := 0.06
 const SPIN_FROM := 0.03
-const SPIN_EVERY := 8
-const FIGURE_EVERY := 4
-const LONE_CLICKS := 2
-const ALIGN_BEATS := 2
-## In a round, one turn in TWO_EVERY has two rings moving, one move in LONG_EVERY is twice as
-## long, one in BACK_EVERY turns the ring the other way from then on, and one turn in
-## HOLD_EVERY is a rest: nothing moves.
-const TWO_EVERY := 2
-const LONG_EVERY := 7
-const BACK_EVERY := 5
-const HOLD_EVERY := 8
 ## The clicks between two places where a ring has a corner on its axis.
 const PIVOT := CLICKS / 6
 ## The most clicks a ring makes in one (its gear): the more its quantity is in play.
@@ -242,10 +236,12 @@ var ceiling := false
 ## turning about its own axis, or lie in it one inside the other (see _click). `spin` is a
 ## ring's turn in its own plane and `tumble` the turn of that plane about the ring's axis, a
 ## line in the rest plane: both in clicks, with where they were a click ago (the motion between
-## is snap()). `gear` is how many clicks a ring makes in one, by `amounts`, how much its
-## quantity is in play (0..1; -1 for one the feed says nothing of: gear 1); a ring whose quantity is `bound` (the spend
-## ceiling binds the money, work without a node holds the nodes) stands still while it is.
-## `driven` is the ring of the quantity the plan minimises (-1 unknown).
+## is snap()). `gear` is how many clicks a ring makes in one at rest, by `amounts` (how much the
+## plan would change the spend, the horizon's share of the target, how much of the fleet the
+## plan moves: 0..1; -1 for one the feed says nothing of: gear 1); a ring whose quantity is
+## `bound` in any pool (the spend ceiling binds, work has no node) shows in the bound's colour,
+## turns no click at rest and is not spun. `driven` is the ring of the quantity the plan
+## minimises (-1 unknown).
 var open := false
 var opened := -INF
 var closed := -INF
@@ -257,20 +253,26 @@ var gear: Array[int] = [1, 1, 1]
 var amounts: Array[float] = [0.0, -1.0, 0.0]
 var bound: Array[bool] = [false, false, false]
 var driven := -1
-## What the newest plan makes of the rings' motion, all of it from the plan (program()): its
-## `seed` (its own time, hashed), its `figure`, the `order` the rings take their turns in (the
-## ring whose quantity is most in play first), and `beat`, the clicks since it landed. `out`:
-## whether a ring stands out of the plane; `way`: which way it turns about its axis (1, -1).
-var seed := 0
+## What the newest plan makes of the rings' motion (program()): its `figure`, the `order` the
+## rings take their turns in, and `beat`, the clicks since it landed. `readings` is what the
+## planner weighed, one Solver.Reading per pool of the plan, and `cursor` the pool whose turn
+## it is: every move of a ring at work is that pool's number. `out`: whether a ring stands out
+## of the plane, and `tilt` by how many clicks (its gauge). `settled`: how many plans in a row
+## kept the fleet and weighed the same numbers.
 var figure := TURNS
 var order: Array[int] = [MONEY, TIME, NODES]
 var beat := 0
+var readings: Array[Solver.Reading] = []
+var cursor := 0
 var out: Array[bool] = [false, false, false]
-var way: Array[int] = [1, -1, 1]
+var tilt: Array[int] = [0, 0, 0]
+var settled := 0
+var _signature := ""
+var _method := ""
 var _fresh := false
 ## The spins: `whirl` is how far each ring was spun so far (clicks), `whirl_from` where it was
 ## as its newest spin began, `whirled` when that was and `whirl_secs` how long it takes;
-## `spins` is the spins that wait their turn ([ring, sides]).
+## `spins` is the spins that wait their turn ([ring, sides, the pool's place in `readings`]).
 var whirl: Array[int] = [0, 0, 0]
 var whirl_from: Array[float] = [0.0, 0.0, 0.0]
 var whirled: Array[float] = [-INF, -INF, -INF]
@@ -364,20 +366,20 @@ func observe(solver: Solver, now: float, hosts: Array = []) -> void:
 			ghosts[key].gone = true
 	change = solver.change()
 	ceiling = solver.ceiling_binds
-	var were := amounts.duplicate()
-	amounts = [change, solver.time_at_stake(), solver.moved()]
-	if _fresh and solves > 1:
-		for ring in RINGS:
-			var sides := spin_sides(were[ring], amounts[ring], planned_at.hash(), ring)
-			if sides != 0:
-				spins.append([ring, sides])
+	var were := readings
+	readings = solver.readings()
+	cursor = mini(cursor, maxi(readings.size() - 1, 0))
+	amounts = [change, readings[0].time_share() if not readings.is_empty() else -1.0, solver.moved()]
 	for ring in RINGS:
 		gear[ring] = gear_of(amounts[ring])
 	bound = [ceiling, false, solver.unplaced > 0]
+	for reading in readings:
+		bound[MONEY] = bound[MONEY] or reading.ceiling_binds
+		bound[NODES] = bound[NODES] or reading.unplaced > 0
 	driven = MONEY if solver.objective == "cost" else TIME if solver.objective == "time" else -1
 	if _fresh:
 		_fresh = false
-		program()
+		program(solver.method, were)
 	var lean := step(solver.disagreement(), LEAN_STEPS) * LEAN
 	if not is_equal_approx(lean, lean_to):
 		lean_from = lean_at(now)
@@ -571,76 +573,70 @@ func solving(now: float) -> bool:
 	return now - landed < SOLVE
 
 
-## Sets the rings' motion for the newest plan, from the plan alone (the same plan always gives
-## the same motion): the seed is the hash of its time; one plan in FIGURE_EVERY has a figure
-## of its own (ALIGN only when every ring is in the plane as it lands); the rings take their
-## turns the ring with the highest gear first, equal ones in an order that goes round by the
-## seed.
-func program() -> void:
-	seed = planned_at.hash()
+## Sets the rings' motion for the newest plan, from what the plan says and what the plan
+## before (`were`, its readings) said; nothing is drawn by lot. A plan whose method is not the
+## last one's is a WHEEL; every SETTLED-th plan in a row that keeps the fleet and weighs the
+## same numbers is an ALIGN (when every ring is in the plane); any other plan queues a spin for
+## every number of a pool that changed (spin_sides).
+func program(method: String, were: Array[Solver.Reading]) -> void:
 	beat = 0
 	figure = TURNS
-	if roll(seed, 0, 0) % FIGURE_EVERY == 0:
-		figure = [LONE, PAIR, ALIGN, WHEEL][roll(seed, 0, 1) % 4]
-		if figure == ALIGN and (out[MONEY] or out[TIME]):
-			figure = TURNS
-		if figure == WHEEL:
-			spins.clear()  # the wheel is the plan's spins: none waits beside it
-	var first := roll(seed, 0, 2) % RINGS
-	var turns: Array[int] = []
-	for wanted in range(GEARS, 0, -1):
-		for step in RINGS:
-			var ring := (first + step) % RINGS
-			if gear[ring] == wanted:
-				turns.append(ring)
-	order = turns
+	spins.clear()
+	var signature := ""
+	for reading in readings:
+		signature += "%s|%.4f|%.2f|%d|%d|%d|%d|%s;" % [reading.pool, reading.planned_per_hour, reading.horizon_secs, reading.nodes_now, reading.add, reading.release, reading.unplaced, reading.ceiling_binds]
+	settled = settled + 1 if signature == _signature and not _rebalances else 0
+	_signature = signature
+	var switched := not _method.is_empty() and not method.is_empty() and method != _method
+	_method = method if not method.is_empty() else _method
+	if switched:
+		figure = WHEEL
+		return
+	if settled > 0 and settled % SETTLED == 0 and not out[MONEY] and not out[TIME]:
+		figure = ALIGN
+		return
+	for index in readings.size():
+		var reading := readings[index]
+		for was in were:
+			if was.pool != reading.pool:
+				continue
+			var turns := [spin_sides(was.planned_per_hour, reading.planned_per_hour), spin_sides(was.horizon_secs, reading.horizon_secs),
+				spin_sides(was.nodes_now + was.add - was.release, reading.nodes_now + reading.add - reading.release)]
+			for ring in RINGS:
+				if turns[ring] != 0:
+					spins.append([ring, turns[ring], index])
 
 
-## A whole number from `seed` and two more (which click, which question): the same for the
-## same three, anything for others.
-static func roll(seed_: int, a: int, b: int) -> int:
-	var mixed := (seed_ ^ (a * 0x9E3779B1) ^ (b * 0x85EBCA6B)) & 0xFFFFFFFF
-	mixed = ((mixed ^ (mixed >> 15)) * 0x2C1B3C6D) & 0xFFFFFFFF
-	mixed = ((mixed ^ (mixed >> 12)) * 0x297A2D39) & 0xFFFFFFFF
-	return (mixed ^ (mixed >> 15)) & 0x7FFFFFFF
+## How many clicks a ring stands out of the plane for `share` (0..1) of what it is measured
+## against: none for nothing, QUARTER for all of it, one at least for any of it; OPEN_TILT for a
+## share the feed does not carry (under 0).
+static func gauge_clicks(share: float) -> int:
+	if share < 0.0:
+		return OPEN_TILT
+	return clampi(roundi(share * QUARTER), 1, QUARTER) if share > 0.0 else 0
 
 
-## How many clicks a ring of `gear_` makes in its move at `beat_` of the plan `seed_`: its gear
-## or one more (so a quantity more in play is a longer move, within a band), twice that one
-## move in LONG_EVERY.
-static func step_of(seed_: int, beat_: int, ring: int, gear_: int) -> int:
-	var clicks_ := gear_ + roll(seed_, beat_, 10 + ring) % 2
-	return clicks_ * 2 if roll(seed_, beat_, 20 + ring) % LONG_EVERY == 0 else clicks_
-
-
-## How many clicks a ring is out of the plane by as it opens under the plan `seed_`: OPEN_TILT,
-## one less or one more.
-static func out_of(seed_: int, ring: int) -> int:
-	return OPEN_TILT - 1 + roll(seed_, 0, 30 + ring) % 3
-
-
-## The rings that move at `beat_` of a round of the plan `seed_`, of `order_`: one of them by
-## turns, the next with it one turn in TWO_EVERY (never all three), none one turn in HOLD_EVERY
-## (not in the first RINGS turns, where each ring starts).
-static func movers_of(seed_: int, beat_: int, order_: Array[int]) -> Array[int]:
-	if beat_ >= RINGS and roll(seed_, beat_, 1) % HOLD_EVERY == 0:
-		return []
-	var movers: Array[int] = [order_[beat_ % RINGS]]
-	if beat_ >= RINGS and roll(seed_, beat_, 2) % TWO_EVERY == 0:
-		movers.append(order_[(beat_ + 1) % RINGS])
-	return movers
+## The clicks each ring takes for `reading`: the money's ring its gauge of the planned spend
+## against the ceiling, the time's its gauge of the horizon against the target, the nodes' the
+## gear of how much of the pool the plan moves (none for a pool it keeps as it is, or whose
+## work has no node).
+static func clicks_for(reading: Solver.Reading) -> Array[int]:
+	var moved := reading.moved()
+	return [gauge_clicks(reading.spend_share()), gauge_clicks(reading.time_share()), gear_of(moved) if moved > 0.0 and reading.unplaced == 0 else 0]
 
 
 ## One click of the machine at `now`. At rest the three rings lie in the plane and each turns a
 ## click in it (the nodes' ring by its gear). With a solve under way or a plan that changes the
-## fleet they are at work, by the plan's program: in a round they take turns, one or two a click
-## (movers_of). On its first turn the money's ring or the time's opens: it stops turning in its
-## plane on the nearest place with a corner on its axis and stands out of the plane (out_of),
-## the two of them one each way; on its later turns it turns about its axis by step_of, and
-## now and then the other way from then on. The nodes' ring turns in the plane on its turns.
-## The other figures are LONE, PAIR and ALIGN (see there). A ring whose quantity is bound
-## makes no move. When neither holds any more the rings that are out shut, one a click in
-## their order, each plane back into the nearest flat, and the rest turn as at rest.
+## fleet they are at work: a WHEEL or an ALIGN plays first; then the turns. The turns go over the plan's pools,
+## RINGS clicks a pool (`cursor`), and in a pool's clicks the rings take that pool's readings
+## one after the other (clicks_for): the money's ring stands out of the plane by its gauge, the
+## time's by its gauge the other way (each stops turning in its plane on the nearest place
+## with a corner on its axis as it leaves the plane), and the nodes' ring turns in the plane by
+## its gear. A spin that waits for a number of that pool's takes a click of the pool's alone,
+## before the rings go on. A ring whose reading is what it already shows makes no move, so a
+## click may move nothing. In a pool whose objectives differ in cost the money's ring and the time's move in
+## one click (PAIR). When the planner is at rest again the rings that are out go back into the
+## plane, one a click, and the rest turn as at rest.
 func _click(now: float) -> void:
 	clicks += 1
 	clicked = now
@@ -653,87 +649,66 @@ func _click(now: float) -> void:
 			opened = now
 		else:
 			closed = now
-	var spun := false
-	if not spins.is_empty() and not spinning(now):  # a spin that waits takes this click: nothing else starts in it
+	if not want and not spins.is_empty() and not spinning(now):
 		var next: Array = spins.pop_front()
 		if not bound[next[0]]:
 			spin_ring(next[0], next[1], now)
-			spun = true
-	if want and spun:
-		return
 	if not want:
-		for ring in order:
+		cursor = 0
+		for ring in [MONEY, TIME]:
 			if out[ring]:
-				_shut(ring)
+				_stand(ring, 0)
 				break
 		for ring in RINGS:
 			if not bound[ring] and not out[ring]:
 				spin[ring] += gear[ring] if ring == NODES else 1
 		beat += 1
 		return
-	match figure:
-		LONE:
-			var lead := order[0] if order[0] != NODES else order[1]
-			var other := MONEY + TIME - lead
-			if out[other]:
-				_shut(other)
-			elif not bound[lead]:
-				if not out[lead]:
-					_open(lead)
-				else:
-					tumble[lead] += way[lead] * LONE_CLICKS
-		PAIR:
-			var clicks_ := step_of(seed, beat, MONEY, maxi(gear[MONEY], gear[TIME]))
-			var opening := not out[MONEY] or not out[TIME]
-			for ring in [MONEY, TIME]:
-				if bound[ring]:
-					continue
-				if not out[ring]:
-					_open(ring)
-				elif not opening:
-					tumble[ring] += (1 if ring == MONEY else -1) * way[MONEY] * clicks_
-		WHEEL when beat < WHEEL_BEATS * RINGS:
-			if beat % WHEEL_BEATS == 0:
-				if spinning(now):
-					return  # the ring before is still turning: this one waits a click
-				if not bound[order[beat / WHEEL_BEATS]]:
-					spin_ring(order[beat / WHEEL_BEATS], WHEEL_SIDES[beat / WHEEL_BEATS], now)
-		_:
-			if figure == ALIGN and beat < ALIGN_BEATS:
-				if beat == 0:
-					for ring in RINGS:
-						spin[ring] = roundi(float(spin[ring] - (PIVOT / 2 if ring == TIME else 0)) / PIVOT) * PIVOT + (PIVOT / 2 if ring == TIME else 0)
-			else:
-				for ring in movers_of(seed, beat - (ALIGN_BEATS if figure == ALIGN else WHEEL_BEATS * RINGS if figure == WHEEL else 0), order):
-					_move(ring, now)
+	if figure == WHEEL and beat < WHEEL_BEATS * RINGS:
+		if beat % WHEEL_BEATS == 0:
+			if spinning(now):
+				return  # the ring before is still turning: this one waits a click
+			if not bound[order[beat / WHEEL_BEATS]]:
+				spin_ring(order[beat / WHEEL_BEATS], WHEEL_SIDES[beat / WHEEL_BEATS], now)
+	elif figure == ALIGN and beat < ALIGN_BEATS:
+		if beat == 0:
+			for ring in RINGS:
+				spin[ring] = roundi(float(spin[ring] - (PIVOT / 2 if ring == TIME else 0)) / PIVOT) * PIVOT + (PIVOT / 2 if ring == TIME else 0)
+	elif not readings.is_empty():
+		var step := beat - (ALIGN_BEATS if figure == ALIGN else WHEEL_BEATS * RINGS if figure == WHEEL else 0)
+		cursor = (step / RINGS) % readings.size()
+		for index in spins.size():  # a spin of this pool's that waits takes the click alone, when no ring is being spun
+			if spins[index][2] == cursor and not spinning(now):
+				var next: Array = spins.pop_at(index)
+				if not bound[next[0]]:
+					spin_ring(next[0], next[1], now)
+					return
+				break
+		var reading := readings[cursor]
+		var wanted := clicks_for(reading)
+		var ring: int = order[step % RINGS]
+		if reading.disagrees() and ring != NODES:
+			if ring == MONEY:
+				_stand(MONEY, wanted[MONEY])
+				_stand(TIME, wanted[TIME])
+		elif ring == NODES:
+			spin[NODES] += wanted[NODES]
+		else:
+			_stand(ring, wanted[ring])
 	beat += 1
 
 
-## A ring's move on its turn in a round: a move of step_of, or one time in SPIN_EVERY (and when
-## no ring spins) a flick in its own plane instead.
-func _move(ring: int, now: float) -> void:
-	if bound[ring]:
+## Stands `ring` out of the plane by `clicks_` (0: back into it): the money's one way, the
+## time's the other. A ring that leaves the plane stops on the nearest place with a corner on
+## its axis.
+func _stand(ring: int, clicks_: int) -> void:
+	if clicks_ == tilt[ring]:
 		return
-	var clicks_ := step_of(seed, beat, ring, gear[ring])
-	if (ring == NODES or out[ring]) and not spinning(now) and roll(seed, beat, 50 + ring) % SPIN_EVERY == 0:
-		spin_ring(ring, (1 + roll(seed, beat, 60 + ring) % 3) * (1 if roll(seed, beat, 70 + ring) % 2 == 0 else -1), now)
-	elif ring == NODES:
-		spin[ring] += clicks_
-	elif not out[ring]:
-		_open(ring)
-	else:
-		if roll(seed, beat, 40 + ring) % BACK_EVERY == 0:
-			way[ring] = -way[ring]
-		tumble[ring] += way[ring] * clicks_
-
-
-## A ring leaves the plane: it stops on the nearest place with a corner on its axis and stands
-## out by out_of, the money's one way and the time's the other.
-func _open(ring: int) -> void:
-	out[ring] = true
-	way[ring] = 1 if ring == MONEY else -1
-	spin[ring] = roundi(float(spin[ring]) / PIVOT) * PIVOT
-	tumble[ring] += way[ring] * out_of(seed, ring)
+	if tilt[ring] == 0:
+		spin[ring] = roundi(float(spin[ring]) / PIVOT) * PIVOT
+	tumble[ring] += (clicks_ - tilt[ring]) * (1 if ring == MONEY else -1)
+	tilt[ring] = clicks_
+	out[ring] = clicks_ > 0
 
 
 ## Spins `ring` by `sides` sides of its hexagon from `now` (the other way under 0).
@@ -769,23 +744,62 @@ static func whirl_ease(t: float) -> float:
 	return lerpf(1.03, 1.0, (t - 0.85) / 0.15)
 
 
-## The sides a ring is spun by when its amount goes from `was` to `now_` between two plans (the
-## plan `seed_`): none under SPIN_FROM apart or with an amount the feed does not carry; else one
-## side, half a turn, a turn or two turns by how far apart, now and then a side more; the
-## ring's way for an amount that grew, the other for one that shrank.
-static func spin_sides(was: float, now_: float, seed_: int, ring: int) -> int:
-	if was < 0.0 or now_ < 0.0 or absf(now_ - was) < SPIN_FROM:
+## The sides a ring is spun by when a pool's number goes from `was` to `now_` between two
+## plans: none for a number the feed does not carry (under 0) or under SPIN_FROM of the larger
+## apart; else one side, half a turn, a turn or two turns by how far apart; the ring's way for
+## a number that grew, the other for one that shrank.
+static func spin_sides(was: float, now_: float) -> int:
+	var most := maxf(absf(was), absf(now_))
+	if was < 0.0 or now_ < 0.0 or most <= 0.0:
 		return 0
-	var apart := absf(now_ - was)
+	var apart := absf(now_ - was) / most
+	if apart < SPIN_FROM:
+		return 0
 	var sides := 1 if apart < 0.1 else 3 if apart < 0.25 else 6 if apart < 0.5 else 12
-	sides += roll(seed_, 0, 80 + ring) % 2
 	return sides if now_ > was else -sides
 
 
-## A ring goes back into the nearest flat.
-func _shut(ring: int) -> void:
-	out[ring] = false
-	tumble[ring] = roundi(float(tumble[ring]) / FLAT) * FLAT
+## What the rings show of the pool at `index` of `readings` (the cursor's without one), as a
+## few words and numbers for the eye to check against the plan: the pool with its objective
+## and method, then a line for the money's ring, the time's and the nodes'. Every number is
+## the feed's; a number the feed does not carry is left out.
+func tiles(index: int = -1) -> Array[String]:
+	var lines: Array[String] = []
+	var at := cursor if index < 0 else index
+	if at >= readings.size():
+		return lines
+	var reading := readings[at]
+	var head := reading.pool
+	for word in [reading.objective, reading.method, "binds " + reading.binding if not reading.binding.is_empty() else ""]:
+		if not word.is_empty():
+			head += " · " + word
+	lines.append(head)
+	var money := "$%.2f/h" % reading.planned_per_hour
+	if reading.ceiling_per_hour > 0.0:
+		money += " of $%.2f ceiling" % reading.ceiling_per_hour
+	money += " · now $%.2f" % reading.actual_per_hour
+	if reading.ceiling_binds:
+		money += " · binds"
+	lines.append(money)
+	var time := "horizon ?"
+	if reading.horizon_secs >= 0.0:
+		time = "horizon %d s" % roundi(reading.horizon_secs)
+		if reading.target_secs > 0.0:
+			time += " of %d s target" % roundi(reading.target_secs)
+	if reading.boot_secs >= 0.0:
+		time += " · boot %d s" % roundi(reading.boot_secs)
+	lines.append(time)
+	var nodes := "+%d -%d of %d nodes" % [reading.add, reading.release, reading.nodes_now]
+	if reading.held >= 0:
+		nodes += " · held %d" % reading.held
+	if reading.jobs >= 0:
+		nodes += " · jobs %d" % reading.jobs
+	if reading.cpu >= 0.0 and reading.memory >= 0.0:
+		nodes += " · cpu %d%% mem %d%%" % [roundi(reading.cpu * 100.0), roundi(reading.memory * 100.0)]
+	if reading.unplaced > 0:
+		nodes += " · unplaced %d" % reading.unplaced
+	lines.append(nodes)
+	return lines
 
 
 ## The clicks a ring makes in one for `amount` (0..1) of its quantity in play: 1 to GEARS; 1 for
