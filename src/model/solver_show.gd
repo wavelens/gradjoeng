@@ -16,7 +16,7 @@ extends RefCounted
 ## Between solves the planner is a machine at work, and everything shown is something the plan
 ## holds. Nothing flies along a path. Its two rings are the two objectives' plans: they turn
 ## against each other in clicks all the time (turn()), the faster the more the plan would change
-## the spend, and the second leans by how far the two plans stand apart (lean_at()). A reticle
+## the spend, and the second stands off by how far the two plans stand apart (lean_at(), an amount: nothing tips). A reticle
 ## goes round the planned nodes one at a time (scan_id): it snaps shut on a node (lock()), a
 ## readout of marks fills in steps (readout()) and when it is full the brackets take the plan's
 ## word for the node (decided()); it stays longer on a node the plan releases or that holds
@@ -56,7 +56,7 @@ const CLICKS := 24
 const TICK := 0.5
 const TICK_FAST := 0.22
 const CLICK := 0.12
-## The widest the second ring leans (radians), in LEAN_STEPS steps.
+## The most the second ring stands off (an amount the view scales), in LEAN_STEPS steps.
 const LEAN := 0.7
 const LEAN_STEPS := 4
 ## Seconds the reticle stays on a node, on one the plan releases or that holds work, and the

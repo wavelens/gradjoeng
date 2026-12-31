@@ -508,21 +508,56 @@ func test_a_resize_is_marked_only_beside_a_released_worker_that_has_a_body() -> 
 
 func test_the_home_rings_are_centred_on_the_sun_and_inside_the_first_lane() -> void:
 	var centre := World.server_position()
+	var face := WorldView.dial_frame(centre, centre + Vector3(30, 40, 90))
 	for index in WorldView.SOLVER_RINGS.size():
 		var radius: float = World.SUN_RADIUS * WorldView.SOLVER_RINGS[index]
 		var middle := Vector3.ZERO
 		for side in 6:
-			var point := WorldView.home_point(centre, side * TAU / 6.0 + 0.3, radius)
+			var point := WorldView.home_point(centre, side * TAU / 6.0 + 0.3, radius, face)
 			near(point.distance_to(centre), radius, 1e-3)
-			near(point.y, centre.y, 1e-4, "in the plane of the orbits")
 			middle += point / 6.0
 		check(middle.distance_to(centre) < 1e-3, "the ring's middle is the sun's centre")
 		check(radius * cos(PI / 6.0) > World.SUN_RADIUS * 1.05, "its flats clear the sun's disc")
-	var outermost: float = World.SUN_RADIUS * WorldView.SOLVER_RINGS[1] * 1.08 * 1.06
-	check(World.EVAL_ORBIT - outermost >= 2.0, "the dial's longest mark is a clear gap inside the evaluations' first lane: %.1f" % (World.EVAL_ORBIT - outermost))
-	var leaning := WorldView.home_point(centre, PI / 2.0, 8.0, 0.5)
-	check(absf(leaning.y - centre.y) > 1.0, "a leaning ring tips out of the plane")
-	near(leaning.distance_to(centre), 8.0, 1e-3)
+	check(WorldView.SOLVER_RINGS[1] * (1.0 + WorldView.SOLVER_APART) < WorldView.SOLVER_RINGS[1] * 1.08, "the second ring stays inside the dial when it stands off all the way")
+	var outermost: float = World.SUN_RADIUS * WorldView.SOLVER_RINGS[1] * 1.08 * 1.12
+	check(World.EVAL_ORBIT - outermost >= 1.0, "the dial's outermost part, the ceiling's ring, is nearer the sun than the evaluations' first lane whichever way it faces: %.1f" % (World.EVAL_ORBIT - outermost))
+
+
+func test_the_dial_faces_the_eye_from_every_side_so_its_rings_are_never_seen_on_edge() -> void:
+	var centre := World.server_position()
+	var eyes := [Vector3(0, 0, 120), Vector3(0, 0.5, 120), Vector3(0, 60, 104), Vector3(0, 104, 60), Vector3(0, 150, 0.01), Vector3(0, 150, 0), Vector3(0, -150, 0),
+		Vector3(90, 30, -70), Vector3(-200, 5, 3), Vector3(3, 2, 14)]
+	for offset in eyes:
+		var eye: Vector3 = centre + offset
+		var face := WorldView.dial_frame(centre, eye)
+		var normal: Vector3 = face["normal"]
+		near(normal.dot((eye - centre).normalized()), 1.0, 1e-4, "the dial's normal points at the eye from %s" % offset)
+		near(absf(face["right"].dot(face["up"])) + absf(face["right"].dot(normal)) + absf(face["up"].dot(normal)), 0.0, 1e-4, "a square frame")
+		near(face["right"].length() * face["up"].length(), 1.0, 1e-4)
+		near(face["right"].y, 0.0, 1e-4, "its right is level: the rings turn about the line of sight and nothing else")
+		for side in 6:
+			var point := WorldView.home_point(centre, side * TAU / 6.0, 8.0, face)
+			near((point - centre).dot(normal), 0.0, 1e-3, "every corner is in the plane that faces the eye")
+			near(point.distance_to(eye), sqrt(offset.length_squared() + 64.0), 1e-2, "and as far from the eye as every other: a regular hexagon on the screen")
+	var world := World.new()
+	var show := SolverShow.new()
+	show.observe(Fleet.parse(feed("a")).solver, 0.0)
+	for frame in 40:
+		show.update(0.1, frame * 0.1)
+	var view := WorldView.new()
+	view._ready()
+	view.solver = show
+	for offset in [Vector3(0, 1, 120), Vector3(80, 90, -20)]:
+		var eye: Vector3 = centre + offset
+		var normal: Vector3 = (eye - centre).normalized()
+		view.draw(world, eye)
+		check(view.hub._count > 0, "the dial is drawn")
+		var most := World.SUN_RADIUS * WorldView.SOLVER_RINGS[1] * 1.08 * 1.06 + 0.01
+		for index in view.hub._count:
+			var from := Vector3(view.hub._buffer[index * SpriteBatch.STRIDE], view.hub._buffer[index * SpriteBatch.STRIDE + 4], view.hub._buffer[index * SpriteBatch.STRIDE + 8])
+			near((from - centre).dot(normal), 0.0, 1e-2, "every stroke of the rings and the dial starts in the plane facing the eye at %s" % offset)
+			check(from.distance_to(centre) <= most, "and within the dial")
+	view.free()
 
 
 func test_nothing_of_the_planner_is_drawn_on_a_worker_that_is_still_at_the_sun() -> void:
