@@ -180,7 +180,7 @@ static func memory_text(gb: float) -> String:
 	return "%dG" % int(roundf(gb)) if absf(gb - roundf(gb)) < 0.05 else "%.1fG" % gb
 
 
-## The plate beside the sun in numbers: {type, short, vcpu, pips, pip_share, mem_gb, mem_share
+## The plate beside the sun in numbers: {type, short, tone and size_class (its chip's, MachineTypes), vcpu, pips, pip_share, mem_gb, mem_share
 ## (against the largest option, by the root: the options run from a few GiB to hundreds, and a
 ## plain share would leave a small type's bar empty), price, price_share, requested (short, "" for none), requested_type, delta (the price change of
 ## the request as text, "" without one), cheaper, age (seconds since the request, at `now`),
@@ -203,7 +203,7 @@ func plate(now: float = 0.0) -> Dictionary:
 	if pending():
 		tip.append("%s requested%s: pending, nothing is resized from here" % [requested, " %s ago" % CardRows.age(now - requested_at) if requested_at > 0.0 and now > requested_at else ""])
 	tip.append("t: pick another type" if requests else "t: the types it could run on (this feed takes no request)")
-	return {"type": instance_type, "short": WorkerFacts.short_type(instance_type), "vcpu": vcpu, "pips": ceili(float(vcpu) / share), "pip_share": share,
+	return {"type": instance_type, "short": WorkerFacts.short_type(instance_type), "tone": MachineTypes.tone(instance_type), "size_class": MachineTypes.size_class(instance_type, vcpu), "vcpu": vcpu, "pips": ceili(float(vcpu) / share), "pip_share": share,
 		"mem_gb": mem_gb, "mem_share": sqrt(clampf(mem_gb / float(top["mem_gb"]), 0.0, 1.0)), "price": price_text(usd_h), "price_share": clampf(usd_h / float(top["usd_h"]), 0.0, 1.0),
 		"requested": WorkerFacts.short_type(requested), "requested_type": requested, "delta": InstanceLever.price_text(delta) if priced else "", "cheaper": priced and delta < 0.0,
 		"requested_vcpu": int(asked.get("vcpu", 0)), "requested_mem_gb": float(asked.get("mem_gb", 0.0)), "requested_mem_share": sqrt(clampf(float(asked.get("mem_gb", 0.0)) / float(top["mem_gb"]), 0.0, 1.0)),

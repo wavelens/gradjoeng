@@ -211,6 +211,11 @@ static func facts(world: World, entry: Entry, fleet: Fleet = null, moons: FleetM
 		lines.append("runs on: %s · %d vcpu · %s GiB · %s" % [fleet.dispatch.instance_type, fleet.dispatch.vcpu, String.num(fleet.dispatch.mem_gb, 1).trim_suffix(".0"), Dispatch.price_text(fleet.dispatch.usd_h)])
 		if fleet.dispatch.pending():
 			lines.append("requested: %s (pending)" % fleet.dispatch.requested)
+	if fleet and entry.kind in ["worker", "moon"]:
+		var type := fleet.machine_types.worker_type(world, fleet, entry.id) if entry.kind == "worker" else (fleet.machine_types.host_type(fleet, moons.moons[entry.id].host) if moons and moons.moons.has(entry.id) else "")
+		if type:
+			var plate := fleet.machine_types.plate(type, "", moons.moons[entry.id].host.cpus_total if entry.kind == "moon" else 0)
+			lines.append("runs on: %s" % " · ".join(Array(plate["tip"])))
 	if fleet and (fleet.topology.known() or not fleet.topology.labels.is_empty()):
 		if entry.kind == "moon":
 			lines.append_array(moon_facts(world, fleet, moons, entry.id))

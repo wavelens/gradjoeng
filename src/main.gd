@@ -133,6 +133,12 @@ var _lever_asked := -INF
 var dispatch_overlay: DispatchOverlay
 var dispatch_panel: LeverPanel
 var dispatch_desk: DispatchDesk
+## The plates of every other body that runs on a machine (TypePlates) and their numbers
+## (MachineTypes.rows), made again when the feed answers and once in a while between.
+var type_plates: TypePlates
+var _plate_rows: Array[Dictionary] = []
+var _plate_tick := 0
+const PLATE_NAMES := {"worker": "name:", "moon": "moon:", "federation": "federation:"}
 var events_poll: EventsPoll:
 	get:
 		return system.events_poll
@@ -272,7 +278,11 @@ func _ready() -> void:
 	lever_panel.apply_requested.connect(_on_lever_apply)
 	hud.attach_lever(lever_panel)
 	moon_overlay.shields.append(lever_panel)
+	type_plates = TypePlates.new()
+	type_plates.fx = screen_fx
+	hud.attach_overlay(type_plates)
 	dispatch_overlay = DispatchOverlay.new()
+	dispatch_overlay.fx = screen_fx
 	dispatch_overlay.shields = moon_overlay.shields
 	hud.attach_overlay(dispatch_overlay)
 	dispatch_panel = LeverPanel.new()
@@ -465,6 +475,7 @@ func _process(delta: float) -> void:
 	ring_labels.track(fleet_moons, rig, _focused_moons() if moon_overlay.visible else [], delta)
 	_track_costs()
 	_track_dispatch(delta)
+	_track_types(delta)
 	_watch_link()
 	if control_poll:
 		control_state = controls.header(ApiSource.now())
@@ -512,6 +523,7 @@ func _paused_frame() -> void:
 		cost_overlay.tree = TreeLayout.blend > 0.5
 		cost_overlay.track(rig, _shift(), _cost_place)
 	_track_dispatch(real)
+	_track_types(real)
 	_update_highlight()
 	effects_overlay.show_effects(effects, _locate, ApiSource.now())
 	effects_overlay.show_selection(_selection_spot(), ApiSource.now())
@@ -937,6 +949,8 @@ func _radius_of(kind: String, id: String) -> float:
 		"moon":
 			var size: float = fleet_moons.moons[id].size if fleet_moons and fleet_moons.moons.has(id) else WorldView.MOON_RADIUS
 			return TreeLayout.radius("moon", size, TreeLayout.moon_pixels(size))
+		"federation":
+			return system.federation_show.spots[id].size if system.federation_show.spots.has(id) else FederationShow.NODE
 		"beacon":
 			return TreeLayout.radius("beacon", WorldView.SUBSTITUTER_RADIUS)
 		"queue":
@@ -1236,6 +1250,7 @@ func _on_fleet(snapshot: Fleet, star: StarSystem) -> void:
 	star.view.queue_bodies = star.queue_bodies
 	if star == system:
 		_sync_dispatch()
+		_plate_tick = 0
 		controls_panel.set_fleet_jobs(snapshot.jobs)
 		celestial_list.queues = snapshot.queues
 		if fleet_panel:
@@ -1589,6 +1604,50 @@ func _track_dispatch(delta: float) -> void:
 		dispatch_desk.answer(Time.get_ticks_msec() / 1000.0)
 
 
+## The frame of the other bodies' plates: every worker, fleet host and federation node the
+## feed names a machine for, where it is on screen, clear of the names, the panels, the bodies
+## and the server's own plate; none in the tree's rows. With the cost view they are its price
+## tags too (TypePlates.money).
+func _track_types(delta: float) -> void:
+	if _plate_tick % FACTS_EVERY == 0:
+		_plate_rows = fleet.machine_types.rows(world, fleet, fleet_moons if moon_overlay.visible else null, system.federation_show) if system.feed.shown() else []
+	_plate_tick += 1
+	type_plates.money = cost_overlay.visible
+	var sight := 1.0 - clampf(TreeLayout.blend * 2.0, 0.0, 1.0)
+	var spots: Array[Dictionary] = []
+	var soft: Array[Rect2] = []
+	var hard := hud.solid()
+	if sight > 0.0 and not _plate_rows.is_empty():
+		var names: Dictionary = view.labels.placed()
+		var window := get_viewport().get_visible_rect()
+		for row in _plate_rows:
+			var kind: String = row["kind"]
+			var id: String = row["id"]
+			var spot := _locate(kind, id)
+			if spot.is_empty() or not window.grow(float(spot["radius"])).has_point(spot["center"]):
+				continue  # a body out of the window wears no plate at the window's edge
+			var key := TypePlates.key_of(kind, id)
+			spots.append({"key": key, "kind": kind, "plate": row["plate"], "centre": spot["center"], "reach": spot["radius"], "name": names.get(PLATE_NAMES[kind] + id, Rect2()),
+				"picked": (_highlight_picked and _highlight_key == key) or (kind == "moon" and selected_host == id),
+				"alpha": fleet_moons.moons[id].alpha if kind == "moon" and fleet_moons and fleet_moons.moons.has(id) else 1.0})
+		soft.assign(names.values())
+		for entry in ring_labels.entries():
+			soft.append(entry["rect"])
+		for disc in view.labels.discs():
+			soft.append(disc["box"])
+		for box in [dispatch_overlay.rect(), cost_overlay.server_box()]:
+			if box.has_area():
+				hard.append(box)
+		hard.append_array(cost_overlay.tag_boxes())
+	type_plates.track(spots, hard, soft, get_viewport().get_mouse_position(), sight, delta)
+	var priced := {}
+	for key in type_plates.shown() if cost_overlay.visible else {}:
+		var shown: Dictionary = type_plates.shown()[key]
+		if int(shown["level"]) >= TypePlate.BADGE and float(shown["alpha"]) > 0.5 and float(shown["plate"].get("usd_h", 0.0)) > 0.0:
+			priced[key] = float(shown["plate"]["usd_h"])
+	cost_overlay.plated = priced
+
+
 ## Opens the dispatch server's instance-type panel (`t`, a click on the plate or on a type badge
 ## of the server's card), on `type` when one is named; without a feed that says what the server
 ## runs on it says so instead.
@@ -1761,6 +1820,11 @@ func _click(point: Vector2) -> void:
 	var row := _row_under(point)
 	if not row.is_empty():
 		_click_body(str(row["kind"]), str(row["id"]))
+		return
+	var plated := type_plates.body_at(point)
+	if plated.get("kind", "") in ["worker", "moon"]:
+		# a body's plate stands for the body: a click on it picks the body
+		_click_body(plated["kind"], plated["id"])
 		return
 	var spot := Focus.nearest(_spots(), point)
 	if spot.is_empty():
@@ -1961,6 +2025,9 @@ func _position_of(kind: String, id: String) -> Variant:
 		"moon":
 			if fleet_moons and fleet_moons.moons.has(id):
 				return fleet_moons.moons[id].position
+		"federation":
+			if system.federation_show.spots.has(id) and system.federation_show.spots[id].placed:
+				return system.federation_show.spots[id].position
 		"beacon":
 			if world.substituters.entries.has(id):
 				return world.substituters.entries[id].position

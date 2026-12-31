@@ -41,6 +41,8 @@ class Instance:
 	var id := ""
 	## The node it runs on (a host of the fleet when the feed has one of that name).
 	var node := ""
+	## The instance type of that node, when the feed says it (`instance_type`; "" without).
+	var instance_type := ""
 	var worker_id := ""
 	var worker_name := ""
 	var worker_connected := true
@@ -117,6 +119,7 @@ static func parse(document: Variant) -> Federation:
 			continue
 		seen[instance.id] = true
 		instance.node = str(row.get("node", ""))
+		instance.instance_type = str(row.get("instance_type", "")) if row.get("instance_type") is String else ""
 		var worker: Variant = row.get("worker")
 		if worker is Dictionary:
 			instance.worker_id = str(worker.get("id", ""))

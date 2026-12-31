@@ -15,6 +15,8 @@ extends RefCounted
 ## then catches up for CATCH_UP seconds. Seeded: the same seed plays the same scene. Pure.
 
 const OWN := 4
+## The instance type of the act's own nodes (a node on a host of the fleet is that host's machine).
+const OWN_TYPE := "c8g.xlarge"
 const MOST := 8
 const HAND_OUT := 7.0
 const HELD := 3
@@ -231,7 +233,7 @@ func document() -> Dictionary:
 		for job in node.jobs:
 			building.append({"name": job.name})
 		open += node.jobs.size()
-		instances.append({"id": node.id, "node": node.node, "worker": {"id": "worker-" + node.node, "name": "worker", "connected": true},
+		instances.append({"id": node.id, "node": node.node, "instance_type": OWN_TYPE if node.node.begins_with("node-") else "", "worker": {"id": "worker-" + node.node, "name": "worker", "connected": true},
 			"state": node.state, "last_seen_secs": 0.0 if node.state != Federation.LOST else snappedf(LOST_FOR - (node.until - time), 0.1),
 			"evaluations": evaluations, "building": building, "queue_depth": queue, "claims_held": node.jobs.size(),
 			"pushes": {"in_flight": {"paths": node.pushing.size() if node.state == Federation.CONNECTED else 0, "bytes": node.pushing.size() * 4_000_000},

@@ -13,7 +13,10 @@ extends Control
 ## and the bodies' places every frame (`track`). A number never jumps to a new one: it counts
 ## there (CostEase), its bar and the server's arcs sliding with it, tinted while under way
 ## (RISING, FALLING), and the server shows a pip per running machine of each kind, so a host
-## that starts or stops is seen coming or going. A tag never stands on the server's box.
+## that starts or stops is seen coming or going. A tag never stands on the server's box. The
+## server's box also tells the burn by instance type (how many machines of each and what they
+## cost, each line with the chip the type's bodies wear on their plates), and a body whose
+## plate already says its price wears no tag for it (`plated`).
 
 const PANEL := Color(0.03, 0.05, 0.08, 0.78)
 const INK := Color(1, 1, 1)
@@ -39,6 +42,8 @@ const PIP_GAP := 1.5
 const PIP_MOST := 12
 ## In the tree view the tags stand in a column, each on its body's row: where the column starts
 ## and how wide the bar under a number is.
+## The most instance types the server's box tells its burn by (the rest in one line).
+const TYPE_ROWS := 5
 const TREE_COLUMN := 540.0
 const TREE_BAR := 44.0
 
@@ -50,6 +55,11 @@ var shields: Array[Control] = []
 var band: Control = null
 ## Whether the bodies stand in the tree's rows (the tags then stand in a column beside them).
 var tree := false
+## The bodies whose plate says their price this frame (TypePlates, `kind:id` -> price per hour):
+## such a body's tag gives way when it would only say that price again, so a body wears one
+## mark; a tag that says something else (a dispatcher's partition, the picked body's detail)
+## stays.
+var plated := {}
 ## The numbers as they show now, on their way to the tags' own.
 var ease := CostEase.new()
 var _most := 0.0
@@ -57,6 +67,8 @@ var _most := 0.0
 ## it gives way, unless it is the picked body's.
 var _server_box := Rect2()
 var _placed: Array[Dictionary] = []
+## Where the tags were drawn (the server's box aside) when the view was last drawn.
+var _boxes: Array[Rect2] = []
 var _pill := StyleBoxFlat.new()
 
 
@@ -145,6 +157,17 @@ func _covered(point: Vector2) -> bool:
 	return band != null and band.covers(point)
 
 
+## Where the server's box stood when the view was last drawn (no size while it shows none).
+func server_box() -> Rect2:
+	return _server_box if visible else Rect2()
+
+
+## Where the bodies' tags stood when the view was last drawn (none while it does not show):
+## the plates keep clear of them.
+func tag_boxes() -> Array[Rect2]:
+	return _boxes if visible else ([] as Array[Rect2])
+
+
 ## The tags placed this frame: {tag, centre, reach, alpha} each.
 func placed() -> Array[Dictionary]:
 	return _placed
@@ -159,6 +182,13 @@ static func share_of(rate: float, rows: Array[Dictionary]) -> float:
 	return share(rate, most)
 
 
+## Whether a tag would only say again what its body's plate says: not picked, a price per
+## hour, and the price the plate carries.
+static func repeats(tag: Dictionary, p_plated: Dictionary) -> bool:
+	var key := "%s:%s" % [tag["kind"], tag["id"]]
+	return not tag.get("picked", false) and str(tag.get("unit", "")) == "/h" and p_plated.has(key) and absf(float(tag.get("rate", 0.0)) - float(p_plated[key])) < 0.005
+
+
 static func share(rate: float, most: float) -> float:
 	return clampf(rate / most, 0.0, 1.0) if most > 0.0 and rate > 0.0 else 0.0
 
@@ -167,6 +197,7 @@ func _draw() -> void:
 	var font := Hud.monospace()
 	_most = 0.0
 	_server_box = Rect2()
+	_boxes.clear()
 	for tag in tags:
 		if tag["kind"] != "sun":
 			_most = maxf(_most, ease.rate_of(tag["kind"], tag["id"], float(tag.get("rate", 0.0))))
@@ -191,6 +222,8 @@ func _tag(entry: Dictionary, font: Font) -> void:
 	if alpha <= 0.0:
 		return
 	var picked: bool = tag.get("picked", false)
+	if repeats(tag, plated):
+		return
 	var size := PICKED_SIZE if picked else SIZE
 	var amount := amount_of(tag)
 	var detail := str(tag.get("detail", "")) if picked else ""
@@ -206,6 +239,7 @@ func _tag(entry: Dictionary, font: Font) -> void:
 		return
 	_pill.bg_color = Color(PANEL, PANEL.a * alpha)
 	_pill.border_color = Color(MONEY, (0.8 if picked else 0.3) * alpha)
+	_boxes.append(Rect2(top, box))
 	draw_style_box(_pill, Rect2(top, box))
 	var text_at := top + PAD + Vector2(0.0, font.get_ascent(size))
 	draw_string(font, text_at, amount, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(ink_of(tag), alpha))
@@ -281,7 +315,10 @@ func _server(entry: Dictionary, font: Font) -> void:
 	var width := maxf(maxf(title_width + 12.0, font.get_string_size(detail, HORIZONTAL_ALIGNMENT_LEFT, -1, SIZE).x),
 		maxf(maxf(chips_width, pips_width(kinds, font)), font.get_string_size(basis, HORIZONTAL_ALIGNMENT_LEFT, -1, DETAIL_SIZE).x))
 	var line := font.get_height(SIZE) + 2.0
-	var box := Vector2(width + PAD.x * 2.0, font.get_height(PICKED_SIZE + 2) + line * 4.0 + PAD.y * 2.0)
+	var types := type_rows(tag.get("types", []), float(tag.get("dearest", 0.0)))
+	for row in types:
+		width = maxf(width, TypePlate.CHIP + 4.0 + font.get_string_size(str(row["text"]), HORIZONTAL_ALIGNMENT_LEFT, -1, DETAIL_SIZE).x + 10.0 + font.get_string_size(str(row["amount"]), HORIZONTAL_ALIGNMENT_LEFT, -1, DETAIL_SIZE).x)
+	var box := Vector2(width + PAD.x * 2.0, font.get_height(PICKED_SIZE + 2) + line * (4.0 + types.size()) + PAD.y * 2.0)
 	var screen := get_viewport_rect().size
 	var top := centre + Vector2(-box.x / 2.0, radius + 10.0)
 	top = Vector2(clampf(top.x, 4.0, maxf(4.0, screen.x - box.x - 4.0)), clampf(top.y, 4.0, maxf(4.0, screen.y - box.y - 4.0)))
@@ -316,8 +353,39 @@ func _server(entry: Dictionary, font: Font) -> void:
 				x += PIP.x + PIP_GAP
 		if float(part["count"]) > 0.0:
 			x += 5.0
+	# the burn by instance type: the chip the bodies' plates wear, how many machines, what they cost
+	for row in types:
+		y += line
+		if row["type"]:
+			TypePlate.chip(self, Vector2(top.x + PAD.x, y - TypePlate.CHIP + 1.0), row["tone"], int(row["size_class"]))
+		draw_string(font, Vector2(top.x + PAD.x + TypePlate.CHIP + 4.0, y), str(row["text"]), HORIZONTAL_ALIGNMENT_LEFT, -1, DETAIL_SIZE, Color(INK, 0.85))
+		var amount := str(row["amount"])
+		draw_string(font, Vector2(top.x + box.x - PAD.x - font.get_string_size(amount, HORIZONTAL_ALIGNMENT_LEFT, -1, DETAIL_SIZE).x, y), amount, HORIZONTAL_ALIGNMENT_LEFT, -1, DETAIL_SIZE, Color(MONEY, 0.9))
 	y += line
 	draw_string(font, Vector2(top.x + PAD.x, y), basis, HORIZONTAL_ALIGNMENT_LEFT, -1, DETAIL_SIZE, Color(INK, 0.5))
+
+
+## The server's burn by instance type as the lines of its box (the tag's `types`, Cost.by_type):
+## [{type, text (`12 × c8i.2xl`), amount, tone, size_class}], TYPE_ROWS at most, the rest of the
+## types in one last line without a chip. The tone is the price's, as on the plates.
+static func type_rows(types: Array, dearest: float = 0.0) -> Array[Dictionary]:
+	var rows: Array[Dictionary] = []
+	var most := dearest
+	for row in types:
+		most = maxf(most, float(row["each"]))
+	var rest := 0.0
+	var rest_count := 0
+	for index in types.size():
+		var row: Dictionary = types[index]
+		if index >= TYPE_ROWS - 1 and types.size() > TYPE_ROWS:
+			rest += float(row["rate"])
+			rest_count += int(row["count"])
+			continue
+		rows.append({"type": row["type"], "text": "%d × %s" % [row["count"], WorkerFacts.short_type(str(row["type"]))], "amount": Cost.per_hour(float(row["rate"])),
+			"tone": MachineTypes.price_tone(float(row["each"]) / most if most > 0.0 else 0.0), "size_class": MachineTypes.size_class(str(row["type"]))})
+	if rest_count > 0:
+		rows.append({"type": "", "text": "%d × other types" % rest_count, "amount": Cost.per_hour(rest), "tone": MONEY, "size_class": 0})
+	return rows
 
 
 ## A kind's machines as pips: one {alpha} per machine, the one coming or going fainter (the count

@@ -193,6 +193,7 @@ A feed that answers with no node at all makes the header's fleet row and the ban
 - An evaluation wears the money attributed to it so far; picked, also its share of the burn now. The attribution runs in the console, once a second: each host's price for that second is split equally among the jobs running on it, and a job's share equally among the evaluations it builds for (`jobs[*].evaluations`). A job already running when the console first sees it is charged for its elapsed time at once. A host with no job spends on nobody (idle). So the sum is only as old as the console's run plus that catch-up, and a restart starts it again.
 - A build that is followed wears what was attributed to it. A queued pull request wears its evaluation's money.
 - A cache wears its stored bytes at the feed's storage price, per month; picked, also the bytes.
+- Any other worker the feed names an instance type for wears that machine's price (see Machines: the plates and the cost view share one source).
 - A body nothing is known about wears nothing, never `$0.00`: a machine whose instance type has no price, an evaluation no job named, an exec job, a substituter.
 
 The view follows the fleet while it shows: the numbers are made again from the feed's answer on the frame after it arrives (and three times a second between, for the money that runs up), so a host that starts or stops, a pool that grows or a machine that changes type is in the burn with the next poll, without closing and opening the view; no request is made for it beyond the feed's own. A number never jumps to its new value: it counts there in about a second, tinted green while it falls and orange while it rises (the server's with an arrowhead), and its bar and the server's arcs slide with it. Under the server's chips a row of pips shows the machines running in each kind, one each in the kind's colour (twelve at most, then the count), a pip fading in or out as its machine comes or goes. A machine the feed does not list is not in any of it: a host outside the cluster's own nodes counts only when the feed gives it a `machines` row (with `ended_at` once it stops).
@@ -292,6 +293,48 @@ With a fleet feed that carries a `dispatch` object, the server (the sun) wears t
 ```
 
 `options` are the types the server could run on (the current one is added when it is missing), `usd_h` 0 for a type without a known price, `requested` null (or absent) while nothing is asked for. The two routes answer `{"ok": true, "stage": "awaiting", "requested": {...}}` or `{"ok": false, "error": "..."}`.
+
+## Machines
+
+Every other body that runs on a machine wears the instance type it runs on the same way, drawn by the same hand as the server's plate: the workers, the fleet's hosts, and a federation's nodes (an instance and its worker on one machine). A plate is as large as its body is on screen:
+
+- from afar nothing, then the chip glyph alone, under the body. The chip's tone is the type family's (the letters the name starts with: `m`, `c`, `r`, ...) and its shape the size class's (a larger chip with more pins for a larger type, a solid one for bare metal), so a ring of hosts of one type reads as one and an odd one out is seen;
+- nearer the chip and the type in a pill, then a pip per vcpu and the memory as a bar under them;
+- near the body, on the body under the pointer and on the picked body the whole plate: the price per hour and the numbers, and, with the pointer resting on it, what the body is and where.
+
+A plate carries only what the feed says: no pips without a vcpu count, no bar without a memory size, no price without one, and **a body the feed names no type for wears no plate**. In a crowd a plate takes the next smaller size, or goes, before it stands on a name, a panel, another body or another plate; the picked body's and the pointed one's keep theirs. A click on a plate picks its body. `--calm` (or `--screen-fx 0`) stills what moves on a plate.
+
+What the node planner decides for a body shows on its plate as the server's request does, in amber, from the plan the feed already carries (`solver`): a node the plan releases points to `×` and gives up its pips and its memory (to the type that takes its place instead, when the plan releases every node of one type and adds another), a fleet host the plan's pool releases the same, and a host whose pool has moved to another type points to that type. Nothing here changes a machine: `t` stays the server's, and the workers' classes keep their own panel.
+
+The types come from what the feed already says, in this order, and from an optional `instance_types` object:
+
+- a worker: its node of the plan (`solver.nodes[*].instance_type`), else `instance_types.workers` (by its id or its name), else, for an exec host, that host's machine;
+- a fleet host: its machine (`cost.machines[*]` with the host among its `hosts`), else `instance_types.hosts`, else its partition's type (`scaling.entries.<partition>.instance_type`), else its pool's (`solver.pools[*].instance_type`);
+- a federation's node: its own `instance_type` (`federation.instances[*].instance_type`), else the fleet host of its name.
+
+A type's vcpus and memory are read from `instance_types.types`, the server's `dispatch.options` and a partition's `scaling` options (a host's own cpu count stands in for its pips); its price from `cost.prices`, else from any of those.
+
+```json
+{
+  "instance_types": {
+    "types": {"m8i.xlarge": {"vcpu": 4, "mem_gb": 16, "usd_h": 0.21}, "c8g.2xlarge": {"vcpu": 8, "mem_gb": 16}},
+    "workers": {"builder-0": "m8i.xlarge", "0123456789abcdef": "c8g.2xlarge"},
+    "hosts": {"host-1": "c8g.2xlarge"}
+  }
+}
+```
+
+Everything in it is optional.
+
+**With the cost view (`$`) the plates are its price tags.** The plates and the cost view read one table of prices (the feed's `cost.prices`; a price a type has only elsewhere in the feed joins it), so a plate and the burn never say two prices for one type. While `$` shows:
+
+- a plate says its price per hour beside the type at every size but the glyph, its chip and its edge take the tone of the price (from green through the money's yellow to orange for the dearest type the fleet runs on), and it stands right of its body, where the server's plate stands, clear of the cost tags under the bodies;
+- a body whose plate says its price wears no second tag for the same number; a tag that says something else stays (a dispatching worker's partition, the picked body's detail, an evaluation's money);
+- a worker that is neither a dispatcher nor an exec host costs what its plate says, so the workers of the plan are in the view too;
+- what the planner decides says what it changes per hour beside its arrow (`→ × -$0.11/h`, `→ m8i.2xl +$0.31/h`);
+- the server's box tells its burn by instance type: a line per type with the chip its bodies wear, how many machines run on it and what they cost together, the dearest first. The lines (and the storage) sum to the burn, and each can be counted off on the plates.
+
+`--demo` and `--demo federation` name a type for every machine of the scene.
 
 ## Healer
 

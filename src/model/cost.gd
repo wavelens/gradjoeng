@@ -145,6 +145,27 @@ func burn() -> Dictionary:
 	return {"total": total, "kinds": kinds, "counts": counts, "machines": count, "unpriced": unpriced}
 
 
+## The running, priced machines by instance type: [{type, count, rate (all of them, per hour),
+## each (one, per hour), kinds}], the dearest type first. Their rates and the storage's sum to
+## the burn's total: the burn, told by type.
+func by_type() -> Array[Dictionary]:
+	var found := {}
+	for machine in machines:
+		if not machine.running() or not priced(machine):
+			continue
+		if not found.has(machine.instance_type):
+			found[machine.instance_type] = {"type": machine.instance_type, "count": 0, "rate": 0.0, "each": rate_of(machine), "kinds": {}}
+		var row: Dictionary = found[machine.instance_type]
+		row["count"] += 1
+		row["rate"] += rate_of(machine)
+		row["kinds"][machine.kind] = true
+	var rows: Array[Dictionary] = []
+	rows.assign(found.values())
+	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return a["rate"] > b["rate"] if a["rate"] != b["rate"] else str(a["type"]) < str(b["type"]))
+	return rows
+
+
 ## What everything cost between two times: {total, kinds}; the machines that came and went in
 ## between count for the time they ran, the storage for the whole span at today's size.
 func spent(from: float, to: float) -> Dictionary:

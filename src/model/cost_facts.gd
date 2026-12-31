@@ -7,7 +7,9 @@ extends RefCounted
 ## What one body costs, for the cost view (`of`): {amount, detail, rate, kinds}. The server stands
 ## for everything (the burn per hour, the day so far, the split by kind); a fleet host is its
 ## machine (its price, what it cost since it launched); a dispatching worker is its partition's
-## machines and an exec host its own; an evaluation and a build are what the ledger charged them;
+## machines and an exec host its own, any other worker the machine its plate names (the type
+## and price of MachineTypes, the plates' own source); the server's `types` tell its burn by
+## instance type (Cost.by_type); an evaluation and a build are what the ledger charged them;
 ## a cache is its stored bytes at the storage price; a queued pull request is its evaluation. A
 ## body nothing is known about gets {} and shows nothing, never a zero. Estimates on the feed's
 ## prices (Cost.basis), not a bill. Pure.
@@ -22,7 +24,10 @@ static func of(kind: String, id: String, cost: Cost, ledger: CostLedger, world: 
 		return {}
 	match kind:
 		"sun":
-			return server(cost, ledger, now, day_from)
+			var burn := server(cost, ledger, now, day_from)
+			if fleet and not burn.is_empty():
+				burn["dearest"] = fleet.machine_types.dearest(fleet)
+			return burn
 		"moon":
 			return host(cost, id, now)
 		"worker":
@@ -52,7 +57,7 @@ static func server(cost: Cost, ledger: CostLedger, now: float, day_from: float) 
 	if burn["unpriced"] > 0:
 		detail += " · %d unpriced" % burn["unpriced"]
 	return {"amount": Cost.per_hour(burn["total"]), "value": burn["total"], "unit": "/h", "detail": detail, "rate": burn["total"], "kinds": kinds, "basis": cost.basis,
-		"today": today["total"], "day": day["total"], "idle": ledger.idle if ledger else 0.0, "machines": burn["machines"]}
+		"today": today["total"], "day": day["total"], "idle": ledger.idle if ledger else 0.0, "machines": burn["machines"], "types": cost.by_type()}
 
 
 static func host(cost: Cost, name: String, now: float) -> Dictionary:
@@ -86,7 +91,12 @@ static func worker(cost: Cost, world: World, fleet: Fleet, id: String, now: floa
 			if pool["rate"] <= 0.0:
 				return {}
 			return {"amount": Cost.per_hour(pool["rate"]), "value": pool["rate"], "unit": "/h", "detail": "%d machines · %s since launch" % [pool["machines"], Cost.money(pool["spent"])], "rate": pool["rate"]}
-	return {}
+	# any other worker is its own machine, by the type and the price its plate shows (MachineTypes)
+	var type := fleet.machine_types.worker_type(world, fleet, id)
+	var rate := fleet.machine_types.price(type) if type else 0.0
+	if rate <= 0.0:
+		return {}
+	return {"amount": Cost.per_hour(rate), "value": rate, "unit": "/h", "detail": type, "rate": rate}
 
 
 ## What the ledger charged (`amount`), with the share of the burn it takes now.

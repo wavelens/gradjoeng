@@ -324,10 +324,17 @@ func set_shift(shift: Vector3) -> void:
 ## The screen rectangles the HUD's boxes cover (the header, the feeds, the fleet band, the
 ## controls panel and its tab, the list, a flashed hint).
 func occupied() -> Array[Rect2]:
+	return _rects([_header, _feed, _traffic, _fleet, _controls, _list, _queue, _lever, _dispatch, _flash, _feeds_tab, _fleet_tab, _controls.tab if _controls else null])
+
+
+## The rectangles of the HUD's boxes the view does not show through: occupied() without the
+## feeds (the bodies show behind their lines) and the flashed hint.
+func solid() -> Array[Rect2]:
+	return _rects([_header, _fleet, _controls, _list, _queue, _lever, _dispatch, _feeds_tab, _fleet_tab, _controls.tab if _controls else null])
+
+
+func _rects(boxes: Array) -> Array[Rect2]:
 	var rects: Array[Rect2] = []
-	var boxes: Array = [_header, _feed, _traffic, _fleet, _controls, _list, _queue, _lever, _dispatch, _flash, _feeds_tab, _fleet_tab]
-	if _controls:
-		boxes.append(_controls.tab)
 	for box in boxes:
 		if box and box.visible and box.is_inside_tree():
 			rects.append(box.get_global_rect())

@@ -96,6 +96,10 @@ const SERVER_OPTIONS := [
 	{"type": "m8i.16xlarge", "vcpu": 64, "mem_gb": 256.0, "usd_h": 3.36},
 ]
 const SERVER_MOVE := 60.0
+## The sizes of the instance types the scene's machines run on (the feed's `instance_types`):
+## vcpus and GiB of memory.
+const TYPE_SIZES := {"m8i.large": [2, 8.0], "m8i.xlarge": [4, 16.0], "m8i.2xlarge": [8, 32.0], "c8i.2xlarge": [8, 16.0], "c8g.2xlarge": [8, 16.0], "c8g.xlarge": [4, 8.0],
+	"m8g.large": [2, 8.0], "t4g.small": [2, 2.0]}
 ## The waves of a loop: when, the task, the commit's subject and what the evaluation holds:
 ## `light` small steps, `render` steps, `x86` and `arm` builds for the Slurm partitions,
 ## `substituted` and `rebuilt` packages, `faults` (step -> how it fails), `exec` (a program run in
@@ -1557,11 +1561,26 @@ func _fleet() -> void:
 			"budget": {"per_hour": HEALER_PER_HOUR, "used": _retries, "left": HEALER_PER_HOUR - _retries}, "actions": _actions.duplicate(true)},
 		"merge_queues": [_queue()],
 		"dispatch": server_machine(),
+		"instance_types": _instance_types(),
 		"cost": {"known": true, "currency": "USD", "basis": "list price", "error": "", "prices": {"instances": prices, "storage_gb_month": 0.023},
 			"machines": machines_rows + _ended.duplicate(true),
 			"caches": [{"name": PROJECT, "stored_bytes": int(3.2e11 + _stored), "sent_bytes_24h": int(6.0e10 + _stored * 0.6)}, {"name": STAGING, "stored_bytes": int(2.1e10 + _stored * 0.1), "sent_bytes_24h": int(2.0e9)}]},
 		"substitutions": _substitutions.duplicate(true), "substitution_sources": sources,
 		"cached": _cached.duplicate(true), "evaluations": _statuses.duplicate(true)}})
+
+
+## What the scene's machines run on, as a fleet feed's `instance_types` object: the sizes of
+## the types, and the type of every worker that is up (the Slurm nodes' types are their
+## machines' in `cost`).
+func _instance_types() -> Dictionary:
+	var types := {}
+	for type in TYPE_SIZES:
+		types[type] = {"vcpu": TYPE_SIZES[type][0], "mem_gb": TYPE_SIZES[type][1]}
+	var workers := {}
+	for machine in machines:
+		if machine.worker() and machine.state == UP:
+			workers[machine.name] = _spec(machine)["instance_type"]
+	return {"types": types, "workers": workers}
 
 
 ## The machine the server runs on, as a fleet feed's `dispatch` object: the type, its size and

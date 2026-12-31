@@ -170,6 +170,9 @@ var healer := Healer.new()
 var federation := Federation.new()
 ## The machine the Gradient server itself runs on (the feed's `dispatch` object; unknown without one).
 var dispatch := Dispatch.new()
+## The machines the bodies run on, by instance type (the feed's `instance_types` object and
+## what the rest of the feed says of types; empty without either).
+var machine_types := MachineTypes.new()
 var polled_at := ""
 var label := ""
 ## The project this instance builds, as the feed names it (`project`, else its `label`): the
@@ -225,6 +228,8 @@ static func parse(snapshot: Variant) -> Fleet:
 	fleet.healer = Healer.parse(snapshot.get("healer"))
 	fleet.federation = Federation.parse(snapshot.get("federation") if snapshot.has("federation") else snapshot)
 	fleet.dispatch = Dispatch.parse(snapshot.get("dispatch"))
+	fleet.machine_types = MachineTypes.parse(snapshot.get("instance_types"))
+	fleet.machine_types.gather(fleet)
 	for row in _rows(snapshot.get("nodes")):
 		var host := Host.new()
 		host.name = str(row.get("name", ""))
