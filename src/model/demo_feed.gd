@@ -1355,7 +1355,7 @@ func _plan(act: bool) -> void:
 		var running := up.size() + count(pool, BOOTING)
 		var started := _launch(pool, want[pool] - running)
 		if started > 0:
-			_say("planner", "scale-out", "the plan adds %d %s: %s %d -> %d" % [started, spec["instance_type"], spec["label"], running, running + started])
+			_say("planner", "scale-out", "+%d %s %s %d→%d" % [started, spec["instance_type"], spec["label"], running, running + started])
 		_fewer[pool] = _fewer[pool] + 1 if up.size() > want[pool] else 0
 		if _fewer[pool] < 3:
 			continue
@@ -1368,7 +1368,7 @@ func _plan(act: bool) -> void:
 		for machine in stopped:
 			_disconnect(machine)
 			refs.append({"kind": "worker", "id": machine.name})
-		_say("planner", "scale-in", "the plan releases %d %s: %s %d -> %d" % [stopped.size(), spec["instance_type"], spec["label"], up.size() + stopped.size(), up.size()], refs)
+		_say("planner", "scale-in", "-%d %s %s %d→%d" % [stopped.size(), spec["instance_type"], spec["label"], up.size() + stopped.size(), up.size()], refs)
 
 
 ## The horizon of the plan for the least time (seconds): the longest job and a quarter, and the

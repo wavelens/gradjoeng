@@ -162,6 +162,17 @@ func test_the_message_screen_carries_the_lines_as_they_are_newest_first() -> voi
 	equal([lines.size(), lines[0], lines[5]["text"]], [SolverConsole.MESSAGES, {"text": "solver  line 7 → x", "tone": "warn"}, "solver  line 2 → x"])
 
 
+func test_a_message_is_shown_whole_or_not_at_all() -> void:
+	var texts := PackedStringArray(["one two three four five six", "short", "seven eight nine ten eleven twelve", "last"])
+	# a body 30 high at a size of 8: lines at 8, 17 and 26, two more between two messages
+	equal(SolverConsolePanel.lay_messages(texts, 12, 30.0, 8).map(func(parts: PackedStringArray) -> Array: return Array(parts)), [["one two", "three four", "five six"]], "the next has no room for its one line under the first's three")
+	equal(SolverConsolePanel.lay_messages(texts.slice(1), 12, 30.0, 8).map(func(parts: PackedStringArray) -> Array: return Array(parts)), [["short"]], "the second would need three lines and has room for one: it is left out whole, and nothing after it is shown before it")
+	equal(SolverConsolePanel.lay_messages(texts.slice(1), 12, 48.0, 8).map(func(parts: PackedStringArray) -> Array: return Array(parts)), [["short"], ["seven eight", "nine ten", "eleven", "twelve"]])
+	equal(SolverConsolePanel.lay_messages(texts.slice(2), 12, 20.0, 8).map(func(parts: PackedStringArray) -> Array: return Array(parts)), [["seven eight", "nine ten…"]], "the newest alone, longer than the screen: as far as it goes, and it says that it is cut")
+	equal(SolverConsolePanel.lay_messages(PackedStringArray(["a", "b", "c", "d"]), 12, 30.0, 8).size(), 3, "8, 19 and 30: three messages of a line")
+	check(SolverConsolePanel.lay_messages(PackedStringArray(), 12, 30.0, 8).is_empty())
+
+
 func test_the_trace_is_on_the_methods_screen_when_the_feed_carries_one() -> void:
 	var titles := func(console: SolverConsole) -> Array: return screen(console, "MTH")["pages"].map(func(sheet: Dictionary) -> String: return sheet["title"])
 	equal([titles.call(seen([plan()])), titles.call(seen([plan("a", {"trace": {}})]))], [["MTH", "SOLVE", "WOR $/H BY SECS", "X86 $/H BY SECS"], ["MTH", "SOLVE", "WOR $/H BY SECS", "X86 $/H BY SECS"]], "no trace, or an empty one: no page of it")

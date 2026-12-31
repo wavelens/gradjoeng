@@ -67,3 +67,47 @@ func test_the_ceiling_unplaced_work_the_method_and_the_feed_each_say_their_chang
 	check(notes.observe(Fleet.parse({"polled_at": "x"}).solver, 300.0).is_empty())
 	equal(texts(notes.observe(plan("j"), 330.0)), ["solver  back in the feed"])
 	check(SolverNotes.new().observe(Fleet.parse({"polled_at": "x"}).solver, 0.0).is_empty(), "a feed that never had a planner says nothing")
+
+
+## Every line the planner's news can say, in its short form, with numbers and names as long as
+## they get: [text, the lines it may take on the message screen].
+static func every_short() -> Array:
+	var out := []
+	var notes := SolverNotes.new()
+	var big := {"actual_per_hour": 1234.0, "planned_per_hour": 1180.0, "types": [{"instance_type": "c7i-flex.12xlarge", "existing": 480, "keep": 480, "add": 24, "release": 0, "price_per_hour": 4.0},
+		{"instance_type": "r8gd.metal-48xl", "existing": 36, "keep": 0, "add": 0, "release": 36, "price_per_hour": 2.0}]}
+	for line in notes.observe(plan("a"), 0.0):
+		out.append([line.get("short", ""), 1])  # a plan of an ordinary size: one line
+	for line in notes.observe(plan("b", 0, 0, big), 200.0):
+		out.append([line.get("short", ""), 2])  # the largest plan and the longest type names: two
+	var stuck := {"unplaced_work": [{"architecture": "x", "cpus_milli": 1, "memory_mb": 1, "secs": 1.0, "jobs": 12345}]}
+	var steps := [plan("c", 0, 0, {"ceiling_binds": true}), plan("d"), plan("e", 0, 0, stuck), plan("f"), plan("g", 0, 0, {"method": "greedy"}), plan("h"), Fleet.parse({"polled_at": "x"}).solver, plan("i")]
+	for index in steps.size():
+		for line in notes.observe(steps[index], 400.0 + 30.0 * index):
+			out.append([line.get("short", ""), 1])
+	return out
+
+
+func test_every_line_has_a_short_form_that_fits_the_message_screen_whole() -> void:
+	var shorts := every_short()
+	equal(shorts.map(func(pair: Array) -> String: return pair[0]), ["plan =11 +0 -0 $58→$58", "plan =480 +24 -36 $1234→$1180", "r8gd.metal-48xl → c7i-flex.12xlarge up", "plan =11 +0 -0 $58→$58", "ceiling binds", "ceiling free", "12345 jobs no node", "all placed",
+		"exact → greedy", "greedy → exact", "feed gone", "feed back"], "every kind of line, none without a short form")
+	var columns := SolverConsolePanel.message_columns()
+	var room := SolverConsolePanel.body_size().x - SolverConsolePanel.MESSAGE_GUTTER
+	for pair: Array in shorts:
+		var parts := SolverConsolePanel.fold(pair[0], columns)
+		check(parts.size() <= pair[1], "'%s' takes %d lines of %d letters on the message screen, %d at most" % [pair[0], parts.size(), columns, pair[1]])
+		for part in parts:
+			check(SolverConsolePanel.wide(part, SolverConsolePanel.MESSAGE_TEXT) <= room + 0.01, "'%s' is %.1f wide in a room of %.1f" % [part, SolverConsolePanel.wide(part, SolverConsolePanel.MESSAGE_TEXT), room])
+	var all := PackedStringArray(shorts.map(func(pair: Array) -> String: return pair[0]))
+	var laid := SolverConsolePanel.lay_messages(all.slice(4), columns, SolverConsolePanel.body_size().y)
+	equal(laid.size(), 5, "five messages of a line stand on the screen at once")
+	var whole := SolverConsolePanel.lay_messages(all, columns, SolverConsolePanel.body_size().y)
+	var lines := 0
+	for index in whole.size():
+		equal(Array(whole[index]), Array(SolverConsolePanel.fold(all[index], columns)), "what stands there is the whole message, in order")
+		lines += whole[index].size()
+	check(whole.size() >= 3 and whole.size() < all.size() and SolverConsolePanel.MESSAGE_TEXT + (lines - 1) * (SolverConsolePanel.MESSAGE_TEXT + 1.0) + (whole.size() - 1) * SolverConsolePanel.MESSAGE_GAP <= SolverConsolePanel.body_size().y + 0.5,
+		"the newest stand whole inside the screen (%d messages, %d lines) and the rest wait" % [whole.size(), lines])
+	print("message screen: %d letters a line, %.1f wide; " % [columns, room], shorts.map(func(pair: Array) -> String: return "%s=%.1f" % [pair[0], SolverConsolePanel.wide(pair[0], SolverConsolePanel.MESSAGE_TEXT)]))
+

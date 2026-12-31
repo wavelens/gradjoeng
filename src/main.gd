@@ -989,7 +989,7 @@ func _on_events(answer: Dictionary, star: StarSystem) -> void:
 	var now := ApiSource.now()
 	for event in fresh:
 		if event.tag in PLANNER_TAGS:
-			_planner_line(star, "%s  %s" % [event.tag, event.text], event.cls, event)
+			_planner_line(star, "%s  %s" % [event.tag, event.text], event.cls, event, event.text)
 		else:
 			star.world.note(event.row(), event.cls, event.indent(), event.refs)
 		for ref in event.refs:
@@ -1005,8 +1005,8 @@ const PLANNER_TAGS := ["planner", "solver"]
 ## A line of the node planner's (its own news of a plan, or a line of the event stream under
 ## one of PLANNER_TAGS): it goes to the console's message screen, and into the headline feed
 ## only while the console is switched off (`p`), so it is never said twice at once.
-func _planner_line(star: StarSystem, text: String, tone: String, event: OperatorEvents.Event = null) -> void:
-	star.solver_console.say(text, tone)
+func _planner_line(star: StarSystem, text: String, tone: String, event: OperatorEvents.Event = null, short: String = "") -> void:
+	star.solver_console.say(short if not short.is_empty() else text, tone)  # every line of that screen is the planner's: its short form, without the tag
 	if solver_console.wanted:
 		return
 	if event:
@@ -1341,7 +1341,7 @@ func _on_fleet(snapshot: Fleet, star: StarSystem) -> void:
 	star.solver_show.observe(snapshot.solver, star.world.time, snapshot.hosts)
 	star.solver_console.observe(snapshot.solver, star.world.time, Time.get_unix_time_from_system())
 	for line in star.solver_notes.observe(snapshot.solver, Time.get_unix_time_from_system()):
-		_planner_line(star, line["text"], line["tone"])
+		_planner_line(star, line["text"], line["tone"], null, line.get("short", ""))
 	star.healer_show.observe(snapshot.healer, star.world.time)
 	star.federation_show.observe(snapshot.federation, star.world.time)
 	star.world.observe_substitutions(snapshot.substitutions, snapshot.substitution_sources)

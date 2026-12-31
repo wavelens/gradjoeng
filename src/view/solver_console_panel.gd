@@ -970,32 +970,91 @@ func _brackets(box: Rect2, color: Color, arm: float) -> void:
 ## The lines as they are, newest first, each wrapped to the screen and in its tone, as many as
 ## fit; a line said since the last plan has a bar in the margin (out for the blinks of its turn).
 func _lines(body: Rect2, page: Dictionary, ink: Color, bound: bool) -> void:
-	var size_px := TEXT - 1
-	var left := body.position.x + GUTTER
-	var columns := maxi(int(floorf((body.end.x - left) / wide("M", size_px))), 8)
-	var y := body.position.y + size_px
+	var size_px := MESSAGE_TEXT
+	var left := body.position.x + MESSAGE_GUTTER
+	var texts := PackedStringArray()
 	var lines: Array = page["lines"]
-	for index in _built(lines.size()):
+	for line: Dictionary in lines:
+		texts.append(str(line["text"]))
+	var laid := lay_messages(texts, message_columns(body.size.x), body.size.y, size_px)
+	var y := body.position.y + size_px
+	for index in _built(laid.size()):
 		var line: Dictionary = lines[index]
 		var color := tone_ink(line["tone"] if line["tone"] in ["warn", "bad", "good"] else "", ink, bound)
-		var first := true
 		var from := y - size_px + 1.0
-		for part in fold(str(line["text"]), columns):
-			if y > body.end.y + 0.5:
-				break
+		_lamp(Vector2(body.position.x + 3.0, from + 1.0), str(line["tone"]), color)
+		var first := true
+		for part: String in laid[index]:
 			_text(part, Vector2(left, y), body.end.x - left, Color(color, 1.0 if first else 0.8), size_px)
 			y += size_px + 1.0
 			first = false
-		if first:
-			return
 		var bar := Rect2(body.position.x, from, 2.0, maxf(y - size_px - from, 2.0))
 		if console.changed.has("MSG/%d" % index):
 			_spots["l%d" % index] = bar
 			if not ("l%d" % index == _active and _lit):
 				draw_rect(bar, Color.WHITE)
-		y += 2.0
-		if y > body.end.y + 0.5:
-			return
+		y += MESSAGE_GAP
+
+
+## A message's state as a flat mark before its words, in its ink: a full square for good news,
+## a hollow one for a warning, a crossed one for bad news, a short stroke for plain news.
+func _lamp(at: Vector2, tone: String, color: Color) -> void:
+	var box := Rect2(_px(at), Vector2(4.0, 4.0))
+	match tone:
+		"good":
+			draw_rect(box, color)
+		"warn":
+			draw_rect(Rect2(box.position + Vector2(0.5, 0.5), box.size - Vector2.ONE), color, false, 1.0)
+		"bad":
+			draw_rect(Rect2(box.position + Vector2(0.5, 0.5), box.size - Vector2.ONE), color, false, 1.0)
+			draw_rect(Rect2(box.position + Vector2(1.0, 1.0), Vector2(2.0, 2.0)), color)
+		_:
+			draw_rect(Rect2(box.position + Vector2(0.0, 1.0), Vector2(4.0, 2.0)), Color(color, 0.7))
+
+
+## The message screen's type and room: its text's size, the room left of a message for its
+## bar and its state's mark, and the room between two messages.
+const MESSAGE_TEXT := TEXT - 1
+const MESSAGE_GUTTER := 9.0
+const MESSAGE_GAP := 2.0
+const CUT := "…"
+
+
+## The room of a page's body on a screen: what is left of SCREEN inside its edge and under its
+## title line.
+static func body_size() -> Vector2:
+	return SCREEN - Vector2(6.0, 6.0 + ROW + 3.0)
+
+
+## How many letters a line of a message has room for in a body `width` wide, by the face in use
+## (a letter's advance over a long run, as the lines are set).
+static func message_columns(width: float = body_size().x) -> int:
+	return maxi(int(floorf((width - MESSAGE_GUTTER) / (wide("M".repeat(40), MESSAGE_TEXT) / 40.0) + 0.001)), 8)
+
+
+## Which of `texts` (newest first) a body `height` high shows, each folded to `columns`: whole
+## messages only, in their order, and none after the first that has no room for all of its
+## lines, so a message is never drawn in part. The newest alone is the exception when it is
+## longer than the whole body: it is shown as far as it goes and ends in CUT, since a screen
+## with news and nothing on it would say less.
+static func lay_messages(texts: PackedStringArray, columns: int, height: float, size_px: int = MESSAGE_TEXT) -> Array[PackedStringArray]:
+	var laid: Array[PackedStringArray] = []
+	var step := size_px + 1.0
+	var y := float(size_px)
+	for text in texts:
+		var parts := fold(text, columns)
+		if parts.is_empty():
+			continue
+		if y + (parts.size() - 1) * step > height + 0.5:
+			if laid.is_empty():
+				var room := maxi(int(floorf((height + 0.5 - y) / step)) + 1, 1)
+				parts = parts.slice(0, room)
+				parts[room - 1] = parts[room - 1].left(columns - 1) + CUT
+				laid.append(parts)
+			break
+		laid.append(parts)
+		y += parts.size() * step + MESSAGE_GAP
+	return laid
 
 
 ## `text` in lines of `columns` letters at most, cut at spaces where there are any; runs of
