@@ -586,7 +586,7 @@ func _why(lever: ResolveLevers.Lever) -> String:
 
 ## The one reason no lever can be pulled ("" when each has its own): no control server.
 func common() -> String:
-	return "" if levers.known else "needs: %s" % ResolveLevers.NO_SERVER
+	return "" if levers.known else "needs: %s" % (ResolveLevers.NO_LEVERS if levers.reachable else ResolveLevers.NO_SERVER)
 
 
 func _lever_width(lever: ResolveLevers.Lever, font: Font) -> float:

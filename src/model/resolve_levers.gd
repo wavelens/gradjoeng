@@ -58,6 +58,7 @@ const TABLE := [
 
 ## Why a lever cannot be pulled, as its chip says it.
 const NO_SERVER := "control server"
+const NO_LEVERS := "levers on the control server"
 const NO_OPERATOR := "--operator"
 const NO_KEY := "key file"
 const VIEW_ONLY := "view only"
@@ -85,6 +86,8 @@ var levers: Array[Lever] = []
 ## Whether a control server answered with its list, whether it runs for real (`live`) or only
 ## says what it would do (`dry-run`), and its name for the cluster.
 var known := false
+## Whether there is a control server at all (one may answer without serving the levers).
+var reachable := false
 var mode := ""
 var cluster := ""
 ## Whether the server wants a key with a change, and an operator's name.
@@ -111,7 +114,7 @@ func update(document: Variant) -> void:
 	for lever in levers:
 		lever.offered = false
 		lever.level = OFF
-		lever.missing = "backend" if known else NO_SERVER
+		lever.missing = "backend" if known else (NO_LEVERS if reachable else NO_SERVER)
 		lever.bounds = {}
 	if not known:
 		return
@@ -149,7 +152,7 @@ func of_group(group: String) -> Array[Lever]:
 ## `operator` (the name given), `key` (whether a key file was).
 func blocked(lever: Lever, seat: Dictionary = {}) -> String:
 	if not known:
-		return "needs: %s" % NO_SERVER
+		return "needs: %s" % (NO_LEVERS if reachable else NO_SERVER)
 	if not lever.missing.is_empty():
 		return "needs: %s" % lever.missing
 	if lever.changes():

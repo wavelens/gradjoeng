@@ -110,6 +110,9 @@ func test_a_lever_is_off_until_a_server_offers_it_and_says_why() -> void:
 	var levers := ResolveLevers.new()
 	var abort := levers.by_id("abort-evaluation")
 	equal(levers.blocked(abort), "needs: control server")
+	levers.reachable = true
+	levers.update(null)
+	equal(levers.blocked(abort), "needs: levers on the control server", "a server that answers without them")
 	levers.update({"mode": "live", "key": true, "levers": [
 		{"id": "abort-evaluation", "level": "operator-only", "enabled": true},
 		{"id": "evaluation-failures", "enabled": true},

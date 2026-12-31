@@ -86,6 +86,7 @@ func refresh() -> void:
 	var levers: ResolveLevers = _levers[star.index]
 	_read_document(star)
 	var document: Dictionary = _documents.get(star.index, {})
+	levers.reachable = star.demo != null or (star.control_poll != null and star.control_seen)
 	levers.update(document if not document.is_empty() else null)
 	var facts := facts_of(star)
 	if document.get("triage") is Dictionary:
