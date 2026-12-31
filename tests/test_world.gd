@@ -404,7 +404,12 @@ func test_caches_lie_on_a_flat_half_circle_above_the_system() -> void:
 				check(positions[i].distance_to(positions[i - 1]) >= World.CACHE_SPACING * 0.95, "spaced: %s" % positions[i].distance_to(positions[i - 1]))
 		check(world.band_height > World.SUN_RADIUS + 3.0, "above the sun")
 		var edge := world.worker_ring + world.pitch_goal() / 2.0
-		check(world.band_height * cos(World.VIEW_PITCH) - radius * sin(World.VIEW_PITCH) > edge * sin(World.VIEW_PITCH), "and high enough to be seen above the far edge of the workers' ring from the resting tilt, on whichever side of the band a body is: %.1f" % world.band_height)
+		var tilt := World.VIEW_PITCH
+		var depth := world.band_goal() * World.VIEW_DEPTH
+		var band_seen := (world.band_height * cos(tilt) - radius * sin(tilt)) / (depth - world.band_height * sin(tilt) - radius * cos(tilt))
+		var edge_seen := edge * sin(tilt) / (depth + edge * cos(tilt))
+		check(band_seen > edge_seen, "and high enough to be seen above the far edge of the workers' ring by the resting camera, on whichever side of the band a body is: %.1f" % world.band_height)
+		check(world.band_height * cos(tilt) < (edge + radius) * sin(tilt) + World.BAND_RISE, "and no higher than that takes (the far edge is farther from the eye than the band, so it is seen lower): %.1f" % world.band_height)
 
 
 func test_stored_nar_flies_from_server_into_its_cache_only() -> void:

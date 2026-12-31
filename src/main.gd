@@ -586,14 +586,15 @@ func _hovered_moon() -> String:
 ## The camera slides out to hold the whole system when the fleet arrives and whenever its moon
 ## count crosses a doubling, its dispatchers are learnt, its moons' reach grows past a step
 ## (FleetMoons.EXTENT_STEP: the families' orbits widen with their shells), its workers appear or
-## the fleet band's height changes (so a family on one worker never hangs off the edge); never
-## while a body is followed or the tree is up, and a wheel or pinch afterwards moves the camera
-## as ever.
+## the fleet band's height or the window's shape changes (so a family on one worker never hangs
+## off the edge); never while a body is followed or the tree is up, and a wheel or pinch
+## afterwards moves the camera as ever. The sun stays in the middle of the window through every
+## fit (CameraRig.framed).
 func _auto_fit() -> void:
 	if flat or TreeLayout.blend > 0.0 or focus.active() or not rig.is_inside_tree():
 		return
 	var moon_key: Array = fleet_moons.fit_key() if fleet_moons else [0, 0, 0, 0]
-	var key := moon_key + [mini(world.ring_workers(), 2), roundi(hud.band_inset() / 24.0), roundi(world.ring_goal() / FleetMoons.EXTENT_STEP), roundi(world.band_goal() / FleetMoons.EXTENT_STEP), roundi(world.height_goal() / FleetMoons.EXTENT_STEP), roundi(system_floor() / FleetMoons.EXTENT_STEP), roundi(system.federation_show.reach(World.server_position()) / FleetMoons.EXTENT_STEP)]
+	var key := moon_key + [mini(world.ring_workers(), 2), roundi(hud.band_inset() / 24.0), roundi(world.ring_goal() / FleetMoons.EXTENT_STEP), roundi(world.band_goal() / FleetMoons.EXTENT_STEP), roundi(world.height_goal() / FleetMoons.EXTENT_STEP), roundi(system_floor() / FleetMoons.EXTENT_STEP), roundi(system.federation_show.reach(World.server_position()) / FleetMoons.EXTENT_STEP), roundi(get_viewport().get_visible_rect().size.aspect() * 20.0)]
 	if key == _fit_key:
 		return
 	_fit_key = key

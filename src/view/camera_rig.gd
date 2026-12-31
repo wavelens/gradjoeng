@@ -10,6 +10,9 @@ extends Camera3D
 ## The resting framing (the start, and home()) looks at the system from the front, PITCH above
 ## its plane: a gentle tilt that shows the rings as rings, the gates face-on and the links level,
 ## never edge-on; a drag leaves it and home() eases back to it.
+## The look point is the exact middle of the window, always: nothing slides the view off it, so
+## the sun rests in the centre of the frame, a zoom closes in on it and a fit makes the same room
+## on both sides of it (the larger of what the system needs above and below, left and right).
 
 const DISTANCE := 82.0
 ## The resting pitch (radians above the system's plane) and the seconds home() takes to ease the
@@ -31,10 +34,10 @@ const FIT_WIDTH := 150.0
 ## counts on screen beyond its foreshortening (the sun, the glyphs, the tilted orbits): a share
 ## of its radius.
 const FIT_MARGIN := 1.12
+## The most of the window's height a band at the bottom counts for in a fit: under a taller one
+## the system keeps the size this much leaves it, its near edge behind the band.
+const CUT_MOST := 0.3
 const FIT_THICKNESS := 0.12
-## How much larger the disc's near half is on screen than its far half (it is closer to the eye):
-## the room a frame slid up for a crown keeps below the look point, as a share of the disc's edge.
-const NEAR_SWELL := 1.3
 
 ## Whether a drag is ignored: the tree view is a flat list and has nothing to orbit.
 var fixed := false
@@ -47,16 +50,9 @@ var distance := DISTANCE
 var goal_distance := DISTANCE
 ## What the camera looks at: the focus's centre, eased by the focus toward the locked body.
 var anchor := Vector3.ZERO
-## The share of the window's height a band covers at the bottom (0 to 0.9): the view's centre is
-## lifted by half of it (follow), so the look point sits in the middle of what is left.
+## The share of the window's height a band covers at the bottom (0 to CUT_MOST): the look point
+## stays in the middle of the window and a fit keeps the system above the band (fit_distance).
 var bottom_cut := 0.0
-## How far the view is slid up (world units along the camera's up) so a system with a crown sits
-## lower in the frame, and where that eases to (fit_to sets it).
-var rise := 0.0
-var rise_goal := 0.0
-## The distance the rise was made for (fit_to's): nearer or farther than that the slide is as
-## much less or more, so the look point keeps its place on the screen through a zoom (slide()).
-var rise_at := 0.0
 ## Extra distance while a flight between star systems runs (the camera pulls away and settles).
 var lift := 0.0
 var _time := 0.0
@@ -80,15 +76,22 @@ func look_point() -> Vector3:
 	return anchor
 
 
+## The share of the window's half height the system has below the look point when a band covers
+## the bottom `bottom_cut_` of the window: the look point is the window's middle, so the band
+## takes its height out of the lower half (0.5 - cut of 0.5).
+static func room_below(bottom_cut_: float) -> float:
+	return 1.0 - 2.0 * clampf(bottom_cut_, 0.0, CUT_MOST)
+
+
 ## The distance at which the system's disc of `radius` around the look point fits a view of
 ## `fov_deg` (vertical) and `aspect` seen from `pitch_` (radians above the disc; the disc is
 ## foreshortened to its sine, plus FIT_THICKNESS), with FIT_MARGIN of room, when the bottom
-## `bottom_cut_` of the window (0 to 0.9) is covered by a band (the view's centre lifted over it,
-## see bottom_cut): the tighter of the height and the width, inside DISTANCE_RANGE.
+## `bottom_cut_` of the window is covered by a band (room_below: the disc is centred on the
+## window's middle, so its near edge is what the band crowds): the tighter of the height and the
+## width, inside DISTANCE_RANGE.
 static func fit_distance(radius: float, fov_deg: float, aspect: float, bottom_cut_: float = 0.0, pitch_: float = PITCH) -> float:
 	var half := tan(deg_to_rad(fov_deg) / 2.0)
-	var usable := 1.0 - clampf(bottom_cut_, 0.0, 0.9)
-	var by_height := radius * (sin(absf(pitch_)) + FIT_THICKNESS) * FIT_MARGIN / (half * usable)
+	var by_height := radius * (sin(absf(pitch_)) + FIT_THICKNESS) * FIT_MARGIN / (half * room_below(bottom_cut_))
 	var by_width := radius * FIT_MARGIN / (half * maxf(aspect, 0.1))
 	return clampf(maxf(by_height, by_width), DISTANCE_RANGE.x, DISTANCE_RANGE.y)
 
@@ -97,36 +100,26 @@ static func fit_distance(radius: float, fov_deg: float, aspect: float, bottom_cu
 ## point fits the view, never closer than DISTANCE (the resting framing); `bottom_cut` as for
 ## fit_distance. A later wheel or pinch moves the goal as ever. The distance set, for a test or
 ## a log.
-## With a `crown` (how far above the look point, along the camera's up, the system's highest
-## part reaches: a band of caches over it, its name above that), the frame is not widened round
-## the centre for it: the view slides up by `rise` so the disc sits lower and the crown near the
-## top edge, and the camera only backs off as far as that taller frame needs.
-## A `floor` is the same below: how far under the look point the system's lowest part reaches (a
-## wormhole beneath it); the frame makes room for it on that side.
+## A `crown` is how far above the look point, along the camera's up, the system's highest part
+## reaches (a band of caches over it, its name above that), a `floor` how far under it the lowest
+## (a wormhole beneath it): the frame holds both with the look point in its middle (framed).
 func fit_to(radius: float, bottom_cut_: float = 0.0, crown: float = 0.0, floor_: float = 0.0) -> float:
 	var aspect := get_viewport().get_visible_rect().size.aspect() if is_inside_tree() else 16.0 / 9.0
-	var frame := crowned(radius, crown, fov, aspect, bottom_cut_, goal_pitch, floor_)
-	rise_goal = frame.y
-	var goal := maxf(DISTANCE, frame.x / fit())
-	rise_at = goal
+	var goal := maxf(DISTANCE, framed(radius, crown, fov, aspect, bottom_cut_, goal_pitch, floor_) / fit())
 	zoom_to(goal)
 	return goal
 
 
-## The frame for a disc of `radius` with a `crown`: Vector2(the distance that fits it, how far the
-## view slides up). The disc's own top and bottom are `radius * (sin(pitch) + FIT_THICKNESS)` from
-## the look point; a crown above that top makes the frame taller on that side only.
-static func crowned(radius: float, crown: float, fov_deg: float, aspect: float, bottom_cut_: float = 0.0, pitch_: float = PITCH, floor_: float = 0.0) -> Vector2:
-	var plain := fit_distance(radius, fov_deg, aspect, bottom_cut_, pitch_)
-	var edge := radius * (sin(absf(pitch_)) + FIT_THICKNESS)
-	if crown <= edge and floor_ <= edge:
-		return Vector2(plain, 0.0)
-	crown = maxf(crown, edge)
+## The distance that holds a disc of `radius` with a `crown` above the look point and a `floor`
+## under it, the look point in the middle of the window: the farthest of what the disc, the
+## crown (against the upper half of the window) and the floor (against the lower half, less a
+## band at the bottom) need. The frame is never slid toward the taller side: what reaches
+## farther from the look point sets the room on both sides of it.
+static func framed(radius: float, crown: float, fov_deg: float, aspect: float, bottom_cut_: float = 0.0, pitch_: float = PITCH, floor_: float = 0.0) -> float:
 	var half := tan(deg_to_rad(fov_deg) / 2.0)
-	var usable := 1.0 - clampf(bottom_cut_, 0.0, 0.9)
-	var near := maxf(edge * NEAR_SWELL, floor_)
-	var by_height := (near + crown) / 2.0 * FIT_MARGIN / (half * usable)
-	return Vector2(clampf(maxf(plain, by_height), DISTANCE_RANGE.x, DISTANCE_RANGE.y), (crown - near) / 2.0)
+	var above := maxf(crown, 0.0) * FIT_MARGIN / half
+	var below := maxf(floor_, 0.0) * FIT_MARGIN / (half * room_below(bottom_cut_))
+	return clampf(maxf(fit_distance(radius, fov_deg, aspect, bottom_cut_, pitch_), maxf(above, below)), DISTANCE_RANGE.x, DISTANCE_RANGE.y)
 
 
 ## The resting framing again: the yaw back to the front, the pitch back to PITCH (eased by
@@ -156,16 +149,6 @@ func follow(shake: float, delta: float) -> void:
 	var look := look_point()
 	position = look + offset(_time) * (distance + lift) * fit() + jitter
 	look_at(look + jitter, Vector3.UP)
-	rise = lerpf(rise, rise_goal, 1.0 - exp(-delta / ZOOM_SETTLE))
-	v_offset = -bottom_cut * tan(deg_to_rad(fov) / 2.0) * (distance + lift) * fit() + slide(rise, distance + lift, rise_at)
-
-
-## How far the view is slid up at `distance` for a rise made for the distance `fitted`: in
-## proportion, so the look point stands at the same height on the screen at every zoom. (A rise
-## kept as it was while the camera came closer pushed the look point down the screen, off its
-## bottom edge from close; none without a fitted distance.)
-static func slide(rise_: float, distance_: float, fitted: float) -> float:
-	return rise_ * distance_ / fitted if fitted > 0.0 else rise_
 
 
 ## Unit direction from the look point to the camera at time `at`: the yaw (plus the slow sway) and

@@ -158,7 +158,7 @@ func test_no_label_lies_on_a_label_a_body_or_the_title_in_the_crowd() -> void:
 	var projector: Callable = optics[0]
 	var eye: Vector3 = optics[1]
 	var up := Vector3(0.0, cos(CameraRig.PITCH), -sin(CameraRig.PITCH))
-	var title_at: Vector3 = projector.call(up * StarSystem.title_lift(world.band_radius, up))
+	var title_at: Vector3 = projector.call(up * StarSystem.title_lift(world.band_radius, up, world.band_height, world.band_reach()))
 	var title_size: Vector2 = Hud.monospace(true).get_string_size("Gradjöng", HORIZONTAL_ALIGNMENT_LEFT, -1, StarSystem.LABEL_SIZE) * StarSystem.LABEL_PIXEL * title_at.z
 	var title := Rect2(Vector2(title_at.x, title_at.y) - title_size / 2.0, title_size)
 	view.labels.projector = projector
@@ -452,7 +452,7 @@ func test_from_a_rotated_camera_the_moons_and_the_title_still_keep_clear_of_the_
 		var optics := lens(world.band_goal() + WorldView.CACHE_RADIUS, screen, heading)
 		var projector: Callable = optics[0]
 		var up := Vector3(0.0, cos(CameraRig.PITCH), -sin(CameraRig.PITCH)).rotated(Vector3.UP, heading)
-		var title_at: Vector3 = projector.call(up * StarSystem.title_lift(world.band_radius, up))
+		var title_at: Vector3 = projector.call(up * StarSystem.title_lift(world.band_radius, up, world.band_height, world.band_reach()))
 		var title_size: Vector2 = Hud.monospace(true).get_string_size("Gradjöng", HORIZONTAL_ALIGNMENT_LEFT, -1, StarSystem.LABEL_SIZE) * StarSystem.LABEL_PIXEL * title_at.z
 		var title := Rect2(Vector2(title_at.x, title_at.y) - title_size / 2.0, title_size)
 		view.labels.projector = projector

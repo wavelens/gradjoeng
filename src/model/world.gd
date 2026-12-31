@@ -20,6 +20,9 @@ const BARE_PITCH := 14.0
 ## and the names around it).
 const VIEW_PITCH := 0.62
 const TILT_MOST := 1.0
+## How far the resting camera stands from the sun, in reaches of the system's edge (what a
+## frame that holds the system comes to): the cache band's height is worked out for an eye there.
+const VIEW_DEPTH := 3.0
 const BAND_RISE := 3.5
 ## The room the system's outer edge keeps outside the workers' reach (a worker's name).
 const BAND_CLEAR := 6.0
@@ -270,15 +273,28 @@ func band_reach() -> float:
 	return Bodies.band_radius(maxi(caches.size(), substituters.ordered().size()))
 
 
-## The height the cache band eases to. A point `h` above the plane and `d` from the axis is seen
-## at least `h * cos(tilt) - d * sin(tilt)` up the screen from the sun, the far edge of a ring of
-## radius `r` at `r * sin(tilt)`: the band clears the system's outer edge from every side when
-## `h >= (r + d) * tan(tilt)`, BAND_RISE more for its bodies and the names under it. The tilt is
-## the camera's, never less than the resting one (a lower camera only lifts the band on screen)
-## and never more than TILT_MOST (from straight above nothing is above anything).
+## The height the cache band eases to: just above the far edge of the system as the resting
+## camera sees it, no higher (a band far above the system would need a frame that tall on both
+## sides of the sun, and the system would be small in it). The eye is `VIEW_DEPTH` reaches from
+## the sun, `tilt` above the plane. The far edge of a ring of radius `r` is `r * sin(tilt)` up
+## the eye's frame and `r * cos(tilt)` farther away than the sun, so it is seen at the slope
+## `f = r * sin(tilt) / (depth + r * cos(tilt))`; a point `h` above the plane and `d` from the
+## axis on the eye's side is `h * cos(tilt) - d * sin(tilt)` up and `h * sin(tilt) + d * cos(tilt)`
+## nearer. The band's nearest body is seen on the far edge when the two slopes are the same:
+## `h = (f * (depth - d * cos(tilt)) + d * sin(tilt)) / (cos(tilt) + f * sin(tilt))`; BAND_RISE
+## more for its bodies and the names under it. The tilt is the camera's, never less than the
+## resting one (a lower camera only lifts the band on screen) and never more than TILT_MOST
+## (from straight above nothing is above anything).
 func height_goal() -> float:
-	var tilt := clampf(view_pitch, VIEW_PITCH, TILT_MOST)
-	return maxf(Bodies.CACHE_BAND_HEIGHT, (band_goal() - BAND_CLEAR / 2.0 + band_reach()) * tan(tilt) + BAND_RISE)
+	return band_height_for(band_goal() - BAND_CLEAR / 2.0, band_reach(), clampf(view_pitch, VIEW_PITCH, TILT_MOST))
+
+
+## height_goal for a system whose edge is `edge` from the sun and a band of radius `reach` seen
+## from `tilt` above the plane.
+static func band_height_for(edge: float, reach: float, tilt: float) -> float:
+	var depth := edge * VIEW_DEPTH
+	var slope := edge * sin(tilt) / (depth + edge * cos(tilt))
+	return maxf(Bodies.CACHE_BAND_HEIGHT, (slope * (depth - reach * cos(tilt)) + reach * sin(tilt)) / (cos(tilt) + slope * sin(tilt)) + BAND_RISE)
 
 
 ## The radius the system's outer edge eases to: outside the workers' ring and everything around a
