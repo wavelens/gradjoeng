@@ -165,6 +165,9 @@ var cost := Cost.new()
 var solver := Solver.new()
 ## The healer's state and its recent actions (the feed's `healer` object; unknown without one).
 var healer := Healer.new()
+## The federated instance the feed tells of (its `federation` object, or the document itself
+## when it is one; unknown without).
+var federation := Federation.new()
 var polled_at := ""
 var label := ""
 ## The project this instance builds, as the feed names it (`project`, else its `label`): the
@@ -188,7 +191,7 @@ var _groups_for := -1
 
 ## The keys a feed's document carries (any one of them): what tells a feed from another page at
 ## the same path (a Gradient server's own pages are no feed).
-const FEED_KEYS := ["polled_at", "nodes", "jobs", "label", "project", "merge_queues", "substitutions", "cached", "evaluations", "topology", "autoscale"]
+const FEED_KEYS := ["polled_at", "nodes", "jobs", "label", "project", "merge_queues", "substitutions", "cached", "evaluations", "topology", "autoscale", "federation", "instances"]
 
 
 ## Whether a document answers as a fleet feed.
@@ -218,6 +221,7 @@ static func parse(snapshot: Variant) -> Fleet:
 	fleet.cost = Cost.parse(snapshot.get("cost"))
 	fleet.solver = Solver.parse(snapshot.get("solver"))
 	fleet.healer = Healer.parse(snapshot.get("healer"))
+	fleet.federation = Federation.parse(snapshot.get("federation") if snapshot.has("federation") else snapshot)
 	for row in _rows(snapshot.get("nodes")):
 		var host := Host.new()
 		host.name = str(row.get("name", ""))

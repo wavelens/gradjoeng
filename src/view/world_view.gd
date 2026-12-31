@@ -153,6 +153,8 @@ var build_links: BuildLinks
 var pr_links: PrLinks
 ## The node planner's show (SolverShow), from the fleet feed; null without one.
 var solver: SolverShow
+## The federation's show (FederationShow), from the fleet feed; null without one.
+var federation: FederationShow
 ## The healer's show (HealerShow), from the fleet feed; null without one.
 var healer: HealerShow
 var comets := SpriteBatch.new(COMET_SHADER, SpriteBatch.strip(Comet.TRAIL_SEGMENTS))
@@ -331,6 +333,7 @@ func draw(world: World, p_eye: Vector3, moons: FleetMoons = null) -> void:
 		_solver(world)
 		_solver_hosts(world, moons)
 		_healer(world)
+		_federation(world)
 		_build_links(world, moons)  # a pull request's own lanes went with its ship: it is its evaluation now
 	_orbits(world)
 	_ripples(world)
@@ -578,6 +581,171 @@ func _build_links(world: World, moons: FleetMoons) -> void:
 	for key in marked:
 		var mark: Array = marked[key]
 		_mark(mark[0], mark[1], mark[2], mark[3])
+
+
+## A federated instance (FederationShow): the sun is the dispatcher, and every node that runs an
+## instance of its own carries two things side by side on its body, facing the eye: the
+## instance, a small sun inside a hexagon that clicks round while it holds an evaluation, and
+## its worker, a small planet, a short tie between them. A node that is a host of the fleet is
+## that host's body; another gets a body of its own on the federation's ring, its name under
+## it. The work is at the nodes: an instance's evaluations stand in an arc over its sun (each a
+## dot with a bar of its builds that are over), its running builds circle its worker, its queue
+## is a column of marks beside the node. Between the sun and a node: a faint spoke, a stream of
+## dashes marching to the sun while statistics rows are sent (still and amber while rows are
+## held up), a comet to the dispatcher's cache per push, a comet from the sun per evaluation
+## handed out. A dedup is a straight line between two instances' suns that pops in and is gone:
+## cyan with a bar at the waiting end for a wait, green for a build taken over. An instance out
+## of the dispatcher's sight has its sun out, a red broken ring round it and a broken spoke; one
+## that is catching up blinks amber. Nothing in the flat view or the tree.
+const FEDERATION_CORE := 0.4
+const FEDERATION_WORKER := 0.36
+const FEDERATION_HEX := 0.62
+const FEDERATION_LOST := Color("ff4d5e")
+const FEDERATION_DARK := Color("2a2d38")
+const FEDERATION_TEXT := 0.8
+const FEDERATION_PIXELS := 11.0
+
+
+## The measure an instance and its worker are drawn by on a node of radius `body` seen from
+## `distance`: the body's radius, or more so that it is never under FEDERATION_PIXELS on the
+## screen (a host is a few pixels in a system seen whole, and what it carries would be lost).
+static func federation_size(body: float, distance: float) -> float:
+	return maxf(body, FEDERATION_PIXELS * SOLVER_PIXEL * maxf(distance, 0.0))
+
+
+func _federation(world: World) -> void:
+	if federation == null or not federation.any():
+		return
+	var dressing := TreeLayout.dressing()
+	if dressing <= 0.0:
+		return
+	var centre := World.server_position()
+	var now := world.time
+	var shown := SolverShow.smooth(federation.presence) * dressing
+	var wire := Palette.SOLVER_WIRE
+	var sun_tone: Color = Palette.KINDS["sun"]
+	var cache_at := centre + Vector3.UP * World.SUN_RADIUS * 3.0
+	for cache in world.caches.values():
+		if federation.cache.is_empty() or world.cache_label(cache) == federation.cache:
+			cache_at = cache.position
+			break
+	var cores := {}
+	for spot in federation.spots.values():
+		if not spot.placed or spot.alpha <= 0.0 or spot.instance == null:
+			continue
+		var instance: Federation.Instance = spot.instance
+		var level: float = SolverShow.smooth(spot.alpha) * shown
+		var at: Vector3 = spot.position
+		var size: float = federation_size(spot.size, eye.distance_to(at))
+		var seats := FederationShow.seats(spot, eye, size)
+		var right: Vector3 = seats["right"]
+		var up: Vector3 = seats["up"]
+		var core: Vector3 = seats["core"]
+		var seat: Vector3 = seats["worker"]
+		var lost: float = SolverShow.smooth(spot.lost)
+		var catching: float = SolverShow.smooth(spot.reconciling)
+		var blink := 1.0 if fposmod(now, 0.8) < 0.5 else 0.35
+		cores[spot.id] = core
+		_solver_line = solver_line(eye.distance_to(at))
+		# the node's body, when the fleet draws none for it
+		if not spot.hosted:
+			fleet_moons.add(at, spot.size, Color(Palette.shade(FleetMoons.UNKNOWN_COLOR, 0.55 - 0.3 * lost), level), Color(spot.seed, lost, lost, spot.seed))
+			labels.show_text(spot.node if not spot.node.is_empty() else spot.id, at + Vector3.DOWN * (spot.size + 0.8), Color(LABEL, level * (0.75 - 0.4 * lost)), FEDERATION_TEXT, LabelPool.RANK_JOB, "federation:" + spot.id, "federation:" + spot.id)
+		# the instance: a small sun in a hexagon that clicks round while it holds an evaluation
+		var tone := sun_tone.lerp(FEDERATION_DARK, lost).lerp(Palette.SOLVER_RELEASE, catching * 0.8)
+		var alive: float = (1.0 - lost) * lerpf(1.0, blink, catching)
+		bodies.add(core, size * FEDERATION_CORE, Color(tone.darkened(0.45 - 0.2 * alive) * Color(1.0 - 0.8 * lost, 1.0 - 0.8 * lost, 1.0 - 0.8 * lost), level), Color(0.02 + 0.4 * alive, 0, 0, 0))  # the body shader's white heart: none for a sun that is out
+		glows.add(core, size * FEDERATION_CORE * 2.4, _ink(tone, 1.6 * level * alive))
+		var turn := FederationShow.turn(spot, now)
+		var hex := _ink((SOLVER_RING_TONES[1] as Color).lerp(FEDERATION_LOST, lost).lerp(Palette.SOLVER_RELEASE, catching), level * (1.6 if lost < 0.5 else 1.6 * blink))
+		for side in 6:
+			if lost > 0.5 and side % 2 == 1:
+				continue  # out of sight: a broken ring
+			var a := turn + side * TAU / 6.0
+			var b := turn + (side + 1) * TAU / 6.0
+			_solver_segment(core + (right * cos(a) + up * sin(a)) * size * FEDERATION_HEX, core + (right * cos(b) + up * sin(b)) * size * FEDERATION_HEX, hex, hex, _solver_line * 1.5)
+		# its worker beside it on the same node, and the tie between the two
+		var worker_tone: Color = (Palette.KINDS["worker"] as Color).lerp(FEDERATION_DARK, maxf(lost, 0.0 if instance.worker_connected else 1.0))
+		planets.add(seat, size * FEDERATION_WORKER, Color(worker_tone, level), Color(spot.seed, spot.heat, 0.0 if instance.worker_connected else 1.0, -1.0))
+		var tie := _ink(wire, level * (0.9 if instance.worker_connected else 0.3))
+		_solver_segment(core + (seat - core).normalized() * size * FEDERATION_HEX, seat - (seat - core).normalized() * size * FEDERATION_WORKER * 1.2, tie, tie, _solver_line)
+		# its builds round its worker
+		var builds := mini(instance.building, FederationShow.BUILDS)
+		for index in builds:
+			var a: float = now * 1.6 + spot.seed * TAU + index * TAU / builds
+			bodies.add(seat + (right * cos(a) + up * sin(a)) * size * FEDERATION_WORKER * 1.9, MOTE_RADIUS * 1.6, Color(Palette.PROGRESS, level * (1.0 - lost)), Color(0.3, 0, 0, 0))
+		# its evaluations in an arc over its sun, each with a bar of its builds that are over
+		var held := mini(instance.evaluations.size(), FederationShow.EVALUATIONS)
+		for index in held:
+			var evaluation: Federation.Evaluation = instance.evaluations[index]
+			var a := PI * 0.5 + (index - (held - 1) * 0.5) * 0.42
+			var spot_at := core + (right * cos(a) + up * sin(a)) * size * (FEDERATION_HEX + 0.42)
+			var working := evaluation.building > 0 or evaluation.status in ["building", "evaluating", "fetching"]
+			var colour: Color = (Palette.KINDS["evaluation"] as Color).lerp(FEDERATION_DARK, maxf(lost, 0.0 if working else 0.45))
+			bodies.add(spot_at, size * 0.11, Color(colour, level), Color(0.3, 0, 0, 0))
+			var bar := size * 0.3
+			var from := spot_at + up * size * 0.2 - right * bar * 0.5
+			var rail := _ink(wire, level * 0.35)
+			_solver_segment(from, from + right * bar, rail, rail, _solver_line)
+			var over: float = evaluation.progress()
+			if over > 0.0:
+				var filled := _ink(Palette.SOLVER_ADD if evaluation.failed == 0 else FEDERATION_LOST, level * 1.4)
+				_solver_segment(from, from + right * bar * over, filled, filled, _solver_line * 1.6)
+		# its queue: a column of marks beside the node
+		var waiting := FederationShow.queue_marks(instance.queue_depth)
+		for index in FederationShow.QUEUE_MARKS if instance.queue_depth > 0 else 0:
+			var mark_at := at + right * size * 1.75 + up * size * (-0.6 + 1.2 * (index + 0.5) / FederationShow.QUEUE_MARKS) - (at - eye).normalized() * size
+			var mark := _ink(wire, level * (1.3 if index < waiting else 0.2))
+			_solver_segment(mark_at, mark_at + right * size * 0.28, mark, mark, _solver_line * 1.6)
+		# the spoke to the dispatcher and the statistics that go along it
+		var out := at - centre
+		if out.length() <= World.SUN_RADIUS * 2.2:
+			continue
+		var hub := centre + out.normalized() * World.SUN_RADIUS * 2.15
+		var rim := at - out.normalized() * size * 1.5
+		if lost > 0.5:
+			_broken_link(hub, rim, 0.55 * level)
+			continue
+		var spoke := _ink(wire, level * 0.22)
+		_solver_segment(rim, hub, spoke, spoke, _solver_line)
+		if federation.streaming(spot, now) or spot.held:
+			var flowing: bool = federation.streaming(spot, now)
+			var dash := Color(tint(wire if flowing else Palette.SOLVER_RELEASE), level * (0.75 if flowing else 0.5 * blink))
+			activity_lanes.segment(rim, hub, dash, dash, ACTIVITY_DASH_PIXELS, -1.0, Vector2(0.0, rim.distance_to(hub) / LinkDashes.period_for(1.2)), 0.0 if flowing else 1.0)
+	# what flies: a push to the dispatcher's cache, an evaluation handed out
+	for flight in federation.flights:
+		var along := FederationShow.progress(flight, now)
+		var spot: FederationShow.Spot = federation.spots.get(flight.spot)
+		if along < 0.0 or spot == null or not cores.has(spot.id):
+			continue
+		var pushing: bool = flight.kind == FederationShow.PUSH
+		var start: Vector3 = cores[spot.id] if pushing else centre + (spot.position - centre).normalized() * World.SUN_RADIUS * 1.1
+		var end: Vector3 = cache_at if pushing else cores[spot.id]
+		var span := end - start
+		var control := (start + end) / 2.0 + span.cross(Vector3.UP) * flight.bend + Vector3.UP * absf(flight.bend) * span.length() * 0.5
+		var colour: Color = Palette.CACHE.lightened(0.35) if pushing else Palette.KINDS["evaluation"]
+		comets.add_path(Basis(start, control, end), Vector3(clampf(along - 0.22, 0.0, 1.0), along, flight.size), Color(colour, shown))
+	# a dedup: a line between two instances' suns, there and gone
+	for pop in federation.pops:
+		if not FederationShow.popped(pop, now) or not cores.has(pop.waiting) or not cores.has(pop.building):
+			continue
+		var from: Vector3 = cores[pop.waiting]
+		var to: Vector3 = cores[pop.building]
+		var waits: bool = pop.kind == Federation.WAIT
+		_solver_line = solver_line(eye.distance_to(from))
+		var line := _ink(wire if waits else Palette.SOLVER_ADD, shown * (0.55 + 0.08 * mini(pop.count, 4)))
+		var width := _solver_line
+		_solver_segment(from, to, line, line, width)
+		var frame := host_frame(from, eye)
+		var half: float = federation_size(federation.spots[pop.waiting].size, eye.distance_to(from)) * FEDERATION_HEX * 1.25
+		if waits:  # the one that waits: two bars over its sun
+			for side in [-1.0, 1.0]:
+				var bar_at: Vector3 = from + frame["right"] * side * half * 0.22 + frame["up"] * half * 1.55
+				_solver_segment(bar_at - frame["up"] * half * 0.3, bar_at + frame["up"] * half * 0.3, line, line, _solver_line * 1.8)
+		else:  # the one that takes a build over: a mark down onto its sun
+			var tip: Vector3 = from + frame["up"] * half * 1.3
+			_solver_segment(tip - frame["right"] * half * 0.3 + frame["up"] * half * 0.3, tip, line, line, _solver_line * 1.8)
+			_solver_segment(tip + frame["right"] * half * 0.3 + frame["up"] * half * 0.3, tip, line, line, _solver_line * 1.8)
 
 
 ## The node planner (SolverShow), drawn with light only (the ribbons and the glows; no words).

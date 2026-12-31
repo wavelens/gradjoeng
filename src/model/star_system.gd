@@ -61,10 +61,14 @@ var fleet_moons: FleetMoons:
 var build_links := BuildLinks.new()
 ## The node planner's show (from the fleet feed's `solver`).
 var solver_show := SolverShow.new()
+## How far outside the workers' ring the federation's own nodes stand when there are workers.
+const FEDERATION_OUT := 14.0
 ## The planner's news for the event feed.
 var solver_notes := SolverNotes.new()
 ## The healer's show (from the fleet feed's `healer`).
 var healer_show := HealerShow.new()
+## The federation's show (from the fleet feed's `federation`).
+var federation_show := FederationShow.new()
 ## The queued pull requests' links to their evaluations, workers and hosts (PrLinks).
 var pr_links := PrLinks.new()
 ## What each evaluation builds, from the API (names the evaluations; none with private names hidden).
@@ -113,6 +117,7 @@ func _init(p_index: int = 0, p_options: Cli.Connection = null) -> void:
 	view.pr_links = pr_links
 	view.solver = solver_show
 	view.healer = healer_show
+	view.federation = federation_show
 	world.links = build_links
 	world.title = title_of("", index, options.url)
 	add_child(view)
@@ -214,6 +219,18 @@ func tick(delta: float, step: float, paused: bool, parents_every: int) -> void:
 	build_links.update(step)
 	solver_show.update(step, world.time)
 	healer_show.update(step, world.time)
+	federation_show.update(step, world.time)
+	if not federation_show.spots.is_empty():
+		var hosts := {}
+		var workers := 0
+		for worker in world.workers.values():
+			if not worker.is_proxy_worker:
+				workers += 1
+		if fleet_moons:
+			for moon in fleet_moons.moons.values():
+				if moon.alpha > 0.0:
+					hosts[moon.name] = [moon.position, WorldView.moon_radius(moon)]
+		federation_show.place(hosts, world.worker_ring + (FEDERATION_OUT if workers > 0 else 0.0), World.server_position(), step, world.time)
 	if not solver_show.ghosts.is_empty():
 		var centre := World.server_position()
 		var angles := []

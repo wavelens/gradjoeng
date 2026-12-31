@@ -20,13 +20,18 @@ signal events_ready(answer: Dictionary)
 const MAX_STEP := 2.0
 
 var feed: DemoFeed
+## The federated act (`--demo federation`), null without it.
+var federation: DemoFederation
+var _hosts := []
 ## How fast the scene runs against the clock.
 var speed := 1.0
 
 
-func _init(p_seed: int = 0, p_speed: float = 1.0) -> void:
+func _init(p_seed: int = 0, p_speed: float = 1.0, p_federation: bool = false) -> void:
 	speed = p_speed
 	feed = DemoFeed.new(p_seed, Time.get_unix_time_from_system(), int(Time.get_time_zone_from_system().get("bias", 0)))
+	if p_federation:
+		federation = DemoFederation.new(p_seed, Time.get_unix_time_from_system())
 
 
 func _ready() -> void:
@@ -40,6 +45,8 @@ func _process(delta: float) -> void:
 
 ## Steps the scene by `delta` seconds of the clock and emits what happened, in order.
 func step(delta: float) -> void:
+	if federation:
+		federation.advance(minf(delta * speed, MAX_STEP), _hosts)
 	for item in feed.advance(minf(delta * speed, MAX_STEP)):
 		deliver(item)
 
@@ -59,6 +66,11 @@ func deliver(item: Dictionary) -> void:
 		DemoFeed.DESCRIBED:
 			effects_ready.emit(EvaluationDetails.described(str(item["id"]), item["answer"]))
 		DemoFeed.FLEET:
+			if federation:
+				_hosts = []
+				for row in item["document"].get("nodes", []):
+					_hosts.append(str(row.get("name", "")))
+				item["document"]["federation"] = federation.document()
 			var fleet := Fleet.parse(item["document"])
 			fleet.received = ApiSource.now()
 			fleet_ready.emit(fleet)

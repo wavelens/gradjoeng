@@ -569,12 +569,12 @@ func _auto_fit() -> void:
 	if flat or TreeLayout.blend > 0.0 or focus.active() or not rig.is_inside_tree():
 		return
 	var moon_key: Array = fleet_moons.fit_key() if fleet_moons else [0, 0, 0, 0]
-	var key := moon_key + [mini(world.ring_workers(), 2), roundi(hud.band_inset() / 24.0), roundi(world.ring_goal() / FleetMoons.EXTENT_STEP), roundi(world.band_goal() / FleetMoons.EXTENT_STEP), roundi(world.height_goal() / FleetMoons.EXTENT_STEP), roundi(system_floor() / FleetMoons.EXTENT_STEP)]
+	var key := moon_key + [mini(world.ring_workers(), 2), roundi(hud.band_inset() / 24.0), roundi(world.ring_goal() / FleetMoons.EXTENT_STEP), roundi(world.band_goal() / FleetMoons.EXTENT_STEP), roundi(world.height_goal() / FleetMoons.EXTENT_STEP), roundi(system_floor() / FleetMoons.EXTENT_STEP), roundi(system.federation_show.reach(World.server_position()) / FleetMoons.EXTENT_STEP)]
 	if key == _fit_key:
 		return
 	_fit_key = key
 	var moonless := fleet_moons == null or fleet_moons.moons.is_empty()
-	if moonless and world.ring_workers() < 2:
+	if moonless and world.ring_workers() < 2 and system.federation_show.spots.is_empty():
 		return
 	if not moonless and not _fit_homed:
 		_fit_homed = true
@@ -592,7 +592,7 @@ func system_radius() -> float:
 	var ring := world.ring_goal()
 	for worker in world.workers.values():
 		radius = maxf(radius, maxf(Vector3(worker.position).length(), ring) + WorldView.WORKER_RADIUS * 2.5)
-	return radius
+	return maxf(radius, system.federation_show.reach(World.server_position()))
 
 
 ## How far above its sun, along the camera's up, the system's highest part reaches: its name over
@@ -1088,7 +1088,7 @@ func _open_demo(options: Cli, star: StarSystem) -> void:
 	star.world.offline_visible = DemoFeed.OFFLINE_VISIBLE
 	star.world.stream_opened()
 	_show_fleet_layers(star)
-	star.demo = DemoSource.new(options.demo_seed, options.demo_speed)
+	star.demo = DemoSource.new(options.demo_seed, options.demo_speed, options.demo_federation)
 	star.demo.event_received.connect(_on_event.bind(star))
 	star.demo.effects_ready.connect(_on_effects.bind(star))
 	star.demo.fleet_ready.connect(_on_fleet.bind(star))
@@ -1194,6 +1194,7 @@ func _on_fleet(snapshot: Fleet, star: StarSystem) -> void:
 	for line in star.solver_notes.observe(snapshot.solver, Time.get_unix_time_from_system()):
 		star.world.note(line["text"], line["tone"])
 	star.healer_show.observe(snapshot.healer, star.world.time)
+	star.federation_show.observe(snapshot.federation, star.world.time)
 	star.world.observe_substitutions(snapshot.substitutions, snapshot.substitution_sources)
 	star.world.observe_cached(snapshot.cached)
 	star.world.observe_evaluations(snapshot.evaluations)

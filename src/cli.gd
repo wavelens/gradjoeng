@@ -5,7 +5,7 @@
 class_name Cli
 extends RefCounted
 
-const USAGE := "usage: gradjoeng (--file FILE | --url URL | --demo [--demo-seed N] [--demo-speed SPEED]) [--token-file FILE | --token TOKEN] [--hide-private-names] [--screen-fx 0..1 | --calm] [--solver-dial plane|facing] [--comets N] [--view-only] [--poll SECONDS] [--fleet-url URL] [--fleet-poll SECONDS] [--control-url URL] [--control-poll SECONDS] [--events-url URL] [--url URL [--token-file FILE | --token TOKEN] [...]]... [--speed SPEED] [--size WIDTHxHEIGHT] [--banner DECT] [--fullscreen] [--flat|--tree]"
+const USAGE := "usage: gradjoeng (--file FILE | --url URL | --demo [federation] [--demo-seed N] [--demo-speed SPEED]) [--token-file FILE | --token TOKEN] [--hide-private-names] [--screen-fx 0..1 | --calm] [--solver-dial plane|facing] [--comets N] [--view-only] [--poll SECONDS] [--fleet-url URL] [--fleet-poll SECONDS] [--control-url URL] [--control-poll SECONDS] [--events-url URL] [--url URL [--token-file FILE | --token TOKEN] [...]]... [--speed SPEED] [--size WIDTHxHEIGHT] [--banner DECT] [--fullscreen] [--flat|--tree]"
 ## The feeds a bridge serves beside the Gradient API, under the one `--url`, unless given on their own.
 const FLEET_PATH := "/fleet"
 const CONTROL_PATH := "/control"
@@ -44,6 +44,8 @@ var view_only := false
 ## The built-in scene instead of a server or a replay (DemoFeed): its seed and its speed.
 var demo := false
 var demo_seed := 0
+## `--demo federation`: the scene's hosts each run an instance of their own (DemoFederation).
+var demo_federation := false
 var demo_speed := 1.0
 var error := ""
 ## Options of earlier versions that are accepted and do nothing (each named once at start).
@@ -138,6 +140,9 @@ static func parse(arguments: PackedStringArray) -> Cli:
 			options.view_only = true
 		elif flag == "--demo":
 			options.demo = true
+			if index < arguments.size() and arguments[index] == "federation":
+				options.demo_federation = true
+				index += 1
 		elif flag == "--hide-private-names":
 			pair.hide_private_names = true
 		elif RETIRED.has(flag.get_slice("=", 0)):

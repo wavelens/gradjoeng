@@ -42,6 +42,7 @@ nix run .#gradjoeng -- --file events/1.log
 |---|---|---|
 | `--file FILE` | | Event log to replay; exclusive with `--url` and `--demo` |
 | `--demo` | off | The built-in scene instead of a server or a replay; exclusive with `--file`, `--url` and the feed flags; see [Demo](#demo) |
+| `--demo federation` | off | The built-in scene with a federation on its fleet: every host runs an instance of its own; see [Federation](#federation) |
 | `--demo-seed N` | `0` | The scene's seed: the same seed plays the same scene |
 | `--demo-speed SPEED` | `1` | How fast the scene runs against the clock |
 | `--url URL` | | Gradient instance to stream events from; through a bridge that serves the fleet feed, the control server and the event feed beside the Gradient API, this one URL is enough: they default to `<url>/fleet`, `<url>/control` and `<url>/events`. Repeatable: every further `--url` starts another connection, and the token, poll and feed flags typed after it belong to that one (see [Star systems](#star-systems)) |
@@ -78,6 +79,8 @@ What a loop shows:
 - a merge queue whose pull requests are the release and ci evaluations (merged into the wormhole, or turned back), the machines' cost for the cost view (`$`), and the operator's event stream with a line of every class.
 
 What it cannot show, for want of something to connect to: a link outage or a slow link, a stale or failing fleet feed, a refused token, a second star system, a control server's state and controls (ARMED, the instance-type panel `v`), a followed build log, and the healer's open breaker.
+
+`--demo federation` plays the same scene with a federated act on top (`src/model/demo_federation.gd`): every host of the scene's fleet runs an instance of its own with its own worker, the dispatcher hands an evaluation to the instance that holds the fewest every few seconds, the instances build, send statistics and push to the dispatcher's cache, wait for and take over each other's builds, and about once a minute one of them drops out of the dispatcher's sight, then catches up. See [Federation](#federation) for what is drawn.
 
 ## Live Data
 
@@ -242,6 +245,42 @@ An action plays once, when the feed first lists it, and only if it is under 45 s
   }
 }
 ```
+
+## Federation
+
+With a fleet feed that carries a `federation` object (or a feed whose document is one), the console shows a federated instance: one dispatcher, the sun, which only hands evaluations out and keeps the cache, and on every node an instance of its own (a small server) with its own worker on the same node. The work is drawn out at the nodes, in light and small bodies, no words but a node's name.
+
+- **A node** that is a host of the feed's `nodes` (the same name) is that host's body; another gets a grey body of its own on a ring round the system, its name under it, and the camera's frame takes that ring in.
+- **Two things on one node**, side by side on the body's near side from wherever it is seen: the instance, a small sun inside a hexagon, to the left, and its worker, a small planet, to the right, a short tie between them. The hexagon clicks round while the instance holds an evaluation.
+- **The work at a node.** Its evaluations stand in an arc over its sun (six at most), each a dot with a bar of the share of its builds that are over (green; red once one failed); its running builds circle its worker (eight at most); its queue is a column of six marks beside the node, one more lit each time the queue doubles.
+- **Statistics** are a thin stream of dashes along the node's spoke, marching to the sun for twelve seconds after rows were sent; while rows wait at an instance that cannot send them the stream stands still, amber and blinking.
+- **A push** to the dispatcher's cache is a comet from the instance to the cache (the cache of the name `dispatcher.cache`, else the first cache, else a point over the sun): one per push under way or finished since the feed's last word, three a node and word at most.
+- **A hand-out** is a comet from the sun to an instance when an evaluation appears there.
+- **A dedup** is a straight line between two instances' suns that pops in whole, blinks once and is gone within a second and a half: cyan with two bars over the instance that waits for the other's build (`wait`), green with a mark down onto the one that takes the other's build over (`reuse`). Several events of one pair in one word of the feed are one line; six lines a word at most.
+- **Lost and catching up.** An instance the dispatcher hears nothing of (`state: lost`) has its sun out and grey, every other side of its hexagon gone and the rest red, a broken spoke, and nothing circling its worker; one that is back and catching up (`reconciling`) blinks amber.
+
+What a console finds when it connects is history: rows, pushes, evaluations and dedup events of before play nothing. Nothing in the tree view or for a feed without `federation`.
+
+```json
+{
+  "federation": {
+    "version": 1, "generated_at": 1767225600.0,
+    "dispatcher": {"id": "dispatcher", "state": "up", "cache": "main", "evaluations_dispatched": 4, "claims_open": 31, "statistics_rows": 12},
+    "instances": [{
+      "id": "n0", "node": "node-01", "worker": {"id": "0d1f...", "name": "worker", "connected": true},
+      "state": "connected", "last_seen_secs": 4.2,
+      "evaluations": [{"id": "7c2a...", "status": "building", "builds": {"queued": 10, "building": 2, "done": 5, "substituted": 31, "failed": 0}}],
+      "building": [{"name": "tree-2.3.2"}], "queue_depth": 20, "claims_held": 14,
+      "pushes": {"in_flight": {"paths": 1, "bytes": 4000000}, "queued_paths": 0, "done_paths": 92, "done_bytes": 110671720, "failed_attempts": 0},
+      "statistics": {"rows_sent": 66, "rows_queued": 0},
+      "dedup": {"waits": 103, "cache_hits": 58, "built_here": 59, "failed_open": 0}
+    }],
+    "dedup_events": [{"at": 1767225590.2, "kind": "wait", "path_hash": "1x2h...", "name": "tree-2.3.2", "waiting_instance": "n1", "building_instance": "n0"}]
+  }
+}
+```
+
+`state` is `connected`, `lost` or `reconciling`; a dedup event's `kind` is `wait` or `reuse` and names two different instances. Everything but `dispatcher` and `instances` (with their `id`) is optional.
 
 ## List
 
