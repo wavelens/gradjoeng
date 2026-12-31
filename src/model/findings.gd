@@ -269,7 +269,8 @@ func _healer(found: Array[Finding], fleet: Fleet) -> void:
 
 
 ## Hosts that are down, and drained ones the pool's scaler did not ask to go: a scaler that
-## wants fewer nodes than it has drains the rest before it lets them go, and that is no fault.
+## wants fewer nodes than the pool lists drains the rest before it lets them go (and the list
+## may name them a while longer), and that is no fault.
 func _hosts(found: Array[Finding], fleet: Fleet) -> void:
 	var down := {}
 	var drained := {}
@@ -284,7 +285,7 @@ func _hosts(found: Array[Finding], fleet: Fleet) -> void:
 				first[host.partition] = host.name
 	for pool: String in first:
 		var scaling := fleet.topology.scaling_of(pool)
-		var leaving := maxi(0, int(_number(scaling.get("replicas"))) - int(_number(scaling.get("target")))) if scaling.has("target") else 0
+		var leaving := maxi(0, int(total[pool]) - int(_number(scaling.get("target")))) if scaling.has("target") else 0
 		var out := int(down.get(pool, 0)) + maxi(0, int(drained.get(pool, 0)) - leaving)
 		if out <= 0:
 			continue
