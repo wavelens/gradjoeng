@@ -39,7 +39,9 @@ nix run .#gradjoeng -- --file events/1.log
 ## Startup screen
 
 From its first frame the console shows the logo on the dark sky colour, its three rings clicking
-round as the node planner's do, one or two of them at rest at a time. Under it stands a row a
+round as the node planner's do, one or two of them at rest at a time. A click is a twelfth of a
+turn, so a ring at rest has a corner or a side straight up and the three nest about one centre
+and the same lines, as in the logo. Under it stands a row a
 system: its name and a mark for each feed it waits for, `API` (the event stream up and a first
 answer of the polls) and `FLT` (the fleet feed's first document). A mark is a hollow box with a
 bar stepping across it while the feed connects, a green box with a tick once its data is in, and

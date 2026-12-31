@@ -15,10 +15,14 @@ const CONNECTING := 0
 const OK := 1
 const FAILED := 2
 
-## The rings click round as the node planner's do (SolverShow's click and its count of clicks to
-## a turn), one click a BEAT; through a phase of PHASE_BEATS beats the rings of one row of RESTS
-## stand still, so one or two of the three are at rest at any time. The middle ring turns the
-## other way.
+## The rings click round as the node planner's do (SolverShow's click), one click a BEAT; through
+## a phase of PHASE_BEATS beats the rings of one row of RESTS stand still, so one or two of the
+## three are at rest at any time. The middle ring turns the other way. A click is a twelfth of a
+## turn, half the angle between two corners of a hexagon: a ring at rest stands with a corner or
+## a side straight up, so the three always nest about the same upright and level lines, corner
+## over corner or corner over the middle of a side, as they do in the logo. (A finer click left
+## them a few degrees off each other between those, which reads as rings that are bent.)
+const CLICKS := 12
 const BEAT := 0.34
 const PHASE_BEATS := 5
 const RESTS := [[0], [1, 2], [2], [0, 1], [1], [0, 2]]
@@ -198,4 +202,4 @@ static func clicks_at(ring: int, now: float) -> float:
 
 ## The angle of `ring` at `now`, standing at 0 on a still screen.
 static func angle_at(ring: int, now: float) -> float:
-	return WAYS[ring] * clicks_at(ring, Calm.beat(now)) * TAU / SolverShow.CLICKS
+	return WAYS[ring] * clicks_at(ring, Calm.beat(now)) * TAU / CLICKS

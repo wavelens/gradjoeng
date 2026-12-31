@@ -175,13 +175,21 @@ func _draw() -> void:
 		_row(rows[index], Vector2(size.x * 0.5, top + index * row), unit)
 
 
+## The six corners of `ring` at `now`: a regular hexagon about `middle`, the one centre of every
+## ring and of the sun, turned as a whole and never bent.
+static func ring_corners(ring: int, middle: Vector2, scale: float, now: float) -> PackedVector2Array:
+	var turn := deg_to_rad(RING_STARTS[ring]) + Startup.angle_at(ring, now)
+	var corners := PackedVector2Array()
+	for corner in 6:
+		corners.append(middle + Vector2.from_angle(turn + corner * TAU / 6.0) * RING_RADII[ring] * scale)
+	return corners
+
+
 ## The logo about `middle`, `scale` of the window's pixels to a unit of its drawing.
 func _logo(middle: Vector2, scale: float) -> void:
 	for ring in Startup.RINGS:
-		var turn := deg_to_rad(RING_STARTS[ring]) + Startup.angle_at(ring, _now)
-		var corners := PackedVector2Array()
-		for corner in 7:
-			corners.append(middle + Vector2.from_angle(turn + corner * TAU / 6.0) * RING_RADII[ring] * scale)
+		var corners := ring_corners(ring, middle, scale, _now)
+		corners.append(corners[0])
 		var stroke: float = RING_STROKES[ring] * scale
 		draw_polyline(corners, RING_INKS[ring], stroke, true)
 		for corner in 6:
