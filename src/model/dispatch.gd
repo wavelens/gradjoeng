@@ -8,7 +8,7 @@ extends RefCounted
 ## object): the instance type, its vcpus, memory and price per hour, the node it is (name, node
 ## group, architecture, capacity type, zone, launch time), the types it could run on instead
 ## (`options`), whether the feed takes a request for another type (`requests`) and the one asked
-## for now (`requested`: {type, from, at}). A request is a note the feed keeps and serves back:
+## for now (`requested`: {type, from, at, by}). A request is a note the feed keeps and serves back:
 ## it shows here as pending until it is cancelled or the server runs on that type; nothing in
 ## this console resizes a server. Unknown without the object. Pure: parse() reads, the rest
 ## answers.
@@ -16,10 +16,6 @@ extends RefCounted
 ## The routes beside the feed a request and its cancellation are posted to.
 const REQUEST_ROUTE := "dispatch/request"
 const CANCEL_ROUTE := "dispatch/cancel"
-## The lever's id and words in the instance-type panel.
-const LEVER_ID := "dispatch"
-const LEVER_LABEL := "dispatch server"
-const MECHANISM := "the request is written down for an operator; nothing is resized from here"
 ## The most vcpu pips the plate draws one by one; past that a pip stands for several.
 const PIPS := 16
 
@@ -44,6 +40,8 @@ var requests := false
 var requested := ""
 var requested_from := ""
 var requested_at := 0.0
+## Who or what asked, when the feed says (`requested.by`); "" otherwise.
+var requested_by := ""
 
 
 static func parse(document: Variant) -> Dispatch:
@@ -85,6 +83,7 @@ static func parse(document: Variant) -> Dispatch:
 		dispatch.requested = str(asked["type"])
 		dispatch.requested_from = str(asked.get("from", ""))
 		dispatch.requested_at = _number(asked.get("at"))
+		dispatch.requested_by = str(asked.get("by", ""))
 	return dispatch
 
 
@@ -121,42 +120,6 @@ func band(type: String) -> int:
 		return 0
 	var ratio := its / usd_h
 	return 1 if ratio < 0.45 else 2 if ratio < 0.9 else 3 if ratio <= 1.15 else 4 if ratio < 2.2 else 5
-
-
-## The machine as a lever of the instance-type panel (InstanceLever.parse's row): one host, busy
-## with `busy` evaluations in flight (a server that moves to another machine restarts, so any
-## work in flight is disturbed), applying only where the feed takes requests.
-func lever(busy: int = -1) -> Dictionary:
-	var allowed := []
-	for row in options:
-		allowed.append(row.duplicate())
-	return {"id": LEVER_ID, "label": LEVER_LABEL, "kind": LEVER_ID, "current": instance_type, "hosts": 1, "busy": busy, "allowed": allowed,
-		"error": error if options.is_empty() else "", "mechanism": MECHANISM, "apply": "enabled" if requests else "not enabled"}
-
-
-## The levers document the panel observes: the one lever, or none with a word why.
-func levers(busy: int = -1) -> Dictionary:
-	if not known:
-		return {"levers": [], "error": "the feed does not say what the server runs on"}
-	return {"levers": [lever(busy)], "error": ""}
-
-
-## What a request for `type` would mean, in the shape of a control server's what-if: the one
-## host changes, the price change per hour, and how it would go about it.
-func whatif(type: String, busy: int = -1) -> Dictionary:
-	var row := option(type)
-	if row.is_empty():
-		return {"error": "not one of the listed types"}
-	var priced := float(row["usd_h"]) > 0.0 and usd_h > 0.0
-	return {"class": LEVER_ID, "from": instance_type, "to": type, "same": type == instance_type, "hosts": 1, "affected": 0 if type == instance_type else 1, "busy": busy,
-		"disturbs": null if busy < 0 else busy > 0, "usd_h_delta": float(row["usd_h"]) - usd_h if priced else null, "mechanism": MECHANISM, "apply": "enabled" if requests else "not enabled"}
-
-
-## The plan of a request, in the shape of a control server's lever plan: what happens, step by step.
-func plan(type: String) -> Dictionary:
-	return {"status": "done", "summary": "a request, not a resize", "changes": [], "pending": 0,
-		"computed": ["%s → %s is written down by the feed" % [WorkerFacts.short_type(instance_type), WorkerFacts.short_type(type)],
-			"it shows as pending until an operator moves the server or it is cancelled", "moving the server restarts it: evaluations in flight wait for it"]}
 
 
 ## How many vcpus one pip of the plate stands for: 1 up to PIPS vcpus, then the next power of two
@@ -202,7 +165,7 @@ func plate(now: float = 0.0) -> Dictionary:
 		tip.append(" · ".join(where))
 	if pending():
 		tip.append("%s requested%s: pending, nothing is resized from here" % [requested, " %s ago" % CardRows.age(now - requested_at) if requested_at > 0.0 and now > requested_at else ""])
-	tip.append("t: pick another type" if requests else "t: the types it could run on (this feed takes no request)")
+	tip.append("t: the types it could run on, in the list" + ("" if requests else " (this feed takes no request)"))
 	return {"type": instance_type, "short": WorkerFacts.short_type(instance_type), "tone": MachineTypes.tone(instance_type), "size_class": MachineTypes.size_class(instance_type, vcpu), "vcpu": vcpu, "pips": ceili(float(vcpu) / share), "pip_share": share,
 		"mem_gb": mem_gb, "mem_share": sqrt(clampf(mem_gb / float(top["mem_gb"]), 0.0, 1.0)), "price": price_text(usd_h), "price_share": clampf(usd_h / float(top["usd_h"]), 0.0, 1.0),
 		"requested": WorkerFacts.short_type(requested), "requested_type": requested, "delta": InstanceLever.price_text(delta) if priced else "", "cheaper": priced and delta < 0.0,

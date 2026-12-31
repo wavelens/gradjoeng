@@ -155,6 +155,57 @@ static func tone(type: String) -> Color:
 	return OTHER_TONES[absi(hash(name)) % OTHER_TONES.size()]
 
 
+## What a family is for, in a word, from the letters its name starts with ("" for a name that
+## says nothing), and `arm` after it for a family whose letters after the generation's digits
+## carry a `g` (`r8g`, `c7gn`).
+const FAMILY_WORDS := {"m": "general", "a": "general", "t": "burst", "c": "compute", "r": "memory", "x": "memory", "z": "memory", "g": "gpu", "p": "gpu", "i": "storage", "d": "storage", "h": "storage"}
+## The sizes a chip's shape stands for, by size class.
+const CLASS_WORDS := ["≤ large", "xl 2xl", "4xl 8xl", "> 8xl", "metal"]
+## The most families a legend names; the rest are counted.
+const LEGEND_FAMILIES := 6
+
+
+static func family_word(type: String) -> String:
+	var name := family(type)
+	if name.is_empty() or not "." in type or not FAMILY_WORDS.has(name[0]):
+		return ""
+	var word: String = FAMILY_WORDS[name[0]]
+	var digits := false
+	for index in range(1, name.length()):
+		if name[index].is_valid_int():
+			digits = true
+		elif digits and name[index] == "g":
+			return word + " arm"
+	return word
+
+
+## What the chips in sight mean: {families: [{family, tone, word, count}] (the most worn first,
+## LEGEND_FAMILIES at most), more (families left out), shapes: [{size_class, word, count}] (by
+## size)} for `types`, an array of {type, vcpu} (a type once per body that wears it). Empty
+## lists without types.
+static func legend(types: Array) -> Dictionary:
+	var families := {}
+	var shapes := {}
+	for entry in types:
+		var type := str(entry.get("type", ""))
+		if type.is_empty() or type == RELEASED:
+			continue
+		var name := family(type)
+		if not families.has(name):
+			families[name] = {"family": name, "tone": tone(type), "word": family_word(type), "count": 0}
+		families[name]["count"] += 1
+		var shape := size_class(type, int(entry.get("vcpu", 0)))
+		if not shapes.has(shape):
+			shapes[shape] = {"size_class": shape, "word": CLASS_WORDS[shape], "count": 0}
+		shapes[shape]["count"] += 1
+	var named: Array = families.values()
+	named.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return a["count"] > b["count"] if a["count"] != b["count"] else str(a["family"]).naturalnocasecmp_to(str(b["family"])) < 0)
+	var sizes: Array = shapes.values()
+	sizes.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["size_class"] < b["size_class"])
+	return {"families": named.slice(0, LEGEND_FAMILIES), "more": maxi(named.size() - LEGEND_FAMILIES, 0), "shapes": sizes}
+
+
 ## The size class of a type (0..CLASSES-1) from its size word, else from its vcpus.
 static func size_class(type: String, vcpu: int = 0) -> int:
 	var size := type.get_slice(".", 1).to_lower() if "." in type else ""

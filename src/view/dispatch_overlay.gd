@@ -7,13 +7,13 @@ extends Control
 ## The plate under the server: the machine the Gradient server runs on, drawn (with a fleet feed
 ## that carries `dispatch`). At rest it is small: a chip glyph and the instance type, and under
 ## them a pip per vcpu and the memory as a bar against the largest type it could run on (by the
-## root, so a small type still shows). With the camera near the server, the pointer on the plate
-## or the instance-type panel open it opens up: the price per hour and the numbers beside the
+## root, so a small type still shows). With the camera near the server or the pointer on the plate
+## it opens up: the price per hour and the numbers beside the
 ## pips and the bar. A request for another type shows as pending on both: an arrow to the type
 ## asked for in amber, the pips and the bar it would add (or give up) as outlines, a turning arc,
 ## and the plate's edge pulsing; it goes when the request is cancelled or the server runs on
 ## that type. The drawing is TypePlate's, the one every body's plate is drawn with (the chip in
-## the type family's tone and the size class's shape). A click on the plate opens the instance-type panel (`t`). The owner hands the
+## the type family's tone and the size class's shape). A click on the plate shows the types it could run on in the list (`t`). The owner hands the
 ## plate's numbers when the feed answers (`show_plate`) and the server's place every frame
 ## (`track`). Pure layout: rect_of().
 
@@ -33,8 +33,6 @@ const DWELL := 0.3
 var plate := {}
 ## Controls whose rectangle shields the view: no plate under them, no click through them.
 var shields: Array[Control] = []
-## Whether the instance-type panel shows (the plate stays open beside it).
-var panel_open := false
 ## Whether the plate stands beside the server, right of it, instead of under it: the cost view
 ## (`$`) puts the server's burn under it and a ring round it.
 var beside := false
@@ -75,7 +73,7 @@ func track(centre: Vector2, reach: float, alpha: float, pointer: Vector2, delta:
 	_alpha = alpha if not plate.is_empty() else 0.0
 	_pointer = pointer
 	var was := _rect
-	_open = _alpha > 0.0 and (panel_open or reach >= OPEN_REACH or (was.has_point(pointer) and not _covered(pointer)))
+	_open = _alpha > 0.0 and (reach >= OPEN_REACH or (was.has_point(pointer) and not _covered(pointer)))
 	_rect = rect_of(plate, centre, reach, _open, get_viewport_rect().size if is_inside_tree() else Vector2(1152, 720), beside) if _alpha > 0.0 else Rect2()
 	if _rect.has_point(pointer) and not _covered(pointer):
 		_hover_since = _clock if _hover_since < 0.0 else _hover_since

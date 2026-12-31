@@ -27,7 +27,7 @@ signal escaped
 signal job_picked(job: Dictionary)
 ## The operator let go of the handle: the panel's width now (for the owner to remember).
 signal width_changed(width: float)
-## A click on one of the server card's type badges: the owner opens the instance-type panel on it.
+## A click on one of the server card's type badges: the owner shows it among the types in the list.
 signal server_type_picked(type: String)
 
 ## The panel's width to start with; the operator drags its left edge between MIN_WIDTH and
@@ -679,7 +679,7 @@ func _group_card_of(group: Controls.Group) -> Dictionary:
 ## is picked and the server asked to hold it (ControlDesk.pick_entry); on a worker's pool tile
 ## the host is picked as the server's node (the node controls' target); on a worker's type
 ## badge the instance type is picked for the instance-type control (its text box takes it); on
-## the server's type badge the owner is told (it opens the instance-type panel on that type).
+## the server's type badge the owner is told (it shows that type in the list).
 func _on_card_cell(key: String, now: float = -1.0) -> void:
 	var parts := key.split(":")
 	if parts.size() != 2 or not parts[0].is_valid_int() or not parts[1].is_valid_int():

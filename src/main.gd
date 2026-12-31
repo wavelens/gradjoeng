@@ -128,10 +128,9 @@ var celestial_list: CelestialList
 var queue_panel: QueuePanel
 var lever_panel: LeverPanel
 var _lever_asked := -INF
-## The machine the server runs on: the plate under the server, its instance-type panel (`t`) and
-## what keeps that panel's lever in step with the feed.
+## The machine the server runs on: the plate under the server and the desk of the request for
+## another type, which the list shows and walks (`t`).
 var dispatch_overlay: DispatchOverlay
-var dispatch_panel: LeverPanel
 var dispatch_desk: DispatchDesk
 ## The plates of every other body that runs on a machine (TypePlates) and their numbers
 ## (MachineTypes.rows), made again when the feed answers and once in a while between.
@@ -285,20 +284,17 @@ func _ready() -> void:
 	dispatch_overlay.fx = screen_fx
 	dispatch_overlay.shields = moon_overlay.shields
 	hud.attach_overlay(dispatch_overlay)
-	dispatch_panel = LeverPanel.new()
-	dispatch_panel.requests = true
-	dispatch_panel.closed.connect(func() -> void: hud.flash("t: instance type closed"))
-	dispatch_panel.apply_requested.connect(_on_dispatch_apply)
-	dispatch_panel.cancel_requested.connect(_on_dispatch_cancel)
-	dispatch_desk = DispatchDesk.new(dispatch_panel.model)
-	hud.attach_dispatch(dispatch_panel)
-	moon_overlay.shields.append(dispatch_panel)
+	dispatch_desk = DispatchDesk.new()
 	controls_panel.server_type_picked.connect(_open_dispatch)
 	celestial_list = CelestialList.new()
 	celestial_list.visible = false
 	celestial_list.selected.connect(_on_celestial_selected)
 	celestial_list.closed.connect(_on_list_closed)
 	celestial_list.escaped.connect(_escape)
+	celestial_list.desk = dispatch_desk
+	celestial_list.dispatch_requested.connect(_on_dispatch_request)
+	celestial_list.dispatch_cancelled.connect(_on_dispatch_cancel)
+	celestial_list.dispatch_noted.connect(func(text: String) -> void: hud.flash("t: " + text))
 	hud.attach_list(celestial_list)
 	moon_overlay.shields.append(celestial_list)
 	effects_overlay = EffectsOverlay.new()
@@ -489,6 +485,7 @@ func _process(delta: float) -> void:
 	if controls_panel.visible:
 		controls_panel.refresh(ApiSource.now(), control_poll.failing_for() if control_poll else 0.0)
 	if celestial_list.visible and celestial_list.due(ApiSource.now()):
+		celestial_list.plates = _plate_rows
 		celestial_list.refresh(world, fleet_moons, ApiSource.now())
 	hud.set_system_box(_system_box())
 	hud.draw(world, transmission, rig, fleet if system.feed.shown() else null, control_state, system.feed.state(), control_poll != null and not view_only)
@@ -708,7 +705,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_toggle_costs()
 		get_viewport().set_input_as_handled()
 		return
-	if _dispatch_typed(event.unicode, event.keycode) or _dispatch_key(event.keycode, false) or _lever_typed(event.unicode, event.keycode) or _lever_key(event.keycode) or _queue_key(event.keycode) or hud.log_key(event.keycode, get_viewport().get_mouse_position()) or _list_key(event.keycode) or _control_key(event.keycode) or _dispatch_key(event.keycode, true):
+	if _lever_typed(event.unicode, event.keycode) or _lever_key(event.keycode) or _queue_key(event.keycode) or hud.log_key(event.keycode, get_viewport().get_mouse_position()) or _list_key(event.keycode) or _control_key(event.keycode) or _dispatch_key(event.keycode):
 		get_viewport().set_input_as_handled()
 		return
 	match event.keycode:
@@ -852,7 +849,8 @@ func _escape() -> void:
 		return
 	match panels.top(_panel_showing):
 		"list":
-			celestial_list.close()
+			if not celestial_list.escape():
+				celestial_list.close()
 		"controls":
 			controls_panel.toggle()
 		"fleet":
@@ -863,9 +861,6 @@ func _escape() -> void:
 		"lever":
 			if not lever_panel.escape():
 				lever_panel.toggle()
-		"dispatch":
-			if not dispatch_panel.escape():
-				dispatch_panel.toggle()
 
 
 func _panel_showing(name: String) -> bool:
@@ -880,8 +875,6 @@ func _panel_showing(name: String) -> bool:
 			return queue_panel.visible
 		"lever":
 			return lever_panel.visible
-		"dispatch":
-			return dispatch_panel.visible
 	return false
 
 
@@ -1583,8 +1576,8 @@ func _on_lever_apply(_lever: String, _type: String) -> void:
 
 
 ## The machine the current system's server runs on, as its feed says now: the plate under the
-## server and the instance-type panel's lever follow it. A console that only views (`--view-only`)
-## sends no request, so its lever does not apply.
+## server and the list's dispatch rows follow it. A console that only views (`--view-only`)
+## sends no request, so nothing is armed there.
 func _sync_dispatch() -> void:
 	var dispatch := fleet.dispatch if system.feed.shown() else Dispatch.new()
 	if view_only:
@@ -1594,17 +1587,14 @@ func _sync_dispatch() -> void:
 		busy += 0 if evaluation.finished else 1
 	dispatch_desk.observe(dispatch, busy, ApiSource.now())
 	dispatch_overlay.show_plate(dispatch.plate(Time.get_unix_time_from_system()))
+	celestial_list._dirty = true
 
 
-## The plate's frame: the server's place on screen (none in the tree's rows), the pointer, and,
-## while the panel shows, the answers its armed pull waits for.
+## The plate's frame: the server's place on screen (none in the tree's rows) and the pointer.
 func _track_dispatch(delta: float) -> void:
 	var spot := _locate("sun", "") if TreeLayout.blend < 0.5 else {}
-	dispatch_overlay.panel_open = dispatch_panel.visible
 	dispatch_overlay.beside = cost_overlay.visible
 	dispatch_overlay.track(spot.get("center", Vector2.ZERO), float(spot.get("radius", 0.0)), 0.0 if spot.is_empty() else 1.0 - clampf(TreeLayout.blend * 2.0, 0.0, 1.0), get_viewport().get_mouse_position(), delta)
-	if dispatch_panel.visible:
-		dispatch_desk.answer(Time.get_ticks_msec() / 1000.0)
 
 
 ## The frame of the other bodies' plates: every worker, fleet host and federation node the
@@ -1651,59 +1641,37 @@ func _track_types(delta: float) -> void:
 	cost_overlay.plated = priced
 
 
-## Opens the dispatch server's instance-type panel (`t`, a click on the plate or on a type badge
-## of the server's card), on `type` when one is named; without a feed that says what the server
-## runs on it says so instead.
+## `t`, a click on the server's plate or on a type badge of its card: the list opens with the
+## keys on the types the server could run on (on `type` when one is named, armed); without a
+## feed that says what the server runs on a line says so instead.
 func _open_dispatch(type: String = "") -> void:
-	if not dispatch_desk.dispatch.known:
+	var was := celestial_list.visible
+	if not celestial_list.open_dispatch(type):
 		hud.flash("t: this system's feed does not say what the server runs on")
 		return
-	if lever_panel.visible:
-		lever_panel.toggle()
-	if not dispatch_panel.visible:
-		dispatch_panel.toggle()
-		panels.opened("dispatch")
-		hud.flash("t: the dispatch server's instance type (enter picks, confirms, then requests; del cancels a request)")
-	if type and dispatch_panel.model.stage != InstanceLever.AWAITING:
-		dispatch_panel.model.pick(type)
-		dispatch_panel._follow = true
+	if not was:
+		panels.opened("list")
+	hud.flash("t: the server's instance type, in the list (enter arms, enter again requests; del cancels a request)")
 
 
-## The dispatch panel's keys. While it shows (and the list's filter box does not hold the keys)
-## `t` closes it and its own keys go to it (`opening` false, asked first); `t` opens it when no
-## other panel took the key (`opening` true, asked last).
-func _dispatch_key(keycode: int, opening: bool) -> bool:
-	if celestial_list.visible:
+## `t` while the list does not show (the list takes it while it does): true when taken.
+func _dispatch_key(keycode: int) -> bool:
+	if keycode != KEY_T or celestial_list.visible:
 		return false
-	if opening:
-		if keycode != KEY_T:
-			return false
-		_open_dispatch()
-		return true
-	if not dispatch_panel.visible:
-		return false
-	if keycode == KEY_T:
-		dispatch_panel.toggle()
-		return true
-	return dispatch_panel.key(keycode)
+	_open_dispatch()
+	return true
 
 
-## While the dispatch panel shows, a typed character filters its list: true when taken.
-func _dispatch_typed(unicode: int, keycode: int) -> bool:
-	if not dispatch_panel.visible or celestial_list.visible or keycode == KEY_T:
-		return false
-	return dispatch_panel.typed(unicode)
-
-
-## The panel's second Enter: the request for the pulled type goes to the feed (the scene's own in
-## the demo), which writes it down. Nothing is resized from here.
-func _on_dispatch_apply(_lever: String, _type: String) -> void:
+## Enter on the armed type in the list: the request for it goes to the feed (the scene's own
+## in the demo), which writes it down. Nothing is resized from here.
+func _on_dispatch_request(_type: String) -> void:
 	var type := dispatch_desk.sending(ApiSource.now())
-	_post_dispatch(Dispatch.REQUEST_ROUTE, {"type": type})
+	if type:
+		_post_dispatch(Dispatch.REQUEST_ROUTE, {"type": type})
 
 
 ## Del on a pending request: the cancellation goes to the feed.
-func _on_dispatch_cancel(_lever: String, _type: String) -> void:
+func _on_dispatch_cancel() -> void:
 	dispatch_desk.cancelling(ApiSource.now())
 	_post_dispatch(Dispatch.CANCEL_ROUTE, {})
 
@@ -1723,6 +1691,7 @@ func _on_dispatch_posted(route: String, ok: bool, answer: Dictionary, star: Star
 		return
 	var line := dispatch_desk.requested(ok, answer, ApiSource.now()) if route == Dispatch.REQUEST_ROUTE else dispatch_desk.cancelled(ok, answer, ApiSource.now())
 	hud.flash(line)
+	celestial_list._dirty = true
 	star.world.note(line, "info" if ok else "bad")
 
 

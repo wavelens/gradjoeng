@@ -95,6 +95,32 @@ func test_a_family_has_a_tone_and_a_size_a_class() -> void:
 			check(MachineTypes.FAMILY_TONES[family] != amber, "no family wears the amber of what is pending")
 
 
+func test_a_legend_names_the_families_and_the_shapes_in_sight() -> void:
+	equal([MachineTypes.family_word("m8i.xlarge"), MachineTypes.family_word("c8i.large"), MachineTypes.family_word("r8g.4xlarge"), MachineTypes.family_word("c7gn.large"), MachineTypes.family_word("g6.xlarge"), MachineTypes.family_word("t3.micro"), MachineTypes.family_word("i4i.metal")],
+		["general", "compute", "memory arm", "compute arm", "gpu", "burst", "storage"])
+	equal([MachineTypes.family_word("standard-8"), MachineTypes.family_word("q9.large"), MachineTypes.family_word("")], ["", "", ""], "a name that says nothing gets no word")
+	var legend := MachineTypes.legend([{"type": "c8i.2xlarge", "vcpu": 8}, {"type": "m8i.xlarge"}, {"type": "c8i.2xlarge"}, {"type": "r8g.metal"}, {"type": ""}, {"type": MachineTypes.RELEASED}, {"type": "c8i.12xlarge"}])
+	equal(legend["families"].map(func(cell: Dictionary) -> Array: return [cell["family"], cell["word"], cell["count"]]), [["c8i", "compute", 3], ["m8i", "general", 1], ["r8g", "memory arm", 1]], "the most worn first")
+	equal(legend["families"][0]["tone"], MachineTypes.tone("c8i.large"))
+	equal(legend["shapes"].map(func(cell: Dictionary) -> Array: return [cell["size_class"], cell["word"], cell["count"]]), [[1, "xl 2xl", 3], [3, "> 8xl", 1], [4, "metal", 1]], "only the shapes in sight, by size")
+	equal(legend["more"], 0)
+	var many := []
+	for index in 9:
+		many.append({"type": "f%d.large" % index})
+	var cut := MachineTypes.legend(many)
+	equal([cut["families"].size(), cut["more"], cut["shapes"].size()], [MachineTypes.LEGEND_FAMILIES, 3, 1])
+	equal(MachineTypes.legend([]), {"families": [], "more": 0, "shapes": []})
+	var section := MachineSection.new()
+	check(not section.set_state({}, MachineTypes.legend([]), false, 8) or not section.visible, "no type in sight: no legend")
+	check(section.set_state({}, legend, false, 8) and section.visible, "a legend without the server's machine")
+	equal([Array(section.texts()), section.custom_minimum_size.y], [["family: c8i compute ×3, m8i general ×1, r8g memory arm ×1", "size: xl 2xl, > 8xl, metal", "plate: vcpu, memory, planned · asked, per hour"], 3 * MachineSection.LEGEND_ROW + 2 * MachineSection.LEGEND_PAD])
+	check(not section.set_state({}, legend, false, 8), "the same again is not drawn again")
+	check(not section.press(Vector2(10.0, 10.0)), "nothing to press in a legend")
+	check(section.set_state({}, cut, false, 8))
+	equal([MachineSection.legend_lines(cut), section.texts()[0].get_slice(", ", 6)], [5, "+3"], "the families a line of three, the rest counted")
+	section.free()
+
+
 func test_a_worker_runs_on_its_planned_node_its_named_type_or_its_exec_hosts_machine() -> void:
 	var fleet := Fleet.parse(feed())
 	var world := world_of({"w-keep": "builder-0", "w-go": "builder-1", "w-x": "graph-x86-a", "w-named": "relay", "w-exec": "exec-0", "w-plain": "plain"})

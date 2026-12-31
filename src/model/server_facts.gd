@@ -126,7 +126,7 @@ static func machine_rows(dispatch: Dispatch, now: float = 0.0) -> Array[Dictiona
 		if band and not in_use:
 			tip.append("%s %s" % [CardRows.band_glyph(band), CardRows.band_word(band)])
 		if not in_use:
-			tip.append("click: open the instance-type panel on it")
+			tip.append("click: show it in the list")
 		tips.append(tip)
 		if type == dispatch.requested:
 			picked = index
@@ -144,7 +144,7 @@ static func machine_rows(dispatch: Dispatch, now: float = 0.0) -> Array[Dictiona
 	if dispatch.pending():
 		var age := " · %s" % CardRows.age(now - dispatch.requested_at) if dispatch.requested_at > 0.0 and now > dispatch.requested_at else ""
 		rows.append(CardRows.dot("ask", Header.TONES["warn"], "%s → %s%s" % [WorkerFacts.short_type(dispatch.instance_type), WorkerFacts.short_type(dispatch.requested), age],
-			PackedStringArray(["%s requested, the server runs on %s" % [dispatch.requested, dispatch.instance_type], "pending: an operator resizes the server, nothing is resized from here", "t opens the panel · del there cancels the request"])))
+			PackedStringArray(["%s requested, the server runs on %s" % [dispatch.requested, dispatch.instance_type], "pending: an operator resizes the server, nothing is resized from here", "t shows it in the list · del there cancels the request"])))
 	return rows
 
 
