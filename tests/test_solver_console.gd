@@ -289,7 +289,7 @@ func test_the_panel_places_itself_under_the_tab_and_follows_the_console() -> voi
 	equal([panel.visible, panel.mode(), panel.position, panel.size], [true, SolverConsolePanel.FULL, Vector2(1152.0 - 10.0 - SolverConsolePanel.full_size().x, 34.0), SolverConsolePanel.full_size()])
 	equal(panel.debug_line(), "mode=2 MNY:1b1 TIM:0 NOD:0 MTH:0 DMD:0 ACT:0 MSG:- TGT:0", "as the plan lands: the first screen builds its page, the others wait their turn")
 	panel.place(Vector2(1152.0, 720.0), 0.7, 34.0, 0.0, 200.0)
-	equal([panel.mode(), panel.size], [SolverConsolePanel.STRIP, SolverConsolePanel.strip_size()])
+	check(panel.mode() == SolverConsolePanel.STRIP and panel.size.is_equal_approx(SolverConsolePanel.strip_size()), "the strip: %s" % panel.size)
 	Calm.on = true
 	equal(panel.debug_line(), "mode=1 MNY:1 TIM:1 NOD:1 MTH:1 DMD:1 ACT:1 MSG:- TGT:0", "a still screen: every screen is on the plan's page at once, whole")
 	Calm.on = false
@@ -456,3 +456,49 @@ func test_a_still_screen_has_the_reticles_and_the_target_screen_agree_without_st
 	Calm.on = false
 	equal(targets.size(), 1, "one state for the whole time: nothing steps")
 	equal(targets.keys()[0], str([show.scan_id] if show.marks.has(show.scan_id) else []), "and it is the scene's: %s" % [targets])
+
+
+func test_the_rounds_row_is_clean_for_any_round_and_nothing_for_a_round_of_one() -> void:
+	equal([SolverConsolePanel.round_cells(0, 98.0, 1.0), SolverConsolePanel.round_cells(1, 98.0, 1.0)], [[], []], "no round, or a round of one: no row at all")
+	equal(SolverConsolePanel.round_cells(2, 98.0, 1.0), [[0.0, 48.0], [49.0, 48.0]], "a round of two: two halves with a stroke between")
+	for count in [2, 3, 6, 17, 31, 32]:
+		for unit in [1.0, 0.9, 0.72, 0.5]:
+			var cells := SolverConsolePanel.round_cells(count, 98.0, unit)
+			equal(cells.size(), count, "%d bodies, a cell each" % count)
+			var edge: float = -unit
+			for cell in cells:
+				near(cell[0], edge + unit, 0.001, "one stroke between two cells")
+				check(cell[1] >= 2.0 * unit - 0.001 and is_equal_approx(cell[1] / unit, roundf(cell[1] / unit)) and is_equal_approx(cell[0] / unit, roundf(cell[0] / unit)), "a cell is whole strokes wide, on whole strokes")
+				edge = cell[0] + cell[1]
+			check(edge <= 98.0 + 0.001, "the row ends inside the screen")
+	equal(SolverConsolePanel.round_cells(60, 98.0, 1.0), [[0.0, 98.0]], "a round too long for cells: one unbroken line")
+
+
+func test_the_consoles_strokes_stand_on_the_windows_pixels_at_any_scale() -> void:
+	var panel := SolverConsolePanel.new()
+	panel.console = seen([plan()])
+	for scale in [1.0, 1.1111, 1.3889, 0.9549, 2.0, 2.25]:
+		panel.place(Vector2(1152.0, 720.0), scale, 34.0, 0.0, 300.0)
+		var unit: float = panel.stroke()
+		check(is_equal_approx(unit * scale, roundf(unit * scale)) and unit * scale >= 0.999, "a stroke is whole pixels of the window at %.3f: %.3f" % [scale, unit * scale])
+		for at: Vector2 in [Vector2(3.3, 7.9), Vector2(101.5, 60.25), Vector2(0.0, 0.0)]:
+			var on_window: Vector2 = (panel.position + panel._px(at)) * scale
+			check(on_window.is_equal_approx(on_window.round()), "a stroke starts on a pixel of the window at %.3f: %s" % [scale, on_window])
+			check((panel._px(at) - at).abs().x <= 0.5 / scale + 0.001 and (panel._px(at) - at).abs().y <= 0.5 / scale + 0.001, "the nearest one")
+	panel.free()
+
+
+func test_one_reticle_is_one_block_and_a_reticle_that_leaves_takes_its_block_with_it() -> void:
+	var feed := document("2026-01-01T00:00:30Z", {"nodes": []})
+	feed["nodes"] = [{"name": "x86-5", "arch": "x86_64", "state": "idle", "cpus_total": 16, "cpus_alloc": 0}, {"name": "x86-4", "arch": "x86_64", "state": "idle", "cpus_total": 16, "cpus_alloc": 0}]
+	var fleet := Fleet.parse(feed)
+	var show := SolverShow.new()
+	show.observe(fleet.solver, 0.0, fleet.hosts)
+	show.update(0.05, 0.05)
+	var console := seen([fleet.solver])
+	console.aim(SolverConsole.target_rows(show.targets(0.05), null, fleet))
+	var rows: Array = screen(console, "TGT")["pages"].back()["rows"]
+	equal(rows.map(func(row: Dictionary) -> Array: return [row["kind"], row["id"], row["index"], row["count"], row["cpu"], row["jobs"]]), [["host", "x86-4", 0, 2, "0/16", "0"]], "a plan without planned workers: the hosts' reticle alone, one block")
+	var revision := console.revision
+	console.aim([] as Array[Dictionary])
+	check(console.revision > revision and screen(console, "TGT")["pages"].back()["kind"] == "card", "the reticle gone: the screen is made again, without the block")

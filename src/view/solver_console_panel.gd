@@ -70,6 +70,9 @@ var clock := 0.0
 ## Whether the key has the console on (it shows when there is also a plan and room).
 var wanted := true
 var _mode := HIDDEN
+## The window's pixels per pixel of the console's (place): what is drawn in strokes is put on
+## the window's own pixels with it (_px, _stroke), so a stroke is crisp at any window size.
+var _scale := 1.0
 var _screens: Array[Dictionary] = []
 var _shown := ""
 var _revision := ""
@@ -119,6 +122,9 @@ func mode() -> int:
 ## from the window's (the controls panel's width when that is open), in a window of `window`
 ## (the HUD's pixels) drawn at `scale`, with `left_inset` taken at the left.
 func place(window: Vector2, scale: float, top: float, right_inset: float, left_inset: float) -> void:
+	if not is_equal_approx(scale, _scale):
+		_scale = maxf(scale, 0.01)
+		_shown = ""
 	_mode = mode_for(scale, window.x - right_inset - left_inset, wanted, console != null and console.solver != null)
 	if _mode == FULL and right_inset > 0.0:
 		_mode = STRIP  # beside an open controls panel the block would stand over the middle of the view
@@ -126,7 +132,7 @@ func place(window: Vector2, scale: float, top: float, right_inset: float, left_i
 	if not visible:
 		return
 	var extent := full_size() if _mode == FULL else strip_size()
-	position = Vector2(window.x - right_inset - MARGIN - extent.x, top)
+	position = (Vector2(window.x - right_inset - MARGIN - extent.x, top) * _scale).round() / _scale  # the block starts on a pixel of the window
 	size = extent
 	var revision := "%d|%d" % [console.get_instance_id(), console.revision]
 	if revision != _revision:
@@ -273,12 +279,7 @@ func _reticle(rect: Rect2, box: Rect2, color: Color, full: bool) -> void:
 		draw_line(Vector2(middle.x, top), Vector2(middle.x, minf(around.position.y - 1.0, top + reach)), hair if full else color, 1.0)
 	if around.end.y < rect.end.y - 2.0:
 		draw_line(Vector2(middle.x, maxf(around.end.y + 1.0, rect.end.y - reach)), Vector2(middle.x, rect.end.y), hair if full else color, 1.0)
-	var arm := clampf(minf(around.size.x, around.size.y) * 0.35, 2.0, 4.0)
-	for corner in [[around.position, Vector2(1, 1)], [Vector2(around.end.x, around.position.y), Vector2(-1, 1)], [around.end, Vector2(-1, -1)], [Vector2(around.position.x, around.end.y), Vector2(1, -1)]]:
-		var at: Vector2 = corner[0]
-		var way: Vector2 = corner[1]
-		draw_line(at, at + Vector2(arm * way.x, 0.0), color, 1.0)
-		draw_line(at, at + Vector2(0.0, arm * way.y), color, 1.0)
+	_brackets(around, color, clampf(roundf(minf(around.size.x, around.size.y) * 0.35), 2.0, 4.0) * stroke())
 
 
 ## How many of `count` things show while the page is built to its share: at least one.
@@ -658,9 +659,10 @@ func _target(body: Rect2, page: Dictionary, ink: Color, bound: bool) -> void:
 		var row: Dictionary = rows[index]
 		var top := body.position.y + index * height
 		var tone := tone_ink("warn", ink, bound) if row["word"] == "release" else GOOD_INK if row["word"] == "ahead" else ink
-		var chip := Rect2(roundf(body.position.x) + 3.0, roundf(top) + 3.0, 5.0, 5.0)
+		var unit := stroke()
+		var chip := Rect2(_px(Vector2(body.position.x + 3.0, top + 3.0)), Vector2(5.0, 5.0) * unit)
 		draw_rect(chip, ink)
-		_brackets(chip.grow(2.0 if float(row["lock"]) <= 1.0 else 4.0), ink, 2.0)
+		_brackets(chip.grow((2.0 if float(row["lock"]) <= 1.0 else 4.0) * unit), ink, 2.0 * unit)
 		var word: String = str(row["word"]).to_upper() if row["decided"] else ""
 		var word_width := wide(word, TEXT, true)
 		if not word.is_empty():
@@ -669,38 +671,74 @@ func _target(body: Rect2, page: Dictionary, ink: Color, bound: bool) -> void:
 		_text(clip(row["name"], room, func(text: String) -> float: return wide(text, TEXT, true)), Vector2(body.position.x + 14.0, top + 9.0), -1.0, tone if row["decided"] else ink, TEXT, true)
 		var pips := SolverShow.READOUT * 3.0
 		for pip in SolverShow.READOUT:
-			var x := roundf(body.end.x - pips + pip * 3.0)
-			if pip < int(row["lit"]):
-				draw_rect(Rect2(x, roundf(top) + 12.0, 2.0, 6.0), ink)
-			else:
-				draw_rect(Rect2(x, roundf(top) + 17.0, 2.0, 1.0), ink)
+			var at := _px(Vector2(body.end.x - pips + pip * 3.0, top + 18.0))
+			var tall := (6.0 if pip < int(row["lit"]) else 1.0) * unit
+			draw_rect(Rect2(at.x, at.y - tall, 2.0 * unit, tall), ink)
 		var facts := ""
 		for part in [WorkerFacts.short_type(str(row["type"])), SolverConsole.tag(str(row["pool"])), str(row.get("cpu", "")), str(row.get("jobs", ""))]:
 			if not part.is_empty():
 				facts += (" " if not facts.is_empty() else "") + part
 		_text(clip(facts, body.size.x - pips - COLUMN_GAP, func(text: String) -> float: return wide(text, TEXT - 1)), Vector2(body.position.x, top + 18.0), -1.0, ink, TEXT - 1)
-		var count := maxi(int(row["count"]), 1)
-		var step := body.size.x / count
-		var base := roundf(top) + 25.0
-		if step < 2.0:
-			draw_rect(Rect2(roundf(body.position.x), base - 1.0, roundf(body.size.x), 1.0), ink)
-		for place in count:
-			var x := roundf(body.position.x + place * step)
-			if place == int(row["index"]):
-				draw_rect(Rect2(x, base - 5.0, clampf(floorf(step) - 1.0, 2.0, 4.0), 5.0), ink)
-			elif step >= 2.0:
-				draw_rect(Rect2(x, base - 2.0, 1.0, 2.0), ink)
+		_round(Rect2(body.position.x, top + 21.0, body.size.x, 4.0), int(row["index"]), int(row["count"]), ink)
 
 
-## A bracket of `arm` at each corner of `box`: two strokes a pixel wide, on whole pixels, in
+## The whole pixel of the window nearest to `at` (a place inside the console).
+func _px(at: Vector2) -> Vector2:
+	return ((position + at) * _scale).round() / _scale - position
+
+
+## A stroke's width: a whole number of the window's pixels, one at least, in the console's own.
+func stroke() -> float:
+	return maxf(roundf(_scale), 1.0) / _scale
+
+
+## The cells of a reticle's round of `count` bodies in a row `width` wide, as [x, width] each
+## in whole strokes of `unit`: the row is shared out evenly with a stroke between two cells,
+## so a round of two is two halves and a round of forty is forty short cells; nothing for a
+## round of one or none (there is no place in it to show), and one unbroken line (a single
+## cell) when the cells would be under two strokes wide.
+static func round_cells(count: int, width: float, unit: float) -> Array:
+	var cells := []
+	if count < 2 or width <= 0.0:
+		return cells
+	var strokes := int(floorf(width / unit))
+	var cell := (strokes + 1) / count - 1
+	if cell < 2:
+		cells.append([0.0, strokes * unit])
+		return cells
+	for index in count:
+		cells.append([index * (cell + 1) * unit, cell * unit])
+	return cells
+
+
+## The reticle's round as a row in `box`: a cell per body, a stroke high on the row's line, the
+## cell of the body the reticle is on solid to the row's height; in a round too long for cells
+## the line unbroken and the body's place a solid mark on it.
+func _round(box: Rect2, index: int, count: int, ink: Color) -> void:
+	var unit := stroke()
+	var from := _px(Vector2(box.position.x, box.end.y))
+	var cells := round_cells(count, box.size.x, unit)
+	var tall := roundf(box.size.y / unit) * unit
+	if cells.size() == 1:
+		draw_rect(Rect2(from.x, from.y - unit, cells[0][1], unit), ink)
+		var at := roundf(clampf(float(index) / maxi(count - 1, 1), 0.0, 1.0) * (cells[0][1] - 3.0 * unit) / unit) * unit
+		draw_rect(Rect2(from.x + at, from.y - tall, 3.0 * unit, tall), ink)
+		return
+	for place in cells.size():
+		var high := tall if place == index else unit
+		draw_rect(Rect2(from.x + cells[place][0], from.y - high, cells[place][1], high), ink)
+
+
+## A bracket of `arm` at each corner of `box`: two strokes, on the window's whole pixels, in
 ## one flat tone.
 func _brackets(box: Rect2, color: Color, arm: float) -> void:
-	var from := box.position.round()
-	var to := box.end.round()
-	for x in [from.x, to.x - 1.0]:
-		for y in [from.y, to.y - 1.0]:
-			draw_rect(Rect2(x if x == from.x else x - arm, y, arm + 1.0, 1.0), color)
-			draw_rect(Rect2(x, y if y == from.y else y - arm, 1.0, arm + 1.0), color)
+	var unit := stroke()
+	var from := _px(box.position)
+	var to := _px(box.end)
+	for x in [from.x, to.x - unit]:
+		for y in [from.y, to.y - unit]:
+			draw_rect(Rect2(x if x == from.x else x - arm, y, arm + unit, unit), color)
+			draw_rect(Rect2(x, y if y == from.y else y - arm, unit, arm + unit), color)
 
 
 ## The lines as they are, newest first, each wrapped to the screen and in its tone, as many as
