@@ -808,6 +808,19 @@ static func value_text(value: float, unit: String) -> String:
 	return "%d" % roundi(value)
 
 
+## The plan's own value on a ring, said with what it is: `$2.50/h`, `64s`, `68% cpu`, `5 nodes`.
+static func chosen_text(scale: Dictionary) -> String:
+	var text := value_text(scale["value"], scale["unit"])
+	match scale["unit"]:
+		"$":
+			return text + "/h"
+		"%":
+			return text + " cpu"
+		"":
+			return text + (" node" if is_equal_approx(scale["value"], 1.0) else " nodes")
+	return text
+
+
 ## The number at corner `corner` (0..5) of a ring that counts `scale` (scale_of): the whole at
 ## the first corner, a sixth more at each one after it; nothing on a ring without numbers, and
 ## nothing at a corner of a ring that counts whole things (nodes) where no whole number falls.

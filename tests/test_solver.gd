@@ -1699,31 +1699,76 @@ func test_a_rings_corners_count_its_quantity_and_the_plans_own_value_is_marked()
 		[-1.0, -1.0, -1.0, ""], "a feed without the numbers: a ring without numbers")
 
 
-func test_the_view_numbers_the_rings_corners_from_near_and_always_marks_the_plans_value() -> void:
+func test_the_view_notes_every_rings_numbers_for_the_screen_and_none_without_a_planner() -> void:
 	var show := SolverShow.new()
 	show.observe(Fleet.parse(weighed()).solver, 0.0)
 	var world := World.new()
 	var view := WorldView.new()
 	view._ready()
+	view.draw(world, World.server_position() + Vector3(0, 30, 50))
+	equal(view.ring_callouts.size(), 0, "no planner: no numbers")
 	view.solver = show
 	for step in 30:
 		show.update(0.1, step * 0.1)
-	var asked := func(prefix: String) -> Dictionary:
-		var found := {}
-		for row in view.labels._asked:
-			if str(row["key"]).begins_with(prefix):
-				found[row["key"]] = row["text"]
-		return found
-	view.draw(world, World.server_position() + Vector3(0, 6, 10))
-	var near_ticks: Dictionary = asked.call("solver:tick:%d:" % SolverShow.TIME)
+	view.draw(world, World.server_position() + Vector3(0, 30, 50))
 	var reading := show.readings[mini(show.cursor, show.readings.size() - 1)]
-	equal(near_ticks.size(), 6, "from near: a number at every corner of the time's ring")
-	equal(near_ticks["solver:tick:%d:0" % SolverShow.TIME], "%ds" % roundi(reading.target_secs), "the first corner is the target")
-	var chosen: Dictionary = asked.call("solver:selected:")
-	equal([chosen["solver:selected:%d" % SolverShow.MONEY], chosen["solver:selected:%d" % SolverShow.TIME]], [SolverShow.value_text(reading.planned_per_hour, "$"), "%ds" % roundi(reading.horizon_secs)], "the plan's own spend and horizon")
-	view.draw(world, World.server_position() + Vector3(0, 600, 1000))
-	equal([asked.call("solver:tick:").size(), asked.call("solver:selected:").size()], [0, chosen.size()], "from far away: no corner numbers, the plan's values still")
-	var texts := view.labels._asked.map(func(row: Dictionary) -> String: return str(row["key"]))
-	view.draw(world, World.server_position() + Vector3(0, 600, 1000))
-	equal(view.labels._asked.map(func(row: Dictionary) -> String: return str(row["key"])), texts, "a still planner draws the same numbers again: nothing comes or goes at rest")
+	var chosen := {}
+	var corners := {}
+	for callout in view.ring_callouts:
+		if callout["kind"] == "chosen":
+			chosen[callout["ring"]] = callout["text"]
+		else:
+			corners["%d:%d" % [callout["ring"], callout["corner"]]] = callout["text"]
+	equal([chosen[SolverShow.MONEY], chosen[SolverShow.TIME]], [SolverShow.value_text(reading.planned_per_hour, "$") + "/h", "%ds" % roundi(reading.horizon_secs)], "the plan's own spend and horizon, said with what they are")
+	equal([corners.size(), corners["%d:0" % SolverShow.TIME], corners["%d:3" % SolverShow.TIME]], [18, "%ds" % roundi(reading.target_secs), "%ds" % roundi(reading.target_secs / 2.0)], "six corners a ring: the target at the first, half of it across")
+	var before := str(view.ring_callouts)
+	view.draw(world, World.server_position() + Vector3(0, 30, 50))
+	equal(str(view.ring_callouts), before, "a still planner: the same numbers at the same places again")
+	equal([SolverShow.chosen_text({"value": 2.5, "unit": "$"}), SolverShow.chosen_text({"value": 64.0, "unit": "s"}), SolverShow.chosen_text({"value": 68.0, "unit": "%"}), SolverShow.chosen_text({"value": 5.0, "unit": ""}), SolverShow.chosen_text({"value": 1.0, "unit": ""})],
+		["$2.50/h", "64s", "68% cpu", "5 nodes", "1 node"])
 	view.free()
+
+
+static func callouts_at(sun: Vector2, reach: float) -> Array[Dictionary]:
+	var callouts: Array[Dictionary] = []
+	for ring in 3:
+		for corner in 6:
+			var way := Vector2.RIGHT.rotated(corner * TAU / 6.0 + ring * 0.3)
+			callouts.append({"ring": ring, "kind": "corner", "corner": corner, "at": sun + way * reach * (0.8 + 0.1 * ring), "text": "%d00s" % corner, "tone": Color.WHITE})
+		callouts.append({"ring": ring, "kind": "chosen", "at": sun + Vector2(4.0 * ring, 6.0), "text": ["$19/h", "64s", "4 nodes"][ring], "tone": Color.WHITE})
+	return callouts
+
+
+func test_the_rings_numbers_stand_apart_outside_the_rings_and_clear_of_what_is_there() -> void:
+	var letters := func(text: String, _bold: bool, text_size: int) -> Vector2: return Vector2(text.length() * text_size * 0.5, text_size + 2.0)
+	var window := Vector2(1152.0, 720.0)
+	var sun := Vector2(576.0, 360.0)
+	var plate := Rect2(sun + Vector2(-80.0, 62.0), Vector2(160.0, 60.0))
+	var pill := Rect2(sun + Vector2(-150.0, -150.0), Vector2(330.0, 44.0))
+	for reach: float in [30.0, 45.0, 70.0, 119.0, 160.0, 260.0]:
+		var avoid: Array[Rect2] = [plate, pill]
+		var placed := RingNumbers.layout(callouts_at(sun, reach), sun, reach, avoid, window, letters)
+		var chosen := placed.filter(func(row: Dictionary) -> bool: return row["kind"] == "chosen")
+		equal(chosen.size(), 3, "the three chosen values always show (reach %d)" % reach)
+		equal(placed.size() > 3, reach >= RingNumbers.NEAR, "the corners' numbers only from near (reach %d: %d plates)" % [reach, placed.size()])
+		for index in placed.size():
+			var box: Rect2 = placed[index]["box"]
+			check(Rect2(Vector2.ZERO, window).encloses(box), "inside the window")
+			check(not box.intersects(plate) and not box.intersects(pill), "not on the plate under the sun or the pill over it: %s" % box)
+			for other in index:
+				check(not box.intersects(placed[other]["box"]), "no two numbers on each other (reach %d): %s %s" % [reach, placed[index]["text"], placed[other]["text"]])
+		for row in chosen:
+			var box: Rect2 = row["box"]
+			var nearest := Vector2(clampf(sun.x, box.position.x, box.end.x), clampf(sun.y, box.position.y, box.end.y))
+			check(sun.distance_to(nearest) >= maxf(RingNumbers.CLEAR, reach + RingNumbers.PAST) - 1.5, "outside the rings and the sun's glow (reach %d): %.0f" % [reach, sun.distance_to(nearest)])
+		var first: Rect2 = chosen[0]["box"]
+		var second: Rect2 = chosen[1]["box"]
+		var third: Rect2 = chosen[2]["box"]
+		check(first.end.x < sun.x and second.position.x > sun.x and third.position.x > sun.x and second.end.y < third.position.y, "the money's to the left, the time's to the upper right, the nodes' to the lower right")
+	equal(RingNumbers.layout([] as Array[Dictionary], sun, 45.0, [] as Array[Rect2], window, letters).size(), 0, "no numbers: no plates")
+	var crowded: Array[Rect2] = [Rect2(sun + Vector2(80.0, -60.0), Vector2(120.0, 30.0))]
+	var moved := RingNumbers.layout(callouts_at(sun, 45.0), sun, 45.0, crowded, window, letters)
+	var moved_box: Rect2 = moved[1]["box"]
+	check(not moved_box.intersects(crowded[0]), "a plate whose place is taken moves round its sector")
+	var twice := RingNumbers.layout(callouts_at(sun, 45.0), sun, 45.0, crowded, window, letters)
+	equal(str(twice), str(moved), "the same picture gives the same places: nothing moves by itself")

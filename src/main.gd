@@ -137,6 +137,8 @@ var operator := ""
 ## The plates of every other body that runs on a machine (TypePlates) and their numbers
 ## (MachineTypes.rows), made again when the feed answers and once in a while between.
 var type_plates: TypePlates
+## The numbers of the node planner's rings, written on the screen.
+var ring_numbers: RingNumbers
 ## The node planner's console at the top right (`p`).
 var solver_console: SolverConsolePanel
 var _plate_rows: Array[Dictionary] = []
@@ -291,6 +293,8 @@ func _ready() -> void:
 	type_plates = TypePlates.new()
 	type_plates.fx = screen_fx
 	hud.attach_overlay(type_plates)
+	ring_numbers = RingNumbers.new()
+	hud.attach_overlay(ring_numbers)
 	dispatch_overlay = DispatchOverlay.new()
 	dispatch_overlay.fx = screen_fx
 	dispatch_overlay.shields = moon_overlay.shields
@@ -1685,12 +1689,35 @@ func _track_types(delta: float) -> void:
 				hard.append(box)
 		hard.append_array(cost_overlay.tag_boxes())
 	type_plates.track(spots, hard, soft, get_viewport().get_mouse_position(), sight, delta)
+	_track_ring_numbers(hard)
 	var priced := {}
 	for key in type_plates.shown() if cost_overlay.visible else {}:
 		var shown: Dictionary = type_plates.shown()[key]
 		if int(shown["level"]) >= TypePlate.BADGE and float(shown["alpha"]) > 0.5 and float(shown["plate"].get("usd_h", 0.0)) > 0.0:
 			priced[key] = float(shown["plate"]["usd_h"])
 	cost_overlay.plated = priced
+
+
+## The rings' numbers for this frame: the view's callouts at their places on the screen, with
+## the sun's middle, the rings' reach there and the boxes a number may not stand on (the
+## panels, the server's plate and cost box).
+func _track_ring_numbers(hard: Array[Rect2]) -> void:
+	var callouts: Array[Dictionary] = []
+	var centre := World.server_position() + _shift()
+	var window := get_viewport().get_visible_rect().size
+	if view.ring_callouts.is_empty() or rig.is_position_behind(centre):
+		ring_numbers.track(callouts, Vector2.ZERO, 0.0, hard, window)
+		return
+	var sun := rig.unproject_position(centre)
+	var reach := sun.distance_to(rig.unproject_position(centre + rig.global_basis.x * World.SUN_RADIUS * WorldView.SOLVER_RINGS[SolverShow.TIME] * WorldView.SOLVER_PIN[1]))
+	for callout in view.ring_callouts:
+		var at: Vector3 = callout["at"] + _shift()
+		if rig.is_position_behind(at):
+			continue
+		var on_screen := callout.duplicate()
+		on_screen["at"] = rig.unproject_position(at)
+		callouts.append(on_screen)
+	ring_numbers.track(callouts, sun, reach, hard, window)
 
 
 ## `t`, a click on the server's plate or on a type badge of its card: the list opens with the
