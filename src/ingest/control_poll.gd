@@ -12,6 +12,8 @@ extends Node
 signal state_ready(controls: Controls)
 signal answered(path: String, ok: bool, answer: Dictionary)
 signal fetched(path: String, ok: bool, answer: Dictionary)
+## The answer to a request of the resolve view (`ask`, `read`): never through the desk.
+signal replied(path: String, ok: bool, answer: Dictionary)
 ## A probe (a URL derived from the server's) found no control server there: the polling has stopped.
 signal server_absent(reason: String)
 
@@ -19,6 +21,8 @@ const KEY := "control"
 const STATE_PATH := "/control/state"
 const HEADERS := ["Content-Type: application/json"]
 const REQUEST_TIMEOUT := 20.0
+## The header a change of the resolve view carries its key in.
+const KEY_HEADER := "X-Dispatch-Key"
 
 var _base: String
 ## Whether the URL is a probe (derived, not given): a 404 on the state ends the polling (`absent`).
@@ -108,6 +112,36 @@ func fetch(path: String) -> void:
 	if error != OK:
 		request.queue_free()
 		fetched.emit(path, false, {"error": error_string(error)})
+
+
+## A request of the resolve view: a POST of `body` to `path`, with `key` as the `X-Dispatch-Key`
+## header when one is given; the answer comes back through `replied`.
+func ask(path: String, body: Dictionary, key: String = "") -> void:
+	_resolve(path, HTTPClient.METHOD_POST, JSON.stringify(body), key)
+
+
+## A read of the resolve view's; the answer comes back through `replied`.
+func read(path: String) -> void:
+	_resolve(path, HTTPClient.METHOD_GET, "", "")
+
+
+func _resolve(path: String, method: int, text: String, key: String) -> void:
+	var request := HTTPRequest.new()
+	request.timeout = REQUEST_TIMEOUT
+	request.max_redirects = 0
+	add_child(request)
+	request.request_completed.connect(func(result: int, code: int, _headers: PackedStringArray, bytes: PackedByteArray) -> void:
+		request.queue_free()
+		var answer := answer_of(result, code, bytes.get_string_from_utf8())
+		answer["http"] = code
+		replied.emit(path, result == HTTPRequest.RESULT_SUCCESS and code == HTTPClient.RESPONSE_OK, answer))
+	var headers := PackedStringArray(HEADERS)
+	if not key.is_empty():
+		headers.append("%s: %s" % [KEY_HEADER, key])
+	var error := request.request(url_of(path), headers, method, text)
+	if error != OK:
+		request.queue_free()
+		replied.emit(path, false, {"error": error_string(error)})
 
 
 ## The server's JSON for an answer, with an `error` line when the request failed and it gave none.

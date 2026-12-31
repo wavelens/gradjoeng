@@ -587,10 +587,66 @@ Beneath stand all the levers, a column a group: the ones that only look, the one
 back, the ones without. A lever wears a mark for who may pull it (an eye: it only looks; a
 lock: nobody; one figure: the person at the console; a figure and a spark: an assistant too,
 on that person's word), and while it cannot be pulled a chip says what it needs. A lever is
-never hidden and never acted out by the console itself.
+never hidden.
+
+### Levers
+
+Enter, or a click, pulls a lever. The console never acts on a cluster itself: a lever is a
+request to the control server (`--control-url`), and what it may do there is the server's to
+say. A lever that only looks is asked at once and its answer shown (an evaluation's failing
+builds, each with its error line; why a pool's jobs wait; a pod's events). A lever that changes
+anything opens a sheet and goes in four steps, none of which can be skipped:
+
+1. a reason is typed, and where the lever has them its number and its minutes are set (and
+   the body it acts on is chosen among the ones there are);
+2. the server previews it: what it will do, in a few lines, the command it stands for, what
+   is lost, the way back, when it ends by itself, what it costs; nothing has happened yet;
+3. it is confirmed as the lever asks: a press for a small thing, enter held for a second for
+   one with a way back, the target's name typed out for one without;
+4. the server's answer is shown, with the way back as a button where there is one.
+
+The second page (`tab`, `2`) is the log: what stands now (a pinned minimum, a held node), each
+with the time it has left and its way back; what was pulled, when, by whom and why; and what
+is live on the instance, each change with whether a rollback is registered and proved for it
+(a change without one says `no rollback registered`, and no rollback is made up for it).
+
+| Lever | Group | Acts on | Confirmed by |
+|---|---|---|---|
+| failing builds, why jobs wait, inspect node, pod events, healer log, storage use, feed health, live changes | look | | |
+| retry build, re-run evaluation | way back | a build, an evaluation | a press |
+| drain worker, hold node, pin pool minimum, exec host on, pause healer, planner advisory, planner inputs | way back | a worker, a node, a pool (nodes, minutes), an exec host | enter held |
+| abort evaluation, release held builds, restart worker, collect garbage, roll back change | no way back | an evaluation, a worker, a live change | the name typed |
+
+A change carries who sits at the console (`--operator`) and, when the server wants one, a key
+(`--dispatch-key-file`, sent as the `X-Dispatch-Key` header; the console keeps the file's path,
+never the key). Without a name, a key the server wants, or with `--view-only`, the levers that
+change anything stay off and say so.
+
+The control server's side of it:
+
+- `GET /control/resolve`: `{levers, mode, cluster, key, operator, triage, audit, standing,
+  changes}`. `levers`: rows of `{id, level, enabled, needs, bounds}`: `level` is `off`,
+  `operator-only` or `operator+assistant` (the mark on the lever); `needs` says what is missing
+  when it cannot run at all (a backend, a registered rollback); `bounds` are `{low, high,
+  default}` for its number and `{minutes, minutes_most}` for its time limit. A lever the
+  server does not name is shown as wanting its backend. `mode` is `live` or `dry-run` (a
+  server that only says what it would do). `audit`: the newest pulls, rows of `{seq, at, by,
+  lever, target, reason, outcome, text, undo}`. `standing`: what is held now, rows of `{lever,
+  target, until, by}`. `changes`: what is live, rows of `{id, what, at, by, rollback:
+  {registered, proved_at}}`.
+- `POST /control/resolve/read {lever, target, by}` answers `{ok, lines}`.
+- `POST /control/resolve/preview {lever, target: {kind, id, name}, reason, by, value?,
+  minutes?, undo?}` answers `{token, will: [lines], runs, loses, undo, ends_in, cost_per_hour,
+  confirm, phrase, expires_in}` and changes nothing.
+- `POST /control/resolve/apply {token, by, reason, typed}` runs what that token previewed,
+  once, while the preview is good: `{ok, outcome, lines, undo}`.
+
+A refusal is `{error}` with a 4xx status. The lever ids are the ones in
+`src/model/resolve_levers.gd`.
 
 `--demo` makes its incidents up (a worker holding builds, a pod that does not start, a store
-that fills), so the view can be looked at without a cluster.
+that fills) and answers the levers itself, as a server in `dry-run` would: every step can be
+walked through, the log fills, and nothing exists to be changed.
 
 ## Link outages
 
