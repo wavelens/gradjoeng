@@ -217,6 +217,9 @@ var trace := {}
 ## How well the planner does its job, as the feed measures it (the feed's `performance`, a
 ## section a server may not have): see SolverConsole.performance_pages. Empty without one.
 var performance := {}
+## What the server says of the solve of this plan (the feed's `solve`, where a bridge passes
+## the server's own object on): its time, its time limit, its gap and how it ended. Empty without.
+var solve := {}
 
 
 static func parse(document: Variant) -> Solver:
@@ -257,6 +260,8 @@ static func parse(document: Variant) -> Solver:
 		solver.trace = document["trace"]
 	if document.get("performance") is Dictionary:
 		solver.performance = document["performance"]
+	if document.get("solve") is Dictionary:
+		solver.solve = document["solve"]
 	var other: Variant = document.get("other")
 	if other is Dictionary and other.has("horizon_secs"):
 		solver.other_horizon_secs = maxf(_number(other.get("horizon_secs")), 0.0)

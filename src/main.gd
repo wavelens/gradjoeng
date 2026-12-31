@@ -1286,7 +1286,7 @@ func _on_fleet(snapshot: Fleet, star: StarSystem) -> void:
 	star.fleet_moons.observe(snapshot, Time.get_unix_time_from_system())
 	star.build_links.observe(snapshot, star.world.evaluations, star.world.time)
 	star.solver_show.observe(snapshot.solver, star.world.time, snapshot.hosts)
-	star.solver_console.observe(snapshot.solver, star.world.time)
+	star.solver_console.observe(snapshot.solver, star.world.time, Time.get_unix_time_from_system())
 	for line in star.solver_notes.observe(snapshot.solver, Time.get_unix_time_from_system()):
 		_planner_line(star, line["text"], line["tone"])
 	star.healer_show.observe(snapshot.healer, star.world.time)
