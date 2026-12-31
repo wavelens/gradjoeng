@@ -168,6 +168,9 @@ var tree_overlay: TreeOverlay:
 			tree_overlay = TreeOverlay.new()
 		return tree_overlay
 var settings_path := Settings.PATH
+## The options on the running console: the settings file, the settings panel (`s`) and what
+## puts a change of an option on the console without a restart (SettingsLive).
+var settings: SettingsLive
 var _tree_tick := 0
 var _tree_placed := {}
 ## Whether the feeds are shown (`g` folds them away or brings them back, in either view); they
@@ -223,16 +226,24 @@ var hide_private_names: bool:
 
 
 func _ready() -> void:
-	var options := Cli.parse(OS.get_cmdline_user_args())
+	settings = SettingsLive.new(self)
+	add_child(settings)
+	var options := settings.boot(OS.get_cmdline_user_args(), settings_path)
+	if settings.printed:
+		set_process(false)
+		get_tree().quit(0)
+		return
+	settings_path = settings.desk.path if settings.desk.enabled else ""
 	if options.error:
 		_fail("%s\n%s" % [options.error, Cli.USAGE])
 		return
 	for flag in options.ignored:
 		print("%s is ignored: %s" % [flag, Cli.RETIRED[flag]])
 	get_window().title = TITLE
-	get_window().size = options.size
-	if options.fullscreen:
-		get_window().mode = Window.MODE_FULLSCREEN
+	if options.window != "":
+		get_window().mode = Cli.WINDOWS[options.window]
+	if get_window().mode == Window.MODE_WINDOWED:
+		get_window().size = options.size
 	if options.splash:
 		_show_splash(options)
 		return
@@ -356,6 +367,7 @@ func _ready() -> void:
 	_apply_system_ui()
 	_apply_visibility()
 	startup = StartupScreen.cover(self, systems)
+	settings.attach()
 
 
 ## `--splash`: the startup screen alone, with the line given; nothing else is built or asked.
@@ -802,8 +814,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			if fleet_moons:
 				moon_overlay.visible = not moon_overlay.visible
 		KEY_F11:
-			var fullscreen := get_window().mode == Window.MODE_FULLSCREEN
-			get_window().mode = Window.MODE_WINDOWED if fullscreen else Window.MODE_FULLSCREEN
+			settings.toggle_fullscreen()
+		KEY_S:
+			settings.toggle()
 		KEY_Q:
 			get_tree().quit()
 
@@ -2178,7 +2191,7 @@ func _fail(message: String) -> void:
 ## A server refused a token: the sole system quits the console (as it always did); one of
 ## several goes dark with the refusal under its sun, the others go on.
 func _token_refused(message: String, star: StarSystem) -> void:
-	if systems.size() == 1:
+	if systems.size() == 1 and (settings == null or settings.refusal_ends()):
 		_fail(message)
 		return
 	printerr(message)

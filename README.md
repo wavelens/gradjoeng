@@ -104,8 +104,12 @@ come from `icons/gradjoeng-small.svg`, the same drawing with heavier rings.
 | `--sky-stars N` | `1` | How many stars, from `0` (none) to `2` (twice as many). |
 | `--sky-star-light N` | `1` | How bright the stars are, from `0` to `2`. |
 | `--sky-twinkle N` | `0.5` | How far the bright stars breathe, from `0` (still) to `1`. It is scaled by `--screen-fx`, so `--calm` stills it. |
-| `--size WxH` | `1280x800` | Window size |
-| `--fullscreen` | off | Start in fullscreen |
+| `--window MODE` | `maximized` | How the window stands: `windowed`, `maximized` or `fullscreen` |
+| `--size WxH` | `1280x800` | The window's size when it is `windowed`; given without `--window` it asks for a window of that size |
+| `--fullscreen` | off | `--window fullscreen` |
+| `--no-saved-settings` | off | Neither read nor write the settings file for this run; see [Settings](#settings) |
+| `--print-settings` | off | Print every option with its value and where that comes from (the built-in value, the settings file, the command line), then quit |
+| `--settings-file FILE` | `gradjoeng.cfg` in the user data directory | Another settings file for this run |
 | `--banner DECT` | hidden | "See your Nix Flake building" banner with Matrix and Dect number after idle time; `""` omits the Dect |
 | `--fleet-url URL` | `<url>/fleet`, probed | JSON feed of the build fleet behind the workers (a Slurm cluster, for example), shown as moons and a band under the Gradient view; with `--url` alone the server's `/fleet` is probed and the fleet layers stay off unless it answers as a feed; see [Fleet feed](#fleet-feed) |
 | `--fleet-poll SECONDS` | `5` | Interval for the fleet feed |
@@ -120,7 +124,7 @@ Without a flag the sky is the classic one: a dim grey-blue galactic band and its
 
 `--sky` picks the scheme and the `--sky-*` flags tune it (the [options](#options) table has the ranges). A sky flag never stops the launch: a name or a colour that is none keeps what was set and says so in the terminal, and a number outside its range is held at the range's end. The only thing in a celestial sky that moves is the bright stars' twinkle (nothing moves in the classic or the plain one); it follows `--screen-fx` and stops with `--calm` or `--sky-twinkle 0`, and the sky is then drawn into its reflection map once instead of every frame. `--sky-color` or `--sky-accent` without `--sky` gives a celestial sky in those colours. The classic sky takes `--sky-band` and `--sky-star-light` and none of the colours or the other numbers; `--sky plain` takes `--sky-color`. The tree view keeps its own plain background.
 
-The same settings may stand in the settings file (`gradjoeng.cfg` in Godot's user data directory, beside the remembered tree view), in a section the console reads and never writes; a flag wins over it:
+The same settings stand in the settings file (`gradjoeng.cfg` in Godot's user data directory, beside the remembered tree view), written there by the [settings panel](#settings) or by hand; a flag wins over it:
 
 ```ini
 [sky]
@@ -131,6 +135,16 @@ star_light=0.8
 ```
 
 The keys are `scheme`, `color`, `accent`, `hue`, `nebula`, `band`, `stars`, `star_light` and `twinkle`.
+
+## Settings
+
+`s` (or the small gear at the top right) opens the settings panel: every option of the command line on four pages (the clusters, the look, the console, the source), each with a mark for where its value comes from: the built-in value, the settings file, the command line of this run, or a change that is not saved yet. A change is on the running console at once, without a restart: the sky and the typeface change in place, and a cluster that is added, changed or removed opens or closes only its own connections and bodies while the others go on. `save` writes what stands now to the settings file, so the next start without arguments comes up the same way; `revert` goes back to the file's values with this run's command line over them, and `defaults` to the built-in values (the clusters stay).
+
+The order is: built-in values, then the settings file, then the command line. An argument wins for its run and is only kept when you save; clusters named on the command line (`--url ...`) take the place of the saved list for that run, and a source named there (`--url`, `--file`, `--demo`) is the one shown whatever source the file keeps. A console started with no arguments and no settings file opens the panel on the clusters.
+
+The file is `gradjoeng.cfg` in Godot's user data directory: `~/.local/share/godot/app_userdata/gradjoeng/` on Linux (under `$XDG_DATA_HOME` when that is set), `~/Library/Application Support/Godot/app_userdata/gradjoeng/` on macOS, `%APPDATA%\Godot\app_userdata\gradjoeng\` on Windows. It is plain text: `[settings] version`, the options in `[options]` (the sky's in `[sky]`, the tree view in `[view]`) and one `[cluster.N]` section per cluster, in order; only what differs from the built-in value is written, and the file is replaced whole on a save. A token or a dispatch key is never in it: the file keeps the paths of the files that hold them (`token_file`, `dispatch_key_file`), the panel shows a path and a mark for whether a file is there, and a token typed as `--token` is used for its run and never saved. `--print-settings` shows what a start would use, `--no-saved-settings` starts from the command line alone, as before there was a file.
+
+In the panel: `Tab` or `1`-`4` change the page, `↑`/`↓` the row, `←`/`→` change a value, `Enter` edits a text (`Enter` takes it, `Esc` leaves it), `p` opens the file picker on a path, `Ctrl+S` saves, `Ctrl+Z` reverts, `Ctrl+0` the defaults; on the clusters `PageUp`/`PageDown` pick a cluster, `n` adds one, `Delete` removes it, `Ctrl+↑`/`Ctrl+↓` move it and `t` opens its connections again (after its token file was written anew, say). `Esc` or `s` closes it. `--splash` is a start of its own and not in the panel.
 
 ## Demo
 
@@ -571,7 +585,8 @@ With `--events-url` (or `--url` through a bridge that serves `/events`; a server
 | `a` | Toggle ARMED (controls panel open) |
 | `d` `u` `i` `x` `k` `h` … | The controls' own keys (controls panel open): arm on the first press, fire on the second within the window. A control the server spells with a key of this table's own (`a` `b` `c` `f` `g` `l` `m` `q` `y`) yields: the key keeps its meaning, the control keeps its button and loses its key |
 | `Home` or `0` | The resting framing again: the camera lets go of a followed body, eases back to the front of the system at its gentle tilt and slides out to hold the whole system, the sun in the exact middle of the window (the framing a connection with a fleet feed opens with) |
-| `F11` | Fullscreen |
+| `s` | Show or hide the settings panel; see [Settings](#settings) |
+| `F11` | Fullscreen, and back to the window's mode before it |
 | `Esc` | Close what is open, topmost first: a pending arm's confirm box, then the panel opened last (the list, the controls panel, the fleet band's details, folded back to the strip); with nothing open it does nothing, and it never quits |
 | Drag / wheel | Orbit the camera around the body it is locked on / zoom toward it; the camera is always centred on a body (the server when none is followed) and never pans into empty space. At rest it looks at the system from the front, tilted gently above its plane, so the rings read as rings and the gates face it; `Home` brings that back after a drag |
 | Click | Follow the body under the pointer (the server, a worker, a cache, an evaluation, a build, a fleet moon); the same body again returns to the server. A followed body that leaves hands the camera to its parent (a build's evaluation) or the server, with a short glide |

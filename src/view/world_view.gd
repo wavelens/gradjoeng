@@ -319,6 +319,27 @@ func set_sky(look: SkyLook) -> void:
 	_apply_sky()
 
 
+## The scene's one environment (the sky, the light, the glow) moves here from `other`, whose
+## system leaves the scene while this one stays: this view then brings it, and wears its own sky.
+func adopt_environment(other: WorldView) -> void:
+	if other == self or other._environment_node == null:
+		return
+	_environment_node = other._environment_node
+	_show_environment = other._show_environment
+	_flat_environment = other._flat_environment
+	_sky_material = other._sky_material
+	other._environment_node = null
+	other._sky_material = null
+	other.with_environment = false
+	with_environment = true
+	if _environment_node.get_parent():
+		_environment_node.get_parent().remove_child(_environment_node)
+	add_child(_environment_node)
+	move_child(_environment_node, 0)
+	_apply_sky()
+	_apply_flat()
+
+
 ## The sky shader's parameters from the look. A sky in which nothing moves is drawn by the shader
 ## that never reads the clock, so its reflection map is made once and not every frame.
 func _apply_sky() -> void:

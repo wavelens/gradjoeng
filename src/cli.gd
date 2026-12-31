@@ -5,7 +5,7 @@
 class_name Cli
 extends RefCounted
 
-const USAGE := "usage: gradjoeng (--file FILE | --url URL | --demo [federation] [--demo-seed N] [--demo-speed SPEED] | --splash [TEXT]) [--token-file FILE | --token TOKEN] [--hide-private-names] [--dispatch-key-file FILE] [--operator NAME] [--screen-fx 0..1 | --calm] [--solver-dial plane|facing] [--font-width narrow|regular] [--font-dir DIR] [--comets N] [--sky classic|indigo|violet|teal|ember|amber|emerald|silver|plain] [--sky-color RRGGBB] [--sky-accent RRGGBB] [--sky-hue -1..1] [--sky-nebula 0..2] [--sky-band 0..2] [--sky-stars 0..2] [--sky-star-light 0..2] [--sky-twinkle 0..1] [--view-only] [--poll SECONDS] [--fleet-url URL] [--fleet-poll SECONDS] [--control-url URL] [--control-poll SECONDS] [--events-url URL] [--url URL [--token-file FILE | --token TOKEN] [...]]... [--speed SPEED] [--size WIDTHxHEIGHT] [--banner DECT] [--fullscreen] [--flat|--tree]"
+const USAGE := "usage: gradjoeng (--file FILE | --url URL | --demo [federation] [--demo-seed N] [--demo-speed SPEED] | --splash [TEXT]) [--token-file FILE | --token TOKEN] [--hide-private-names] [--dispatch-key-file FILE] [--operator NAME] [--screen-fx 0..1 | --calm] [--solver-dial plane|facing] [--font-width narrow|regular] [--font-dir DIR] [--comets N] [--sky classic|indigo|violet|teal|ember|amber|emerald|silver|plain] [--sky-color RRGGBB] [--sky-accent RRGGBB] [--sky-hue -1..1] [--sky-nebula 0..2] [--sky-band 0..2] [--sky-stars 0..2] [--sky-star-light 0..2] [--sky-twinkle 0..1] [--view-only] [--poll SECONDS] [--fleet-url URL] [--fleet-poll SECONDS] [--control-url URL] [--control-poll SECONDS] [--events-url URL] [--url URL [--token-file FILE | --token TOKEN] [...]]... [--speed SPEED] [--size WIDTHxHEIGHT] [--banner DECT] [--window windowed|maximized|fullscreen | --fullscreen] [--flat|--tree] [--no-saved-settings] [--print-settings] [--settings-file FILE]"
 ## The feeds a bridge serves beside the Gradient API, under the one `--url`, unless given on their own.
 const FLEET_PATH := "/fleet"
 const CONTROL_PATH := "/control"
@@ -21,6 +21,10 @@ var speed := 1.0
 var poll := 5.0
 var size := Vector2i(1280, 800)
 var fullscreen := false
+## `--window`: how the window stands, one of WINDOWS ("" when not given: maximized, the
+## project's own setting); `--fullscreen` is `--window fullscreen`.
+const WINDOWS := {"windowed": Window.MODE_WINDOWED, "maximized": Window.MODE_MAXIMIZED, "fullscreen": Window.MODE_FULLSCREEN}
+var window := ""
 ## `--splash [TEXT]`: only the startup screen, with one short line under the logo when given; no source, no server asked.
 var splash := false
 var splash_note := ""
@@ -174,6 +178,7 @@ static func parse(arguments: PackedStringArray) -> Cli:
 		index += 1
 		if flag == "--fullscreen":
 			options.fullscreen = true
+			options.window = "fullscreen"
 		elif flag == "--flat" or flag == "--tree":
 			options.flat = true
 		elif flag == "--calm":
@@ -343,6 +348,12 @@ func _assign(flag: String, value: String, pair: Connection) -> void:
 		"--events-url":
 			pair.events_url = value
 			pair.events_given = true
+		"--window":
+			if not WINDOWS.has(value):
+				error = "--window needs windowed, maximized or fullscreen"
+			else:
+				window = value
+				fullscreen = value == "fullscreen"
 		"--size":
 			size = Vector2i(value.get_slice("x", 0).to_int(), value.get_slice("x", 1).to_int())
 			if "%dx%d" % [size.x, size.y] != value or size.x < 1 or size.y < 1:
