@@ -17,8 +17,9 @@ extends RefCounted
 
 ## The screens, in the panel's order (two rows of four): the three quantities a plan trades
 ## (the money, the time, the nodes: the rings' own), how it was solved, the demand, what the
-## server wrote to the pools' autoscalers, the planner's lines, and the solve's trace.
-const LABELS := ["MNY", "TIM", "NOD", "MTH", "DMD", "ACT", "MSG", "TRC"]
+## server wrote to the pools' autoscalers, the planner's lines, and the node under the reticle
+## (the solve's trace, when the feed carries one, is on the method's screen).
+const LABELS := ["MNY", "TIM", "NOD", "MTH", "DMD", "ACT", "MSG", "TGT"]
 ## Plans kept for the plots, lines kept for the message screen, and rows a table shows.
 const HISTORY := 24
 const MESSAGES := 6
@@ -61,6 +62,9 @@ var revision := 0
 ## What the newest plan changed against the plan before, by key (`MNY/<pool>/planned`, see
 ## values_of): a number that differs, an autoscaler written, a line said since.
 var changed := {}
+## The bodies the scene's reticles are on, as the target screen shows them (aim()).
+var targets: Array[Dictionary] = []
+var _aimed := ""
 ## The page each screen shows since the newest plan, and showed before it, by label.
 var shown := {}
 var before := {}
@@ -108,6 +112,8 @@ func observe(plan: Solver, now: float) -> bool:
 		history.pop_front()
 	for screen in screens():
 		var label: String = screen["label"]
+		if label == "TGT":
+			continue  # it follows the scene's reticles, not the plans
 		before[label] = shown.get(label, 0)
 		shown[label] = next_page(screen["pages"], before[label], changed)
 	return true
@@ -356,6 +362,8 @@ func flashing(label: String, now: float) -> bool:
 func page_of(index: int, label: String, count: int, since: float, still: bool = false) -> int:
 	if count <= 0:
 		return 0
+	if label == "TGT":
+		return count - 1  # the node under the reticle while there is one, else the card
 	return posmod(int(shown.get(label, 0)) if still or since >= index * STAGGER else int(before.get(label, 0)), count)
 
 
@@ -365,8 +373,8 @@ func page_of(index: int, label: String, count: int, since: float, still: bool = 
 ## builders below); the first page of a lit screen is its label card.
 func screens() -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
-	var built := {"MNY": money_pages(), "TIM": time_pages(), "NOD": node_pages(), "MTH": method_pages(), "DMD": demand_pages(), "ACT": acting_pages(),
-		"MSG": message_pages(), "TRC": trace_pages()}
+	var built := {"MNY": money_pages(), "TIM": time_pages(), "NOD": node_pages(), "MTH": method_pages() + trace_pages(), "DMD": demand_pages(), "ACT": acting_pages(),
+		"MSG": message_pages(), "TGT": target_pages()}
 	var bound := {"MNY": ceiling_binds(), "NOD": unplaced() > 0}
 	for label in LABELS:
 		var pages: Array = built[label]
@@ -622,6 +630,63 @@ func acting_pages() -> Array:
 	return pages
 
 
+## Takes the bodies the scene's reticles are on this frame (target_rows); the screens are made
+## again only when something of them that shows has changed.
+func aim(rows: Array[Dictionary]) -> void:
+	var aimed := ""
+	for row in rows:
+		aimed += "%s|%s|%d|%s|%s|%s|%s;" % [row["id"], row["lock"] >= 1.0, row["lit"], row["decided"], row.get("cpu", ""), row.get("jobs", ""), row["index"]]
+	targets = rows
+	if aimed != _aimed:
+		_aimed = aimed
+		revision += 1
+
+
+## What the target screen says of each body a reticle of the scene is on (SolverShow.targets):
+## the reticle's own state as it is, and of the body what the model knows: a worker's name,
+## its cpu (percent) and the jobs assigned to it of those it takes at once; a host's cpus
+## allocated of its cpus and its running jobs; the type the plan names for it, else the one
+## its plate wears. A number the model does not have is left out.
+static func target_rows(aimed: Array[Dictionary], world: World, fleet: Fleet) -> Array[Dictionary]:
+	var rows: Array[Dictionary] = []
+	for target in aimed:
+		var row := target.duplicate()
+		row["name"] = str(target["id"])
+		if target["kind"] == "worker":
+			var worker: Bodies.Worker = world.workers.get(target["id"]) if world != null else null
+			if worker != null:
+				row["name"] = world.worker_label(worker)
+				if worker.cpu is float or worker.cpu is int:
+					row["cpu"] = "%d%%" % roundi(float(worker.cpu))
+				if worker.assigned >= 0:
+					row["jobs"] = "%d/%d" % [worker.assigned, worker.slots] if worker.slots >= 0 else "%d" % worker.assigned
+			if str(row["type"]).is_empty() and fleet != null and world != null:
+				row["type"] = fleet.machine_types.worker_type(world, fleet, target["id"])
+		elif fleet != null:
+			for host in fleet.hosts:
+				if host.name == target["id"]:
+					if host.cpus_total > 0:
+						row["cpu"] = "%d/%d" % [host.cpus_alloc, host.cpus_total]
+					row["jobs"] = "%d" % host.job_ids.size()
+					if str(row["type"]).is_empty():
+						row["type"] = fleet.machine_types.host_type(fleet, host)
+					break
+		rows.append(row)
+	return rows
+
+
+## The node under the reticle: a block per reticle of the scene (the workers', the hosts'),
+## each the body the reticle is on at this moment. Without a reticle the screen keeps its card.
+func target_pages() -> Array:
+	var pages := []
+	if solver == null:
+		return pages
+	pages.append(_card("TGT", "%d" % solver.nodes.size() if not solver.nodes.is_empty() else "", ["nodes[]"]))
+	if not targets.is_empty():
+		pages.append({"kind": "target", "title": "RETICLE", "rows": targets.duplicate(true), "from": ["nodes[]", "pools[]", "the reticles' own state"]})
+	return pages
+
+
 ## The planner's lines, newest first, as they are.
 func message_pages() -> Array:
 	var pages := []
@@ -658,9 +723,6 @@ func trace_pages() -> Array:
 		return pages
 	var trace := trace_of(solver.trace)
 	var incumbents: Array = trace["incumbents"]
-	if incumbents.is_empty() and trace["bound"] < 0.0 and trace["gap"] < 0.0 and trace["nodes"] < 0:
-		return pages
-	pages.append(_card("TRC", "GAP %.1f%%" % (trace["gap"] * 100.0) if trace["gap"] >= 0.0 else "", ["trace.gap"]))
 	if incumbents.size() >= 2:
 		var values := []
 		for row in incumbents:
@@ -677,7 +739,8 @@ func trace_pages() -> Array:
 		rows.append({"cells": ["GAP", "%.1f%%" % (trace["gap"] * 100.0)], "tone": "", "keys": ["", "TRC/gap"]})
 	if trace["nodes"] >= 0:
 		rows.append({"cells": ["NODES", "%d" % trace["nodes"]], "tone": "", "keys": ["", "TRC/nodes"]})
-	pages.append({"kind": "table", "title": tag(trace["pool"]) if not str(trace["pool"]).is_empty() else "SOLVE", "head": [], "rows": rows, "from": ["trace.incumbents[]", "trace.bound", "trace.gap", "trace.nodes"]})
+	if not rows.is_empty():
+		pages.append({"kind": "table", "title": "TRACE %s" % tag(trace["pool"]) if not str(trace["pool"]).is_empty() else "TRACE", "head": [], "rows": rows, "from": ["trace.incumbents[]", "trace.bound", "trace.gap", "trace.nodes"]})
 	return pages
 
 

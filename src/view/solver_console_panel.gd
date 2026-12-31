@@ -59,7 +59,7 @@ const BAD_INK := Color("ff7a85")
 ## The screens' fields: the money's, the time's and the nodes' in their rings' hues (deeper,
 ## so the pale ink reads on them), the rest in flat colours of their own; the lines on black.
 const FIELDS := {"MNY": Color("5f2fc4"), "TIM": Color("0a6f99"), "NOD": Color("ab2376"), "MTH": Color("1a2a78"), "DMD": Color("1c6e3c"), "ACT": Color("96202a"),
-	"MSG": Color("06070c"), "TRC": Color("6a1a3c")}
+	"MSG": Color("06070c"), "TGT": Color("6a1a3c")}
 
 enum {HIDDEN, STRIP, FULL}
 
@@ -153,6 +153,8 @@ func state(index: int) -> Dictionary:
 	var none: Array[String] = []
 	if pages.is_empty():
 		return {"page": -1, "build": 1.0, "changed": none, "pointer": -1, "lit": false, "marked": 0}
+	if screen["label"] == "TGT":
+		return {"page": pages.size() - 1, "build": 1.0, "changed": none, "pointer": -1, "lit": false, "marked": 0}  # it follows the scene's reticles
 	var at := local(index)
 	var page := console.page_of(index, screen["label"], pages.size(), clock - console.landed, Calm.on)
 	var changed: Array[String] = SolverConsole.highlights(pages[page], console.changed) if at >= 0.0 else none
@@ -346,6 +348,8 @@ func _page(rect: Rect2, label: String, page: Dictionary, ink: Color, field: Colo
 			_lamps(body, page, ink)
 		"lines":
 			_lines(body, page, ink, bound)
+		"target":
+			_target(body, page, ink, bound)
 
 
 ## The label card: the label large, spaced to the screen's width, just under the middle, and
@@ -637,6 +641,57 @@ func _lamps(body: Rect2, page: Dictionary, ink: Color) -> void:
 		for lamp in row["lamps"].size():
 			_box(Rect2(body.position.x + NAME + 3.0 + lamp * 22.0, top + 2.0, 13.0, height - 4.0), color if row["lamps"][lamp] else Color(color, 0.6), row["lamps"][lamp])
 		_text(row["cells"][1], Vector2(body.position.x, top + height - 2.0), body.size.x, color, TEXT, false, HORIZONTAL_ALIGNMENT_RIGHT)
+
+
+## The node under each reticle of the scene, a block each: the body's type as a square in its
+## type's tone inside a small reticle that closes on it as the scene's does (wide as it
+## arrives, then locked), the body's name, and, once the scene's brackets show it, the plan's
+## word for the body (a release in amber, a node started ahead in green); under them the type,
+## the pool and the load, with the readout's marks filling as the scene's do; and a row of
+## marks for the reticle's round, the body's own one tall.
+func _target(body: Rect2, page: Dictionary, ink: Color, bound: bool) -> void:
+	var rows: Array = page["rows"]
+	var height := floorf(body.size.y / 2.0)
+	for index in mini(rows.size(), 2):
+		var row: Dictionary = rows[index]
+		var top := body.position.y + index * height
+		var tone := tone_ink("warn", ink, bound) if row["word"] == "release" else GOOD_INK if row["word"] == "ahead" else ink
+		var chip := Rect2(body.position.x + 3.0, top + 3.0, 5.0, 5.0)
+		draw_rect(chip, MachineTypes.tone(row["type"]) if not str(row["type"]).is_empty() else Color(ink, 0.4))
+		_brackets(chip.grow(2.0 + roundf(maxf(float(row["lock"]) - 1.0, 0.0) * 3.0)), Color.WHITE, 2.0)
+		var word: String = str(row["word"]).to_upper() if row["decided"] else ""
+		var word_width := wide(word, TEXT, true)
+		if not word.is_empty():
+			_text(word, Vector2(body.end.x - word_width, top + 9.0), -1.0, tone if row["word"] != "keep" else ink, TEXT, true)
+		var room := body.size.x - 14.0 - (word_width + COLUMN_GAP if not word.is_empty() else 0.0)
+		_text(clip(row["name"], room, func(text: String) -> float: return wide(text, TEXT, true)), Vector2(body.position.x + 14.0, top + 9.0), -1.0, tone if row["decided"] else ink, TEXT, true)
+		var pips := SolverShow.READOUT * 3.0
+		for pip in SolverShow.READOUT:
+			_box(Rect2(body.end.x - pips + pip * 3.0, top + 12.0, 2.0, 6.0), ink if pip < int(row["lit"]) else Color(ink, 0.35), pip < int(row["lit"]))
+		var facts := ""
+		for part in [WorkerFacts.short_type(str(row["type"])), SolverConsole.tag(str(row["pool"])), str(row.get("cpu", "")), str(row.get("jobs", ""))]:
+			if not part.is_empty():
+				facts += (" " if not facts.is_empty() else "") + part
+		_text(clip(facts, body.size.x - pips - COLUMN_GAP, func(text: String) -> float: return wide(text, TEXT - 1)), Vector2(body.position.x, top + 18.0), -1.0, ink, TEXT - 1)
+		var count := maxi(int(row["count"]), 1)
+		var step := body.size.x / count
+		for place in count:
+			var x := roundf(body.position.x + place * step) + 0.5
+			if place == int(row["index"]):
+				draw_rect(Rect2(x - 0.5, top + 20.0, maxf(minf(step - 1.0, 4.0), 2.0), 5.0), Color.WHITE)
+			elif step >= 2.0:
+				draw_line(Vector2(x, top + 22.0), Vector2(x, top + 25.0), Color(ink, 0.55), 1.0)
+		if step < 2.0:
+			draw_line(Vector2(body.position.x, top + 24.5), Vector2(body.end.x, top + 24.5), Color(ink, 0.55), 1.0)
+
+
+## A bracket of `arm` at each corner of `box`.
+func _brackets(box: Rect2, color: Color, arm: float) -> void:
+	for corner in [[box.position, Vector2(1, 1)], [Vector2(box.end.x, box.position.y), Vector2(-1, 1)], [box.end, Vector2(-1, -1)], [Vector2(box.position.x, box.end.y), Vector2(1, -1)]]:
+		var at: Vector2 = corner[0]
+		var way: Vector2 = corner[1]
+		draw_line(at, at + Vector2(arm * way.x, 0.0), color, 1.0)
+		draw_line(at, at + Vector2(0.0, arm * way.y), color, 1.0)
 
 
 ## The lines as they are, newest first, each wrapped to the screen and in its tone, as many as

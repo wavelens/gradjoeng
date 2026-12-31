@@ -502,6 +502,7 @@ func _process(delta: float) -> void:
 		celestial_list.refresh(world, fleet_moons, ApiSource.now())
 	hud.set_system_box(_system_box())
 	solver_console.console = system.solver_console if system.feed.shown() else null
+	system.solver_console.aim(SolverConsole.target_rows(system.solver_show.targets(world.time), world, fleet))
 	solver_console.clock = world.time
 	hud.draw(world, transmission, rig, fleet if system.feed.shown() else null, control_state, system.feed.state(), control_poll != null and not view_only)
 

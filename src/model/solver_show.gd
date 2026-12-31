@@ -889,6 +889,38 @@ func _scan_hosts(now: float) -> void:
 	host_scanned = now
 
 
+## The bodies the two reticles are on at `now`, for whatever shows the same thing elsewhere
+## (the console's screen): none, one or two of {kind (`worker`, `host`), id (the worker's id,
+## the host's name), index and count (its place in the reticle's round and how many the round
+## has), since (seconds the reticle has been on it), lock (the reticle's size against its
+## locked size), lit (how many of READOUT marks of its readout are lit), decided (whether the
+## brackets show the plan's word yet), word (`release`, `ahead`, `holds`, `keep`), type (the
+## plan's instance type for it, "" when it names none) and pool}. This is the reticles' own
+## state, read, not a second clock.
+func targets(now: float) -> Array[Dictionary]:
+	var found: Array[Dictionary] = []
+	if marks.has(scan_id):
+		var order := marks.keys()
+		order.sort()
+		var mark: Mark = marks[scan_id]
+		var lit := readout(now)
+		found.append({"kind": "worker", "id": scan_id, "index": order.find(scan_id), "count": order.size(), "since": now - scanned, "lock": lock(now), "lit": lit, "decided": lit >= READOUT,
+			"word": word_of(mark), "type": mark.instance_type, "pool": "workers"})
+	if host_marks.has(host_scan_id):
+		var order := host_marks.keys()
+		order.sort_custom(func(a: String, b: String) -> bool: return a.naturalnocasecmp_to(b) < 0)
+		var mark: Mark = host_marks[host_scan_id]
+		var lit := readout_since(now - host_scanned, host_dwell_of(host_scan_id))
+		found.append({"kind": "host", "id": mark.host, "index": order.find(host_scan_id), "count": order.size(), "since": now - host_scanned, "lock": lock_since(now - host_scanned), "lit": lit,
+			"decided": lit >= READOUT, "word": word_of(mark), "type": mark.instance_type, "pool": mark.pool})
+	return found
+
+
+## The plan's word for a marked node.
+static func word_of(mark: Mark) -> String:
+	return "release" if mark.wants_release else "ahead" if mark.wants_ahead else "holds" if mark.wants_holds else "keep"
+
+
 ## Seconds the reticle stays on a node.
 func dwell_of(id: String) -> float:
 	var mark: Mark = marks.get(id)

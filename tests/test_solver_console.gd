@@ -65,7 +65,7 @@ func test_there_are_eight_screens_and_a_feed_without_a_plan_lights_none() -> voi
 	check(console.screens().all(func(row: Dictionary) -> bool: return row["state"] == "dark" and row["pages"].is_empty()), "every screen is dark")
 	check(console.observe(plan(), 1.0) and not console.observe(plan(), 2.0), "a plan is new once")
 	equal(console.plans, 1)
-	equal(console.screens().map(func(row: Dictionary) -> String: return row["state"]), ["", "", "", "", "", "", "dark", "dark"], "no lines and no trace: those two stay dark")
+	equal(console.screens().map(func(row: Dictionary) -> String: return row["state"]), ["", "", "", "", "", "", "dark", ""], "no lines: that screen stays dark; no reticle: the target's keeps its card")
 	console.observe(null, 3.0)
 	check(console.screens().slice(0, 6).all(func(row: Dictionary) -> bool: return row["state"] == "dark"), "the planner gone from the feed: dark again")
 
@@ -163,15 +163,17 @@ func test_the_message_screen_carries_the_lines_as_they_are_newest_first() -> voi
 	equal([lines.size(), lines[0], lines[5]["text"]], [SolverConsole.MESSAGES, {"text": "solver  line 7 → x", "tone": "warn"}, "solver  line 2 → x"])
 
 
-func test_the_trace_screen_is_dark_without_a_trace_and_drawn_from_one() -> void:
-	check(screen(seen([plan()]), "TRC")["state"] == "dark" and screen(seen([plan("a", {"trace": {}})]), "TRC")["state"] == "dark", "no trace, or an empty one: dark")
+func test_the_trace_is_on_the_methods_screen_when_the_feed_carries_one() -> void:
+	var titles := func(console: SolverConsole) -> Array: return screen(console, "MTH")["pages"].map(func(sheet: Dictionary) -> String: return sheet["title"])
+	equal([titles.call(seen([plan()])), titles.call(seen([plan("a", {"trace": {}})]))], [["MTH", "SOLVE", "WOR $/H BY SECS", "X86 $/H BY SECS"], ["MTH", "SOLVE", "WOR $/H BY SECS", "X86 $/H BY SECS"]], "no trace, or an empty one: no page of it")
 	var trace := {"pool": "workers", "incumbents": [{"millis": 0, "per_hour": 40.0}, {"millis": 250, "per_hour": 20.0}, {"ms": 500, "objective": 10.0}], "bound": 8.0, "gap": 0.2, "nodes_explored": 90}
 	var console := seen([plan("a", {"trace": trace})])
-	equal(screen(console, "TRC")["pages"][0]["figure"], "GAP 20.0%")
-	var steps := page(console, "TRC", "INCUMBENTS 3")
+	var steps := page(console, "MTH", "INCUMBENTS 3")
 	equal([steps["series"][0]["values"], steps["level"], steps["steps"], steps["high"]], [[40.0, 20.0, 10.0], 8.0, true, "$40.00"])
-	equal(cells(page(console, "TRC", "WOR")), [["BEST", "$10.00"], ["BOUND", "$8.00"], ["GAP", "20.0%"], ["NODES", "90"]])
-	equal(cells(page(seen([plan("a", {"trace": {"gap": 0.5}})]), "TRC", "SOLVE")), [["GAP", "50.0%"]], "only what the trace says")
+	equal(cells(page(console, "MTH", "TRACE WOR")), [["BEST", "$10.00"], ["BOUND", "$8.00"], ["GAP", "20.0%"], ["NODES", "90"]])
+	equal(cells(page(seen([plan("a", {"trace": {"gap": 0.5}})]), "MTH", "TRACE")), [["GAP", "50.0%"]], "only what the trace says")
+	console.observe(plan("b", {"trace": {"pool": "workers", "incumbents": [{"millis": 0, "per_hour": 40.0}, {"millis": 250, "per_hour": 9.0}], "bound": 8.0, "gap": 0.1, "nodes": 90}}), 30.0)
+	equal(SolverConsole.highlights(page(console, "MTH", "INCUMBENTS 2"), console.changed), ["pt"], "a new best: the newest incumbent is what changed")
 
 
 func test_a_bound_screen_is_amber_and_a_plan_for_the_better_flashes() -> void:
@@ -190,7 +192,7 @@ func test_a_bound_screen_is_amber_and_a_plan_for_the_better_flashes() -> void:
 
 func test_a_screen_cuts_to_its_next_page_on_every_plan_and_stands_still_between() -> void:
 	var console := seen([plan("a")])
-	equal([console.before["MNY"], console.shown["MNY"], console.shown["TRC"]], [0, 1, 0], "the first plan: from the card to the first readout; a dark screen has no page")
+	equal([console.before["MNY"], console.shown["MNY"], console.shown["MSG"]], [0, 1, 0], "the first plan: from the card to the first readout; a dark screen has no page")
 	console.observe(plan("a"), 31.0)
 	console.observe(plan("b"), 60.0)
 	equal([console.before["MNY"], console.shown["MNY"]], [1, 2], "the next page on each plan, and only then")
@@ -285,11 +287,11 @@ func test_the_panel_places_itself_under_the_tab_and_follows_the_console() -> voi
 	panel.console = seen([plan()])
 	panel.place(Vector2(1152.0, 720.0), 1.0, 34.0, 0.0, 300.0)
 	equal([panel.visible, panel.mode(), panel.position, panel.size], [true, SolverConsolePanel.FULL, Vector2(1152.0 - 10.0 - SolverConsolePanel.full_size().x, 34.0), SolverConsolePanel.full_size()])
-	equal(panel.debug_line(), "mode=2 MNY:1b1 TIM:0 NOD:0 MTH:0 DMD:0 ACT:0 MSG:- TRC:-", "as the plan lands: the first screen builds its page, the others wait their turn")
+	equal(panel.debug_line(), "mode=2 MNY:1b1 TIM:0 NOD:0 MTH:0 DMD:0 ACT:0 MSG:- TGT:0", "as the plan lands: the first screen builds its page, the others wait their turn")
 	panel.place(Vector2(1152.0, 720.0), 0.7, 34.0, 0.0, 200.0)
 	equal([panel.mode(), panel.size], [SolverConsolePanel.STRIP, SolverConsolePanel.strip_size()])
 	Calm.on = true
-	equal(panel.debug_line(), "mode=1 MNY:1 TIM:1 NOD:1 MTH:1 DMD:1 ACT:1 MSG:- TRC:-", "a still screen: every screen is on the plan's page at once, whole")
+	equal(panel.debug_line(), "mode=1 MNY:1 TIM:1 NOD:1 MTH:1 DMD:1 ACT:1 MSG:- TGT:0", "a still screen: every screen is on the plan's page at once, whole")
 	Calm.on = false
 	panel.wanted = false
 	panel.place(Vector2(1152.0, 720.0), 1.0, 34.0, 0.0, 300.0)
@@ -378,3 +380,79 @@ func test_a_detection_pill_keeps_clear_of_the_console() -> void:
 	var home := DetectionOverlay.place(Vector2(660.0, 80.0), 1.0, Vector2(180.0, 40.0), screen_size)
 	check(home.intersects(console_box), "the pill's own place is under the console")
 	check(not DetectionOverlay.clear_of(home, [console_box], screen_size).intersects(console_box), "it is moved clear of it")
+
+
+## A scene's planner show with the plan of `document`: three planned workers and four hosts of its pool.
+static func show_of() -> Dictionary:
+	var feed := document()
+	feed["nodes"] = [{"name": "node-10", "arch": "x86_64", "state": "idle", "cpus_total": 8, "cpus_alloc": 0}, {"name": "node-2", "arch": "x86_64", "state": "allocated", "cpus_total": 8, "cpus_alloc": 6, "jobs": ["j1", "j2"]},
+		{"name": "node-1", "arch": "x86_64", "state": "idle", "cpus_total": 8, "cpus_alloc": 0}, {"name": "node-3", "arch": "x86_64", "state": "idle", "cpus_total": 8, "cpus_alloc": 0}]
+	var fleet := Fleet.parse(feed)
+	var show := SolverShow.new()
+	show.observe(fleet.solver, 0.0, fleet.hosts)
+	return {"show": show, "fleet": fleet}
+
+
+func test_the_target_screen_is_on_the_body_the_scenes_reticle_is_on_at_every_moment() -> void:
+	for pace in [1.0 / 60.0, 0.1, 0.31]:  # a frame, a slow frame, a demo played fast
+		var made := show_of()
+		var show: SolverShow = made["show"]
+		var console := seen([made["fleet"].solver])
+		var seen_workers := {}
+		var seen_hosts := {}
+		var now := 0.0
+		for step in int(24.0 / pace):
+			now += pace
+			show.update(pace, now)
+			console.aim(SolverConsole.target_rows(show.targets(now), null, made["fleet"]))
+			var page_now: Dictionary = screen(console, "TGT")["pages"].back()
+			var ids := {}
+			for row in page_now["rows"] if page_now["kind"] == "target" else []:
+				ids[row["kind"]] = row["id"]
+			equal([ids.get("worker", ""), SolverShow.HOST + str(ids["host"]) if ids.has("host") else ""], [show.scan_id, show.host_scan_id], "at %.2f s, paced %.3f: the screen's bodies are the reticles'" % [now, pace])
+			seen_workers[show.scan_id] = true
+			seen_hosts[show.host_scan_id] = true
+		equal([seen_workers.size(), seen_hosts.size()], [3, 4], "the reticles went round every worker and every host, and the screen with them")
+
+
+func test_the_target_screen_says_the_reticles_own_state_and_what_the_model_knows_of_the_body() -> void:
+	var made := show_of()
+	var show: SolverShow = made["show"]
+	show.update(0.05, 0.05)
+	var first := SolverConsole.target_rows(show.targets(0.05), null, made["fleet"])
+	equal(first.map(func(row: Dictionary) -> Array: return [row["kind"], row["id"], row["index"], row["count"], row["pool"], row["decided"], row["lit"]]),
+		[["worker", "a", 0, 3, "workers", false, 0], ["host", "node-1", 0, 4, "hosts/x86_64-linux", false, 0]], "as the reticles arrive: the first of each round, nothing read out yet")
+	check(first[0]["lock"] > 1.0, "the reticle is still closing")
+	equal([first[0]["word"], first[0]["type"], first[0]["name"]], ["holds", "big.2xlarge", "a"], "the plan's word and type; a worker the model has no body for keeps its id")
+	var late := SolverConsole.target_rows(show.targets(SolverShow.DWELL_LONG - 0.05), null, made["fleet"])
+	equal([late[0]["lock"], late[0]["lit"], late[0]["decided"]], [1.0, SolverShow.READOUT, true], "before it moves on: locked, read out, the word shown")
+	var hosts := {}
+	var now := 0.05
+	while hosts.size() < 4 and now < 20.0:
+		now += 0.05
+		show.update(0.05, now)
+		for row in SolverConsole.target_rows(show.targets(now), null, made["fleet"]):
+			if row["kind"] == "host":
+				hosts[row["id"]] = [row["index"], row.get("cpu", ""), row.get("jobs", ""), row["type"]]
+	equal(hosts, {"node-1": [0, "0/8", "0", "big.2xlarge"], "node-2": [1, "6/8", "2", "big.2xlarge"], "node-3": [2, "0/8", "0", "big.2xlarge"], "node-10": [3, "0/8", "0", "big.2xlarge"]},
+		"the hosts in the round's own order, with the cpus and jobs the feed says and the pool's type")
+	var console := seen([made["fleet"].solver])
+	var before := console.revision
+	console.aim(first)
+	console.aim(first)
+	equal(console.revision, before + 1, "the screens are made again only when the target or its readout changed")
+	console.aim([] as Array[Dictionary])
+	equal([screen(console, "TGT")["pages"].size(), screen(console, "TGT")["pages"][0]["kind"]], [1, "card"], "no reticle: the card alone, standing still")
+
+
+func test_a_still_screen_has_the_reticles_and_the_target_screen_agree_without_stepping() -> void:
+	Calm.on = true
+	var made := show_of()
+	var show: SolverShow = made["show"]
+	var targets := {}
+	for step in 200:
+		show.update(0.1, 0.1 * step)
+		targets[str(SolverConsole.target_rows(show.targets(0.1 * step), null, made["fleet"]).map(func(row: Dictionary) -> String: return row["id"]))] = [show.scan_id, show.host_scan_id]
+	Calm.on = false
+	equal(targets.size(), 1, "one state for the whole time: nothing steps")
+	equal(targets.keys()[0], str([show.scan_id] if show.marks.has(show.scan_id) else []), "and it is the scene's: %s" % [targets])
