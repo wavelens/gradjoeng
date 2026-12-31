@@ -15,6 +15,7 @@ const RIBBON_SHADER := preload("res://src/shaders/ribbon.gdshader")
 const SUN_SHADER := preload("res://src/shaders/sun.gdshader")
 const CHROMOSPHERE_SHADER := preload("res://src/shaders/chromosphere.gdshader")
 const SKY_SHADER := preload("res://src/shaders/sky.gdshader")
+const SKY_TWINKLE_SHADER := preload("res://src/shaders/sky_twinkle.gdshader")
 const PROMINENCE_SHADER := preload("res://src/shaders/prominence.gdshader")
 const LENS_SHADER := preload("res://src/shaders/lens.gdshader")
 const ORBIT_SHADER := preload("res://src/shaders/orbit.gdshader")
@@ -302,6 +303,32 @@ func set_screen_fx(scale: float) -> void:
 	_screen_fx = clampf(scale, 0.0, 1.0)
 	lens.material.set_shader_parameter("jitter", LENS_JITTER * _screen_fx)
 	lens.material.set_shader_parameter("grain", LENS_GRAIN * sqrt(_screen_fx))
+	_apply_sky()
+
+
+## The sky's look (`--sky`, SkyLook): its scheme, its colours and how strong its parts are. The
+## bright stars' twinkle follows the screen's effects (set_screen_fx), none on a still screen.
+var sky_look := SkyLook.new()
+var _sky_material: ShaderMaterial
+
+
+func set_sky(look: SkyLook) -> void:
+	sky_look = look
+	_apply_sky()
+
+
+## The sky shader's parameters from the look. A sky in which nothing moves is drawn by the shader
+## that never reads the clock, so its reflection map is made once and not every frame.
+func _apply_sky() -> void:
+	if _sky_material == null:
+		return
+	var fx := maxf(_screen_fx, 0.0)
+	var shader: Shader = SKY_TWINKLE_SHADER if sky_look.moves(fx) else SKY_SHADER
+	if _sky_material.shader != shader:
+		_sky_material.shader = shader
+	var values := sky_look.uniforms(SHOW_EXPOSURE, fx)
+	for name in values:
+		_sky_material.set_shader_parameter(name, values[name])
 
 
 ## Where the view sits in the world (its system's place): the batches draw there (SpriteBatch).
@@ -383,6 +410,8 @@ static func moon_seed(name: String, ring: int) -> float:
 func _environment() -> WorldEnvironment:
 	var sky_material := ShaderMaterial.new()
 	sky_material.shader = SKY_SHADER
+	_sky_material = sky_material
+	_apply_sky()
 	var environment := Environment.new()
 	environment.background_mode = Environment.BG_SKY
 	environment.sky = Sky.new()

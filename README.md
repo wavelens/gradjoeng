@@ -56,6 +56,15 @@ nix run .#gradjoeng -- --file events/1.log
 | `--solver-dial plane\|facing` | `plane` | Where the node planner's two hexagons lie: `plane` in the plane of the orbits, parallel with the system (seen on edge from a camera in that plane); `facing` square to the line of sight, so they face the viewer from everywhere. See [Node planner](#node-planner). |
 | `--calm` | off | The same as `--screen-fx 0`: nothing on the screen moves but the scene, for a recording or a long watch. It also keeps the traffic to one comet per message (`--comets 1`) unless `--comets` says otherwise. |
 | `--comets N` | `4` | How many comets a flow of data sends, from `1` to `16`. `1` is one comet per worker message, per substituted build and per cache write, with a short trail. More sends that many down each of those flows a moment apart, so a flow reads as a stream, with trails about 2.6 times as long, and puts streams on the flows that had none: every dispatch (server to worker), every build that ends well (its dot to the server), every build an evaluation's graph adds (server to evaluation) and every build stored in a cache (its dot to the cache). At most 1400 comets fly at once; past that the extra ones are left out. |
+| `--sky NAME` | `classic` | The sky behind the scene, by name: `classic` (the grey-blue band and its stars, as it always was), a colour scheme of the celestial sky (`indigo`, `violet`, `teal`, `ember`, `amber`, `emerald`, `silver`) or `plain` (one dark colour, nothing drawn: for a recording or a slow GPU). `crimson`, `gold` and `mono` are other names for `ember`, `amber` and `silver`. See [Sky](#sky). |
+| `--sky-color RRGGBB` | the scheme's | Your own base colour for a celestial sky (six hex digits, `#` optional); the nebulae, the band and the stars follow it. Held dark, whatever is given. With `--sky plain` it is the plain colour. |
+| `--sky-accent RRGGBB` | the scheme's | Your own colour for the nebulae; their filaments' edge follows it. |
+| `--sky-hue N` | `0` | Turns the scheme's colours, from `-1` (an eighth of the colour wheel one way: indigo to blue) to `1` (the other way: indigo to violet-magenta). |
+| `--sky-nebula N` | `1` | The nebulae's strength, from `0` (none) to `2`. |
+| `--sky-band N` | `1` | The galactic band's strength with its dust lanes, from `0` (none) to `2`. |
+| `--sky-stars N` | `1` | How many stars, from `0` (none) to `2` (twice as many). |
+| `--sky-star-light N` | `1` | How bright the stars are, from `0` to `2`. |
+| `--sky-twinkle N` | `0.5` | How far the bright stars breathe, from `0` (still) to `1`. It is scaled by `--screen-fx`, so `--calm` stills it. |
 | `--size WxH` | `1280x800` | Window size |
 | `--fullscreen` | off | Start in fullscreen |
 | `--banner DECT` | hidden | "See your Nix Flake building" banner with Matrix and Dect number after idle time; `""` omits the Dect |
@@ -65,6 +74,24 @@ nix run .#gradjoeng -- --file events/1.log
 | `--events-url URL` | `<url>/events`, probed | The operator's event stream, merged into the headline feed and played as effects on the bodies it names; with `--url` alone the server's `/events` is probed; see [Event stream](#event-stream) |
 | `--control-poll SECONDS` | `5` | Interval for the control server's state |
 | `--flat` (or `--tree`) | remembered | Start in the tree view; see [Tree view](#tree-view) |
+
+## Sky
+
+Without a flag the sky is the classic one: a dim grey-blue galactic band and its stars. `--sky` with a scheme's name gives the celestial sky instead, drawn by the same shader with no texture: a deep base in the scheme's colour, a faint galactic band with dust lanes that crosses the resting view from corner to corner, two nebulae (a soft body with thin filaments at its rim) and a star field of small sharp stars, most of them faint, with a few bright ones in a colour temperature each. It is a background: every scheme is far darker than the bodies, the comets and the lines in front of it, and the schemes whose hue the scene uses for a state (`ember` beside the red of a failure, `emerald` beside the green of a finished build, `amber` beside an evaluation, `teal` beside the workers) are darker and greyer than the others. Nothing in it is random: the same flags give the same sky on every run. A still grain a fraction of a display step wide keeps its slow gradients from banding.
+
+`--sky` picks the scheme and the `--sky-*` flags tune it (the [options](#options) table has the ranges). A sky flag never stops the launch: a name or a colour that is none keeps what was set and says so in the terminal, and a number outside its range is held at the range's end. The only thing in a celestial sky that moves is the bright stars' twinkle (nothing moves in the classic or the plain one); it follows `--screen-fx` and stops with `--calm` or `--sky-twinkle 0`, and the sky is then drawn into its reflection map once instead of every frame. `--sky-color` or `--sky-accent` without `--sky` gives a celestial sky in those colours. The classic sky takes `--sky-band` and `--sky-star-light` and none of the colours or the other numbers; `--sky plain` takes `--sky-color`. The tree view keeps its own plain background.
+
+The same settings may stand in the settings file (`gradjoeng.cfg` in Godot's user data directory, beside the remembered tree view), in a section the console reads and never writes; a flag wins over it:
+
+```ini
+[sky]
+scheme="violet"
+hue=-0.3
+nebula=1.5
+star_light=0.8
+```
+
+The keys are `scheme`, `color`, `accent`, `hue`, `nebula`, `band`, `stars`, `star_light` and `twinkle`.
 
 ## Demo
 

@@ -10,6 +10,7 @@ extends RefCounted
 
 const PATH := "user://gradjoeng.cfg"
 const SECTION := "view"
+const SKY_SECTION := "sky"
 
 
 ## Whether the flat view is remembered on; `default` when nothing was saved yet.
@@ -42,6 +43,19 @@ static func save_panel_width(width: float, path: String = PATH) -> bool:
 	config.load(path)
 	config.set_value(SECTION, "panel_width", width)
 	return config.save(path) == OK
+
+
+## The sky's settings as saved by hand in the file's `[sky]` section (`scheme`, `color`,
+## `accent`, `hue`, `nebula`, `band`, `stars`, `star_light`, `twinkle`: SkyLook); the console
+## only reads them, and a `--sky` flag wins over each. Empty when there is none.
+static func load_sky(path: String = PATH) -> Dictionary:
+	var config := ConfigFile.new()
+	var saved := {}
+	if config.load(path) != OK or not config.has_section(SKY_SECTION):
+		return saved
+	for key in config.get_section_keys(SKY_SECTION):
+		saved[key] = config.get_value(SKY_SECTION, key)
+	return saved
 
 
 static func forget(path: String = PATH) -> void:

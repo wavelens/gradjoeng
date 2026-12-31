@@ -224,10 +224,14 @@ func _ready() -> void:
 		_add_system(StarSystem.new(index, options.pairs[index]))
 	screen_fx = options.screen_fx
 	view_only = options.view_only
+	var sky := SkyLook.from(Settings.load_sky(settings_path), options.sky_given)
+	for note in sky.notes:
+		print(note)
 	for star in systems:
 		star.transmission.screen_fx = screen_fx
 		star.view.dial_facing = options.solver_dial == "facing"
 		star.world.comets = options.comets
+		star.view.set_sky(sky)
 	moon_overlay = MoonOverlay.new()
 	moon_overlay.host_selected.connect(_on_host_selected)
 	hud.attach_overlay(moon_overlay)

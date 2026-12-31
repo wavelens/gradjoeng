@@ -5,7 +5,7 @@
 class_name Cli
 extends RefCounted
 
-const USAGE := "usage: gradjoeng (--file FILE | --url URL | --demo [federation] [--demo-seed N] [--demo-speed SPEED]) [--token-file FILE | --token TOKEN] [--hide-private-names] [--screen-fx 0..1 | --calm] [--solver-dial plane|facing] [--comets N] [--view-only] [--poll SECONDS] [--fleet-url URL] [--fleet-poll SECONDS] [--control-url URL] [--control-poll SECONDS] [--events-url URL] [--url URL [--token-file FILE | --token TOKEN] [...]]... [--speed SPEED] [--size WIDTHxHEIGHT] [--banner DECT] [--fullscreen] [--flat|--tree]"
+const USAGE := "usage: gradjoeng (--file FILE | --url URL | --demo [federation] [--demo-seed N] [--demo-speed SPEED]) [--token-file FILE | --token TOKEN] [--hide-private-names] [--screen-fx 0..1 | --calm] [--solver-dial plane|facing] [--comets N] [--sky classic|indigo|violet|teal|ember|amber|emerald|silver|plain] [--sky-color RRGGBB] [--sky-accent RRGGBB] [--sky-hue -1..1] [--sky-nebula 0..2] [--sky-band 0..2] [--sky-stars 0..2] [--sky-star-light 0..2] [--sky-twinkle 0..1] [--view-only] [--poll SECONDS] [--fleet-url URL] [--fleet-poll SECONDS] [--control-url URL] [--control-poll SECONDS] [--events-url URL] [--url URL [--token-file FILE | --token TOKEN] [...]]... [--speed SPEED] [--size WIDTHxHEIGHT] [--banner DECT] [--fullscreen] [--flat|--tree]"
 ## The feeds a bridge serves beside the Gradient API, under the one `--url`, unless given on their own.
 const FLEET_PATH := "/fleet"
 const CONTROL_PATH := "/control"
@@ -39,6 +39,11 @@ const COMETS := 4.0
 const COMETS_MOST := 16.0
 var comets := COMETS
 var _comets_given := false
+## The sky's look (`--sky` and the `--sky-*` flags, SkyLook): the flags as typed, in order, for
+## the console to lay over the settings file's, and the look they give by themselves. A sky flag
+## never stops the launch: a value that cannot be taken is named in `sky.notes` and left out.
+var sky_given: Array = []
+var sky := SkyLook.new()
 ## Nothing of a control server: none is asked, and the controls panel is not offered.
 var view_only := false
 ## The built-in scene instead of a server or a replay (DemoFeed): its seed and its speed.
@@ -197,6 +202,14 @@ func is_token_sent_unencrypted() -> bool:
 
 
 func _assign(flag: String, value: String, pair: Connection) -> void:
+	if flag == "--sky" or flag.begins_with("--sky-"):
+		var key := flag.trim_prefix("--sky").trim_prefix("-")
+		if key != "" and key != "color" and key != "accent" and not SkyLook.KNOBS.has(key):
+			error = "unknown option %s" % flag
+			return
+		sky_given.append([key, value])
+		sky.put(key, value)
+		return
 	match flag:
 		"--file":
 			file = value
