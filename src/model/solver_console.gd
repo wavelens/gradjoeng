@@ -285,7 +285,7 @@ func node_pages() -> Array:
 		var rows := []
 		for type in solver.types.slice(0, ROWS):
 			rows.append({"cells": [WorkerFacts.short_type(type.instance_type), "%d" % type.keep, "+%d" % type.add, "-%d" % type.release], "tone": "", "type": type.instance_type})
-		pages.append({"kind": "table", "title": "TYPES", "head": ["", "KEEP", "ADD", "REL"], "rows": rows, "chips": true, "from": ["types[].instance_type", "types[].keep", "types[].add", "types[].release"]})
+		pages.append({"kind": "table", "title": "TYPES", "head": ["", "KEP", "ADD", "REL"], "rows": rows, "chips": true, "from": ["types[].instance_type", "types[].keep", "types[].add", "types[].release"]})
 	var stacks := []
 	for reading in readings.slice(0, ROWS):
 		stacks.append({"name": tag(reading.pool), "keep": maxi(reading.nodes_now - reading.release, 0), "release": reading.release, "add": reading.add, "text": "%d" % reading.nodes_now})

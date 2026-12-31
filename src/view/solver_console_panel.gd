@@ -16,7 +16,7 @@ extends Control
 
 const MARGIN := 10.0
 ## A screen's size, the gap between two and the bezel round them.
-const SCREEN := Vector2(92.0, 66.0)
+const SCREEN := Vector2(104.0, 74.0)
 const GAP := 3.0
 const BEZEL := 5.0
 const COLUMNS := 4
@@ -26,12 +26,21 @@ const CHIP := Vector2(27.0, 12.0)
 ## however small the window is) at which the block shows: under it the screens' figures are
 ## too small to read and the block gives way to the strip.
 const FULL_SCALE := 0.85
-const TEXT := 8
-const LABEL := 8
-const CARD := 24
-const ROW := 9.0
+const TEXT := 9
+const LABEL := 9
+const CARD := 27
+const ROW := 10.0
 ## The strip over a plot that holds its scale's figures.
-const SCALE := 8.0
+const SCALE := 9.0
+## The name column of a row of bars, nodes or lamps.
+const NAME := 17.0
+## The console's text is the client's face (Iosevka) set narrower: NARROW of its cut width.
+## The release the client ships has no narrower cut than its regular one, so the screens draw
+## it narrowed; a face cut narrow would take its place here at 1.
+const NARROW := 0.85
+static var narrow := NARROW
+## The least room between two columns of a table.
+const COLUMN_GAP := 4.0
 const INK := Color("d0f0f9")
 const DARK := Color(0.035, 0.04, 0.06)
 const BEZEL_FILL := Color(0.02, 0.02, 0.06, 0.9)
@@ -170,8 +179,28 @@ static func tone_ink(tone: String, ink: Color, bound: bool) -> Color:
 	return ink
 
 
+## Text in the console's narrow set of the face (NARROW): drawn narrower than the face is cut,
+## glyphs and advances alike, in `width` of the screen's own pixels.
 func _text(text: String, at: Vector2, width: float, color: Color, font_size: int = TEXT, bold: bool = false, align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT) -> void:
-	draw_string(Hud.monospace(bold), at, text, align, width, font_size, color)
+	draw_set_transform(Vector2(at.x, 0.0), 0.0, Vector2(narrow, 1.0))
+	draw_string(Hud.monospace(bold), Vector2(0.0, at.y), text, align, width / narrow if width > 0.0 else -1.0, font_size, color)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## How wide `text` is as _text draws it.
+static func wide(text: String, font_size: int = TEXT, bold: bool = false) -> float:
+	return Hud.monospace(bold).get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x * narrow
+
+
+## `text` cut to `width` with an ellipsis when it is wider (by `measure`: a text's width);
+## nothing when not even a letter and the ellipsis fit.
+static func clip(text: String, width: float, measure: Callable) -> String:
+	if measure.call(text) <= width + 0.01:
+		return text
+	var kept := text.length() - 1
+	while kept > 0 and measure.call(text.substr(0, kept) + "…") > width:
+		kept -= 1
+	return text.substr(0, kept) + "…" if kept > 0 else ""
 
 
 func _page(rect: Rect2, label: String, page: Dictionary, ink: Color, field: Color, bound: bool) -> void:
@@ -205,12 +234,11 @@ func _page(rect: Rect2, label: String, page: Dictionary, ink: Color, field: Colo
 ## The label card: the label large, spaced to the screen's width, just under the middle, and
 ## the screen's one figure small above it, a little to the left.
 func _card(rect: Rect2, label: String, page: Dictionary, ink: Color) -> void:
-	var font := Hud.monospace(true)
-	var glyph := font.get_string_size("M", HORIZONTAL_ALIGNMENT_LEFT, -1, CARD).x
+	var glyph := wide("M", CARD, true)
 	var step := (rect.size.x - 16.0 - glyph) / maxf(label.length() - 1, 1.0)
 	var base := rect.position.y + rect.size.y * 0.5 + CARD * 0.55
 	for index in label.length():
-		draw_string(font, Vector2(rect.position.x + 8.0 + index * step, base), label[index], HORIZONTAL_ALIGNMENT_LEFT, -1, CARD, ink)
+		_text(label[index], Vector2(rect.position.x + 8.0 + index * step, base), -1.0, ink, CARD, true)
 	if not str(page["figure"]).is_empty():
 		_text(page["figure"], Vector2(rect.position.x + 5.0, base - CARD - 1.0), rect.size.x - 8.0, ink, TEXT)
 
@@ -226,14 +254,14 @@ func _bars(body: Rect2, page: Dictionary, ink: Color, bound: bool) -> void:
 	var height := _row_height(body, rows.size())
 	var figure := 0.0
 	for row in rows:
-		figure = maxf(figure, Hud.monospace().get_string_size(row["text"], HORIZONTAL_ALIGNMENT_LEFT, -1, TEXT).x)
+		figure = maxf(figure, wide(row["text"]))
 	for index in rows.size():
 		var row: Dictionary = rows[index]
 		var top := body.position.y + index * height
 		var color := tone_ink(row["tone"], ink, bound)
-		_text(row["name"], Vector2(body.position.x, top + height - 3.0), 18.0, color, TEXT, true)
+		_text(row["name"], Vector2(body.position.x, top + height - 3.0), NAME, color, TEXT, true)
 		_text(row["text"], Vector2(body.position.x, top + height - 3.0), body.size.x, color, TEXT, false, HORIZONTAL_ALIGNMENT_RIGHT)
-		var track := Rect2(body.position.x + 18.0, top + 2.0, body.size.x - 18.0 - figure - 3.0, height - 5.0)
+		var track := Rect2(body.position.x + NAME, top + 2.0, body.size.x - NAME - figure - 3.0, height - 5.0)
 		_gauge(track, row["share"], row["mark"], color)
 
 
@@ -259,14 +287,14 @@ func _stack(body: Rect2, page: Dictionary, ink: Color, bound: bool) -> void:
 	var most := 1
 	for row in rows:
 		most = maxi(most, int(row["keep"]) + int(row["release"]) + int(row["add"]))
-	var room := body.size.x - 18.0 - 16.0
+	var room := body.size.x - NAME - 16.0
 	var cell := clampf(floorf(room / most), 0.0, height - 4.0)
 	for index in rows.size():
 		var row: Dictionary = rows[index]
 		var top := body.position.y + index * height
-		_text(row["name"], Vector2(body.position.x, top + height - 3.0), 18.0, ink, TEXT, true)
+		_text(row["name"], Vector2(body.position.x, top + height - 3.0), NAME, ink, TEXT, true)
 		_text(row["text"], Vector2(body.position.x, top + height - 3.0), body.size.x, ink, TEXT, false, HORIZONTAL_ALIGNMENT_RIGHT)
-		var x := body.position.x + 18.0
+		var x := body.position.x + NAME
 		var parts := [[int(row["keep"]), ink, true], [int(row["release"]), tone_ink("warn", ink, bound), false], [int(row["add"]), GOOD_INK, true]]
 		for part in parts:
 			if cell >= 3.0:
@@ -330,9 +358,11 @@ func _plot(body: Rect2, page: Dictionary, ink: Color) -> void:
 		_text(page["last"], Vector2(body.position.x, body.position.y + TEXT - 3.0), body.size.x, ink, TEXT - 1, false, HORIZONTAL_ALIGNMENT_RIGHT)
 
 
-## Columns of figures under a dim head: the first column from the left, the rest to the right,
-## each as wide as its widest figure with the room that is left shared out between them; with
-## `chips` a square in the type's tone before each row.
+## Columns of figures under a dim head: the columns after the first stand at the right, each
+## as wide as its widest figure and COLUMN_GAP apart (column_places), the head over the same
+## columns; the first column, the names, has the room that is left and a name longer than
+## that is cut with an ellipsis, so a name never reaches a figure; with `chips` a square in
+## the type's tone before each row.
 func _table(body: Rect2, page: Dictionary, ink: Color, bound: bool) -> void:
 	var head: Array = page["head"]
 	var rows: Array = page["rows"]
@@ -342,50 +372,57 @@ func _table(body: Rect2, page: Dictionary, ink: Color, bound: bool) -> void:
 	var texts := [head] if not head.is_empty() else []
 	for row in rows:
 		texts.append(row["cells"])
-	var rights := column_edges(texts, body.size.x - lead, func(text: String, bold: bool) -> float: return Hud.monospace(bold).get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, TEXT).x)
+	var layout := column_places(texts, body.size.x - lead, func(text: String) -> float: return wide(text), COLUMN_GAP, func(text: String) -> float: return wide(text, TEXT, true))
 	var y := body.position.y
 	if not head.is_empty():
-		_cells(head, rights, body.position.x + lead, y + height - 2.0, Color(ink, 0.75))
+		_cells(head, layout, body.position.x + lead, y + height - 2.0, Color(ink, 0.75), true)
 		y += height
 	for row in rows:
 		if lead > 0.0:
 			var box := Rect2(body.position.x, y + height - 8.0, 5.0, 5.0)
 			draw_rect(box, MachineTypes.tone(row.get("type", "")))
 			draw_rect(Rect2(box.position + Vector2(0.5, 0.5), box.size - Vector2.ONE), ink, false, 1.0)
-		_cells(row["cells"], rights, body.position.x + lead, y + height - 2.0, tone_ink(row["tone"], ink, bound))
+		_cells(row["cells"], layout, body.position.x + lead, y + height - 2.0, tone_ink(row["tone"], ink, bound), true)
 		y += height
 
 
-## The right edge of every column of `rows` (lists of texts) in `width`: each column as wide
-## as its widest text by `measure` (text, bold), the room left over shared out evenly before
-## the columns after the first; with no room left the columns keep their order and overlap
-## as little as they can.
-static func column_edges(rows: Array, width: float, measure: Callable) -> PackedFloat32Array:
+## Where the columns of `rows` (lists of texts) stand in `width`: {rights, name}. `rights[c]`
+## is the right edge of column c from 1 on: the last at `width`, each one before it `gap` and
+## the next column's widest text (by `measure`) further left, so two columns never touch
+## whatever their figures; when the names are short the columns spread out evenly instead of
+## crowding at the right (the names are measured by `name_measure`, when there is one: they
+## are set bold). `name` is the width the first column has: what is left before the
+## second column's widest text, less `gap` (0 when the figures alone fill the width).
+static func column_places(rows: Array, width: float, measure: Callable, gap: float, name_measure: Callable = Callable()) -> Dictionary:
 	var widths := PackedFloat32Array()
 	for row in rows:
 		for column in row.size():
 			if column >= widths.size():
 				widths.append(0.0)
-			widths[column] = maxf(widths[column], measure.call(str(row[column]), column == 0))
-	var taken := 0.0
-	for column_width in widths:
-		taken += column_width
-	var gap := (width - taken) / maxi(widths.size() - 1, 1)
-	var edges := PackedFloat32Array()
-	var at := 0.0
-	for column in widths.size():
-		at += widths[column] + (gap if column > 0 else 0.0)
-		edges.append(at)
-	return edges
+			widths[column] = maxf(widths[column], (name_measure if column == 0 and name_measure.is_valid() else measure).call(str(row[column])))
+	var rights := PackedFloat32Array()
+	rights.resize(widths.size())
+	if widths.is_empty():
+		return {"rights": rights, "name": width}
+	var figures := 0.0
+	for column in range(1, widths.size()):
+		figures += widths[column] + gap
+	var spare := maxf(width - figures - widths[0], 0.0) / maxi(widths.size() - 1, 1)
+	var at := width
+	for column in range(widths.size() - 1, 0, -1):
+		rights[column] = at
+		at -= widths[column] + gap + spare
+	rights[0] = maxf(width - figures - spare * (widths.size() - 1), 0.0)
+	return {"rights": rights, "name": rights[0]}
 
 
-func _cells(cells: Array, rights: PackedFloat32Array, left: float, base: float, color: Color) -> void:
+func _cells(cells: Array, layout: Dictionary, left: float, base: float, color: Color, bold: bool) -> void:
+	var rights: PackedFloat32Array = layout["rights"]
 	for column in cells.size():
 		if column == 0:
-			_text(cells[0], Vector2(left, base), -1.0, color, TEXT, true)
+			_text(clip(cells[0], layout["name"], func(text: String) -> float: return wide(text, TEXT, bold)), Vector2(left, base), -1.0, color, TEXT, bold)
 		else:
-			var width := Hud.monospace().get_string_size(cells[column], HORIZONTAL_ALIGNMENT_LEFT, -1, TEXT).x
-			_text(cells[column], Vector2(left + rights[column] - width, base), -1.0, color, TEXT)
+			_text(cells[column], Vector2(left + rights[column] - wide(cells[column]), base), -1.0, color, TEXT)
 
 
 ## A cell per node of the plan: an outline, solid where the node holds work, amber and crossed
@@ -446,13 +483,13 @@ func _lamps(body: Rect2, page: Dictionary, ink: Color, _field: Color) -> void:
 		if index == head.size() - 1:
 			_text(head[index], Vector2(body.position.x, body.position.y + height - 2.0), body.size.x, Color(ink, 0.75), TEXT, false, HORIZONTAL_ALIGNMENT_RIGHT)
 		else:
-			_text(head[index], Vector2(body.position.x + 20.0 + index * 20.0, body.position.y + height - 2.0), 20.0, Color(ink, 0.75), TEXT)
+			_text(head[index], Vector2(body.position.x + NAME + 3.0 + index * 22.0, body.position.y + height - 2.0), 22.0, Color(ink, 0.75), TEXT)
 	for index in rows.size():
 		var row: Dictionary = rows[index]
 		var top := body.position.y + (index + 1) * height
-		_text(row["cells"][0], Vector2(body.position.x, top + height - 2.0), 18.0, ink, TEXT, true)
+		_text(row["cells"][0], Vector2(body.position.x, top + height - 2.0), NAME, ink, TEXT, true)
 		for lamp in row["lamps"].size():
-			var box := Rect2(body.position.x + 20.0 + lamp * 20.0, top + 2.0, 12.0, height - 4.0)
+			var box := Rect2(body.position.x + NAME + 3.0 + lamp * 22.0, top + 2.0, 13.0, height - 4.0)
 			if row["lamps"][lamp]:
 				draw_rect(box, ink)
 			else:
@@ -462,9 +499,8 @@ func _lamps(body: Rect2, page: Dictionary, ink: Color, _field: Color) -> void:
 
 ## The lines as they are, newest first, each wrapped to the screen and in its tone, as many as fit.
 func _lines(body: Rect2, page: Dictionary, ink: Color, bound: bool) -> void:
-	var font := Hud.monospace()
 	var size_px := TEXT - 1
-	var columns := maxi(int(floorf(body.size.x / font.get_string_size("M", HORIZONTAL_ALIGNMENT_LEFT, -1, size_px).x)), 8)
+	var columns := maxi(int(floorf(body.size.x / wide("M", size_px))), 8)
 	var y := body.position.y + size_px
 	for line in page["lines"]:
 		var color := tone_ink(line["tone"] if line["tone"] in ["warn", "bad", "good"] else "", ink, bound)

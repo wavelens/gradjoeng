@@ -114,6 +114,7 @@ func test_the_nodes_screen_is_the_types_the_pools_and_the_single_nodes() -> void
 	equal(screen(console, "NOD")["pages"][0]["figure"], "+2 -2")
 	var types := page(console, "NOD", "TYPES")
 	equal([cells(types), types["rows"][0]["type"], types["chips"]], [[["big.2xl", "2", "+0", "-1"], ["mid.xl", "0", "+2", "-0"]], "big.2xlarge", true])
+	equal(types["head"], ["", "KEP", "ADD", "REL"])
 	equal(page(console, "NOD", "NODES KEEP REL ADD")["rows"], [{"name": "WOR", "keep": 2, "release": 1, "add": 2, "text": "3"}, {"name": "X86", "keep": 5, "release": 1, "add": 0, "text": "6"}])
 	equal(page(console, "NOD", "NODES 3")["cells"].map(func(cell: Dictionary) -> Array: return [cell["state"], cell["held"]]), [["keep", true], ["release", false], ["ahead", false]])
 	check(page(seen([plan("a", {"nodes": [], "types": []})]), "NOD", "TYPES").is_empty(), "no types in the plan: no such page")
@@ -212,7 +213,7 @@ func test_a_plan_without_pools_is_one_row_of_its_own_numbers() -> void:
 
 func test_the_block_gives_way_to_a_strip_and_the_strip_to_nothing() -> void:
 	var full := SolverConsolePanel.full_size()
-	check(full.x < 420.0 and full.y < 160.0 and SolverConsolePanel.strip_size().y < 20.0, "a compact block, a one-line strip")
+	check(full.x < 450.0 and full.y < 180.0 and SolverConsolePanel.strip_size().y < 20.0, "a compact block, a one-line strip")
 	equal(SolverConsolePanel.mode_for(1.11, 800.0, true, true), SolverConsolePanel.FULL, "the default window")
 	equal(SolverConsolePanel.mode_for(0.78, 800.0, true, true), SolverConsolePanel.STRIP, "a small window: everything is drawn smaller, the figures could not be read")
 	equal(SolverConsolePanel.mode_for(1.11, 400.0, true, true), SolverConsolePanel.STRIP, "too little room between the panels: the strip")
@@ -220,8 +221,9 @@ func test_the_block_gives_way_to_a_strip_and_the_strip_to_nothing() -> void:
 	equal([SolverConsolePanel.mode_for(1.11, 800.0, false, true), SolverConsolePanel.mode_for(1.11, 800.0, true, false)], [SolverConsolePanel.HIDDEN, SolverConsolePanel.HIDDEN], "switched off, or no plan")
 	equal(Array(SolverConsolePanel.fold("solver  resize  big.2xlarge → mid.xlarge  upgrade", 14)), ["solver resize", "big.2xlarge →", "mid.xlarge", "upgrade"])
 	equal(Array(SolverConsolePanel.fold("abcdefghij", 4)), ["abcd", "efgh", "ij"])
-	var letters := func(text: String, _bold: bool) -> float: return text.length() * 4.0
-	equal(Array(SolverConsolePanel.column_edges([["", "NOW", "PLAN"], ["WOR", "20.00", "10.00"]], 80.0, letters)), [12.0, 46.0, 80.0], "columns as wide as their figures, the room left shared out, the last at the edge")
+	var letters := func(text: String) -> float: return text.length() * 4.0
+	var short: Dictionary = SolverConsolePanel.column_places([["", "NOW", "PLAN"], ["WOR", "20.00", "10.00"]], 80.0, letters, 4.0)
+	equal([Array(short["rights"]), short["name"]], [[12.0, 46.0, 80.0], 12.0], "short names: the columns spread out, the last at the edge")
 
 
 func test_the_panel_places_itself_under_the_tab_and_follows_the_console() -> void:
@@ -256,3 +258,42 @@ func test_the_planners_lines_go_to_the_console_and_to_the_log_only_while_it_is_o
 	main.solver_console.free()
 	star.free()
 	main.free()
+
+
+## A plan shaped like a large fleet's: long type names, counts of three digits, spends of three
+## and four digits (made-up numbers).
+static func large() -> Solver:
+	var types := []
+	for row in [["c7i.metal-24xl", 126, 12, 131], ["m7i.metal-24xl", 6, 0, 0], ["m8g.4xlarge", 104, 100, 7], ["g6.4xlarge", 1, 0, 0]]:
+		types.append({"instance_type": row[0], "existing": row[1] + row[3], "keep": row[1], "add": row[2], "release": row[3], "held": row[1], "jobs": 1.0, "price_per_hour": 5.0})
+	return plan("2026-01-01T00:00:30Z", {"types": types}, {"nodes_now": 250, "nodes_planned": 362, "add": 112, "release": 138, "actual_per_hour": 1250.0, "planned_per_hour": 1810.5, "ceiling_per_hour": 2400.0,
+		"horizon_secs": 1200.0, "other_horizon_secs": 3600.0, "jobs": 4200},
+		{"nodes_now": 126, "nodes_planned": 131, "add": 5, "release": 0, "running": 118, "queued": 240, "demand": 131, "replicas": 126, "actual_per_hour": 630.0, "planned_per_hour": 655.0, "ceiling_per_hour": 900.0, "jobs": 358})
+
+
+func test_a_tables_figures_never_touch_and_a_long_name_is_cut_before_them() -> void:
+	var letters := func(text: String) -> float: return text.length() * 4.0
+	var console := seen([large()])
+	var pages := []
+	for row in console.screens():
+		pages.append_array(row["pages"].filter(func(sheet: Dictionary) -> bool: return sheet["kind"] == "table"))
+	check(pages.size() >= 7, "every table of the console: %d" % pages.size())
+	for width in [79.0, 86.0, 98.0]:
+		for sheet in pages:
+			var texts := ([sheet["head"]] if not sheet["head"].is_empty() else []) + cells(sheet)
+			var layout: Dictionary = SolverConsolePanel.column_places(texts, width, letters, 4.0)
+			var rights: Array = Array(layout["rights"])
+			for line in texts:
+				var edge: float = layout["name"]
+				check(letters.call(SolverConsolePanel.clip(line[0], layout["name"], letters)) <= layout["name"], "%s: the name fits its column" % sheet["title"])
+				for column in range(1, line.size()):
+					var left: float = rights[column] - letters.call(line[column])
+					check(left >= edge + 4.0 - 0.01, "%s in %d: %s keeps clear of the column before it (%s)" % [sheet["title"], width, line[column], line])
+					edge = rights[column]
+				check(edge <= width + 0.01, "%s: nothing past the screen's edge" % sheet["title"])
+	var types := page(console, "NOD", "TYPES")
+	equal(cells(types)[0], ["c7i.metal-24xl", "126", "+12", "-131"])
+	var layout: Dictionary = SolverConsolePanel.column_places([types["head"]] + cells(types), 79.0, letters, 4.0)
+	equal([Array(layout["rights"]), layout["name"], SolverConsolePanel.clip("c7i.metal-24xl", layout["name"], letters)], [[23.0, 39.0, 59.0, 79.0], 23.0, "c7i.…"], "the figures keep their columns, the name gives way")
+	equal([SolverConsolePanel.clip("abc", 12.0, letters), SolverConsolePanel.clip("abcdef", 4.0, letters), SolverConsolePanel.clip("abcdef", 100.0, letters)], ["abc", "", "abcdef"])
+	equal(page(console, "ACT", "SCALERS")["rows"][0]["cells"], ["X86", "126>131"])
