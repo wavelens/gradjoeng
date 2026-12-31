@@ -240,9 +240,12 @@ func _ready() -> void:
 		_add_system(StarSystem.new(index, options.pairs[index]))
 	screen_fx = options.screen_fx
 	Calm.on = screen_fx <= 0.0
-	if Fonts.width != options.font_width:
+	if Fonts.width != options.font_width or Fonts.directory != options.font_dir:
 		Fonts.width = options.font_width
+		Fonts.directory = options.font_dir
 		Fonts.reset()
+	if not options.font_dir.is_empty() and Fonts.face_used() == "iosevka":
+		push_warning("--font-dir %s: no font file of a face the console knows there; drawing in Iosevka" % options.font_dir)
 	view_only = options.view_only
 	operator = options.operator
 	var sky := SkyLook.from(Settings.load_sky(settings_path), options.sky_given)

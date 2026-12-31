@@ -209,5 +209,7 @@ func test_solver_dial_is_plane_unless_facing_is_asked_for() -> void:
 	check(Cli.parse(["--file", "x", "--solver-dial", "sideways"]).error != "")
 	check(Cli.parse(["--file", "x", "--solver-dial"]).error != "")
 	equal([Cli.parse(["--file", "x"]).font_width, Cli.parse(["--file", "x", "--font-width", "regular"]).font_width, Cli.parse(["--file", "x", "--font-width", "narrow"]).font_width], ["narrow", "regular", "narrow"], "the text's width: narrow unless asked")
+	equal([Cli.parse(["--file", "x"]).font_dir, Cli.parse(["--file", "x", "--font-dir", "/fonts"]).font_dir], ["", "/fonts"])
+	check(Cli.parse(["--file", "x", "--font-dir"]).error != "" and Cli.USAGE.contains("--font-dir"))
 	check(Cli.parse(["--file", "x", "--font-width", "wide"]).error != "" and Cli.parse(["--file", "x", "--font-width"]).error != "" and Cli.USAGE.contains("--font-width"))
 	check(Cli.USAGE.contains("--solver-dial plane|facing"))

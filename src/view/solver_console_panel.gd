@@ -324,13 +324,21 @@ static func tone_ink(tone: String, ink: Color, bound: bool) -> Color:
 ## glyphs and advances alike, in `width` of the screen's own pixels.
 func _text(text: String, at: Vector2, width: float, color: Color, font_size: int = TEXT, bold: bool = false, align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT) -> void:
 	draw_set_transform(Vector2(at.x, 0.0), 0.0, Vector2(narrow, 1.0))
-	draw_string(Hud.monospace(bold), Vector2(0.0, at.y), text, align, width / narrow if width > 0.0 else -1.0, font_size, color)
+	draw_string(Hud.monospace(heavy(bold, font_size)), Vector2(0.0, at.y), text, align, width / narrow if width > 0.0 else -1.0, font_size, color)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 ## How wide `text` is as _text draws it.
 static func wide(text: String, font_size: int = TEXT, bold: bool = false) -> float:
-	return Hud.monospace(bold).get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x * narrow
+	return Hud.monospace(heavy(bold, font_size)).get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x * narrow
+
+
+## Whether a text asked for in bold is drawn bold: always in the console's own face; in a face
+## of the operator's own only from HEAVY_FROM up (a condensed bold closes up at the screens'
+## small sizes: its W reads as two strokes), so the small names are drawn in the regular there.
+const HEAVY_FROM := 12
+static func heavy(bold: bool, font_size: int) -> bool:
+	return bold and (font_size >= HEAVY_FROM or Fonts.face_used() == "iosevka")
 
 
 ## `text` cut to `width` with an ellipsis when it is wider (by `measure`: a text's width);

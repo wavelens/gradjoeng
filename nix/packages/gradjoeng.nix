@@ -16,6 +16,9 @@
   makeFontsConf,
   callPackage,
   iosevkaFonts ? callPackage ./iosevka-fonts.nix { },
+  # A directory of the operator's own font files for `--font` (a path as a string: it is
+  # named to the binary, not copied into the store, and nothing of it is in this repository).
+  extraFontDir ? null,
   release ? false,
 }:
 
@@ -30,6 +33,7 @@ let
   wrapperArgs = lib.concatStringsSep " " (
     [ "--add-flags" (if release then ''"--"'' else ''"--main-pack $out/share/gradjoeng/gradjoeng.pck --"'') ]
     ++ [ "--set-default" "GRADJOENG_FONT_DIR" fontDir ]
+    ++ lib.optionals (extraFontDir != null) [ "--set-default" "GRADJOENG_EXTRA_FONT_DIR" (toString extraFontDir) ]
     ++ lib.optionals (!isDarwin) [ "--set-default" "FONTCONFIG_FILE" "${fontsConf}" ]
   );
 in
