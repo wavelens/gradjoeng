@@ -41,6 +41,10 @@ const STEP := 0.5
 const FLEET_EVERY := 5.0
 const BOARD_EVERY := 5.0
 const PLAN_EVERY := 5.0
+## Seconds within which the plan for the least cost has the work at hand done (its horizon; half
+## as long again while the spend ceiling binds). The plan for the least time is done in the
+## longest job's time and a quarter.
+const TARGET_SECS := 600.0
 const PROJECT := "atlas"
 const STAGING := "atlas-staging"
 const SYSTEMS := ["x86_64-linux", "x86_64-linux", "x86_64-linux", "aarch64-linux"]
@@ -1280,6 +1284,10 @@ func _plan(act: bool) -> void:
 		other_planned += faster * float(spec["price"])
 	var classes := []
 	var unplaced := []
+	var longest := 0.0
+	for entry in need:
+		if int(entry["jobs"]) > 0:
+			longest = maxf(longest, float(entry["secs"]))
 	var binds := raw[BUILDERS] > want[BUILDERS] or raw[HEAVY] > want[HEAVY]
 	if int(need[BUILDERS]["jobs"]) > 0:
 		classes.append({"architecture": SYSTEMS[0], "cpus_milli": 1000, "memory_mb": 2048, "secs": snappedf(float(need[BUILDERS]["secs"]), 0.1), "jobs": int(need[BUILDERS]["jobs"])})
@@ -1294,7 +1302,8 @@ func _plan(act: bool) -> void:
 	stats["fallback"] += 1 if _method != "exact" else 0
 	_solver = {"known": true, "planned_at": _stamp(), "method": _method, "objective": "cost", "mode": "act", "actual_per_hour": snappedf(actual, 0.01),
 		"planned_per_hour": snappedf(planned, 0.01), "ceiling_binds": binds, "unplaced": unplaced.size(), "types": types, "nodes": nodes, "work": classes, "unplaced_work": unplaced,
-		"other": {"objective": "time", "method": "exact", "planned_per_hour": snappedf(other_planned, 0.01), "types": others}}
+		"horizon_secs": TARGET_SECS * (1.5 if binds else 1.0),
+		"other": {"objective": "time", "method": "exact", "planned_per_hour": snappedf(other_planned, 0.01), "horizon_secs": snappedf(minf(TARGET_SECS, maxf(longest, 15.0) * 1.25), 0.1), "types": others}}
 	_solver["pools"] = _pools(want, need, actual, planned)
 	_note_resize(types)
 	if not act:

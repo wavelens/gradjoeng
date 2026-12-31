@@ -14,9 +14,12 @@ extends RefCounted
 ## solve is a faint heartbeat (strength()).
 ##
 ## Between solves the planner is a machine at work, and everything shown is something the plan
-## holds. Nothing flies along a path. Its two rings are the two objectives' plans: they turn
-## against each other in clicks all the time (turn()), the faster the more the plan would change
-## the spend, and the second stands off by how far the two plans stand apart (lean_at(), an amount: nothing tips). A reticle
+## holds. Nothing flies along a path. Its three rings are the three quantities a plan trades
+## (MONEY, TIME, NODES): at rest they lie in one plane and turn against each other in clicks all
+## the time (turn()), the faster the more the plan would change the spend; for a solve and while
+## the plan changes the fleet they open and each turns about its own axis (_click), a ring by
+## how much its quantity is in play; the time's stands off by how far the plans under the two
+## objectives stand apart (lean_at(), an amount). A reticle
 ## goes round the planned nodes one at a time (scan_id): it snaps shut on a node (lock()), a
 ## readout of marks fills in steps (readout()) and when it is full the brackets take the plan's
 ## word for the node (decided()); it stays longer on a node the plan releases or that holds
@@ -78,6 +81,24 @@ const LINK := 0.5
 const STAY := 0.8
 ## Steps of light.
 const LIGHT_STEPS := 4
+## The planner's three rings, one for each quantity a plan trades against the others: the money
+## the nodes cost an hour, the time within which the work at hand is done (the plan's horizon),
+## and the nodes themselves (the fleet the plan adds to, keeps and releases).
+const MONEY := 0
+const TIME := 1
+const NODES := 2
+const RINGS := 3
+## Seconds the rings stay open after a plan lands (a solve); a plan that changes the fleet keeps
+## them open until one that keeps it lands.
+const SOLVE := 2.4
+## Clicks a ring that stands out of the plane is out by as the rings open (an eighth of a turn),
+## and the clicks in the half turn that brings a ring back into the plane.
+const OPEN_TILT := 3
+const FLAT := CLICKS / 2
+## The clicks between two places where a ring has a corner on its axis.
+const PIVOT := CLICKS / 6
+## The most clicks a ring makes in one (its gear): the more its quantity is in play.
+const GEARS := 3
 ## What a host's mark is filed under: this and the host's name (a worker's is its id).
 const HOST := "host:"
 ## Seconds the second reticle stays on a host, and on one the plan releases.
@@ -177,6 +198,25 @@ var lean_to := 0.0
 var leaned := -INF
 var _tick := 0.0
 var ceiling := false
+## The three rings (MONEY, TIME, NODES). `open`: whether they stand out of the plane, each
+## turning about its own axis, or lie in it one inside the other (see _click). `spin` is a
+## ring's turn in its own plane and `tumble` the turn of that plane about the ring's axis, a
+## line in the rest plane: both in clicks, with where they were a click ago (the motion between
+## is snap()). `gear` is how many clicks a ring makes in one, by `amounts`, how much its
+## quantity is in play (0..1; -1 for one the feed says nothing of: gear 1); a ring whose quantity is `bound` (the spend
+## ceiling binds the money, work without a node holds the nodes) stands still while it is.
+## `driven` is the ring of the quantity the plan minimises (-1 unknown).
+var open := false
+var opened := -INF
+var closed := -INF
+var spin: Array[int] = [0, 0, 0]
+var spin_from: Array[int] = [0, 0, 0]
+var tumble: Array[int] = [0, 0, 0]
+var tumble_from: Array[int] = [0, 0, 0]
+var gear: Array[int] = [1, 1, 1]
+var amounts: Array[float] = [0.0, -1.0, 0.0]
+var bound: Array[bool] = [false, false, false]
+var driven := -1
 ## The node under the reticle, since when, and the nodes it goes to next out of turn.
 var scan_id := ""
 var scanned := -INF
@@ -264,6 +304,11 @@ func observe(solver: Solver, now: float, hosts: Array = []) -> void:
 			ghosts[key].gone = true
 	change = solver.change()
 	ceiling = solver.ceiling_binds
+	amounts = [change, solver.time_at_stake(), solver.moved()]
+	for ring in RINGS:
+		gear[ring] = gear_of(amounts[ring])
+	bound = [ceiling, false, solver.unplaced > 0]
+	driven = MONEY if solver.objective == "cost" else TIME if solver.objective == "time" else -1
 	var lean := step(solver.disagreement(), LEAN_STEPS) * LEAN
 	if not is_equal_approx(lean, lean_to):
 		lean_from = lean_at(now)
@@ -419,8 +464,7 @@ func update(dt: float, now: float = 0.0) -> void:
 		var every := lerpf(TICK, TICK_FAST, change)
 		if _tick >= every:
 			_tick = fmod(_tick, every)
-			clicks += 1
-			clicked = now
+			_click(now)
 		_scan(now)
 	presence = move_toward(presence, 1.0 if _known else 0.0, rate)
 	rebalance = move_toward(rebalance, 1.0 if _rebalances else 0.0, rate)
@@ -451,6 +495,80 @@ func update(dt: float, now: float = 0.0) -> void:
 		_scan_hosts(now)
 	else:
 		host_scan_id = ""
+
+
+## Whether a solve is under way at `now`: a plan landed within SOLVE.
+func solving(now: float) -> bool:
+	return now - landed < SOLVE
+
+
+## One click of the machine at `now`. At rest the three rings lie in the plane and each turns a
+## click in it (the nodes' ring by its gear). With a solve under way or a plan that changes the
+## fleet they open, at a click: the money's ring and the time's stop turning in their planes,
+## on the nearest place with a corner on their axis, and stand out of the plane by OPEN_TILT,
+## one each way; from then on each turns about its axis by its gear a click, and the nodes'
+## ring goes on turning in the plane. A ring whose quantity is bound makes no click. When
+## neither holds any more they shut, at a click: each plane back into the nearest flat.
+func _click(now: float) -> void:
+	clicks += 1
+	clicked = now
+	spin_from = spin.duplicate()
+	tumble_from = tumble.duplicate()
+	var want := solving(now) or _rebalances
+	if want != open:
+		open = want
+		if open:
+			opened = now
+		else:
+			closed = now
+		for ring in [MONEY, TIME]:
+			if open:
+				spin[ring] = roundi(float(spin[ring]) / PIVOT) * PIVOT
+				tumble[ring] += OPEN_TILT if ring == MONEY else -OPEN_TILT
+			else:
+				tumble[ring] = roundi(float(tumble[ring]) / FLAT) * FLAT
+	elif open:
+		for ring in [MONEY, TIME]:
+			if not bound[ring]:
+				tumble[ring] += gear[ring] if ring == MONEY else -gear[ring]
+	for ring in RINGS:
+		if bound[ring] or (open and ring != NODES):
+			continue
+		spin[ring] += gear[ring] if ring == NODES else 1
+
+
+## The clicks a ring makes in one for `amount` (0..1) of its quantity in play: 1 to GEARS; 1 for
+## an amount the feed does not carry (under 0).
+static func gear_of(amount: float) -> int:
+	return 1 + roundi(clampf(amount, 0.0, 1.0) * (GEARS - 1))
+
+
+## A ring's turn in its own plane at `now` (radians). From the sun outward the rings are the
+## nodes', the money's and the time's, and each turns against the next: the money's one way, the
+## other two the other, the time's a twelfth of a turn off, so a ring that has stopped for its
+## axis has a corner on it (the money's axis is the rest plane's first, the time's its second).
+func spin_at(ring: int, now: float) -> float:
+	var at := lerpf(spin_from[ring], spin[ring], snap((now - clicked) / CLICK)) * TAU / CLICKS
+	return -at if ring == MONEY else at + PI / 6.0 if ring == TIME else at
+
+
+## How far a ring's plane is turned about its axis out of the rest plane at `now` (radians; 0
+## and every half turn are the rest plane). The nodes' ring never leaves it.
+func tumble_at(ring: int, now: float) -> float:
+	return lerpf(tumble_from[ring], tumble[ring], snap((now - clicked) / CLICK)) * TAU / CLICKS
+
+
+## The tilt the view shows for a ring turned `angle` about its axis, with `sweep` of the motion
+## (1 whole: the ring goes all the way round; under 1 it rocks to that share of a quarter turn
+## either side of the plane and back; 0, a still screen: it stays in the plane).
+static func tilt_shown(angle: float, sweep: float) -> float:
+	if sweep >= 1.0:
+		return angle
+	if sweep <= 0.0:
+		return 0.0
+	var phase := fposmod(angle / TAU, 1.0)
+	var rock := 4.0 * phase if phase < 0.25 else 2.0 - 4.0 * phase if phase < 0.75 else 4.0 * phase - 4.0
+	return rock * sweep * PI / 2.0
 
 
 ## Moves the reticle on when its time on a node is over: to a node whose word changed, else to

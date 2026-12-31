@@ -519,19 +519,26 @@ func test_the_home_rings_are_centred_on_the_sun_and_inside_the_first_lane() -> v
 			middle += point / 6.0
 		check(middle.distance_to(centre) < 1e-3, "the ring's middle is the sun's centre")
 		check(radius * cos(PI / 6.0) > World.SUN_RADIUS * 1.05, "its flats clear the sun's disc")
-	check(WorldView.SOLVER_RINGS[1] * (1.0 + WorldView.SOLVER_APART) < WorldView.SOLVER_RINGS[1] * 1.08, "the second ring stays inside the dial when it stands off all the way")
-	var outermost: float = World.SUN_RADIUS * WorldView.SOLVER_RINGS[1] * 1.08 * 1.12
+	equal(WorldView.SOLVER_RINGS.size(), SolverShow.RINGS, "three rings")
+	var order := [SolverShow.NODES, SolverShow.MONEY, SolverShow.TIME]
+	for index in range(1, order.size()):
+		check(WorldView.SOLVER_RINGS[order[index - 1]] <= WorldView.SOLVER_RINGS[order[index]] * cos(PI / 6.0) * 1.03, "from the sun outward the nodes', the money's, the time's: each ring's corners reach the flats of the next and no further, one inside the other at rest")
+		check(WorldView.SOLVER_RINGS[order[index - 1]] < WorldView.SOLVER_RINGS[order[index]] * 0.92, "and their sides stand clear of each other")
+	var widest: float = WorldView.SOLVER_RINGS[SolverShow.TIME]
+	check(widest * (1.0 + WorldView.SOLVER_APART) < widest * WorldView.SOLVER_DIAL, "the time's ring stays inside the dial when it stands off all the way")
+	check(WorldView.SOLVER_PIN_DRIVEN[1] < WorldView.SOLVER_DIAL * 1.06 and WorldView.SOLVER_PIN[1] <= WorldView.SOLVER_DIAL, "the pins stay within the dial's marks")
+	var outermost: float = World.SUN_RADIUS * widest * WorldView.SOLVER_DIAL * WorldView.SOLVER_CEILING
 	check(World.EVAL_ORBIT - outermost >= 1.0, "the dial's outermost part, the ceiling's ring, is nearer the sun than the evaluations' first lane whichever way it faces: %.1f" % (World.EVAL_ORBIT - outermost))
 
 
-func test_the_dial_lies_in_the_orbits_plane_from_every_camera_and_its_rings_never_tip() -> void:
+func test_the_dial_lies_in_the_orbits_plane_from_every_camera_and_its_rings_lie_in_it_at_rest() -> void:
 	var centre := World.server_position()
 	for offset in [Vector3(0, 0, 120), Vector3(0, 60, 104), Vector3(0, 150, 0), Vector3(90, 30, -70), Vector3(3, 2, 14)]:
 		var face := WorldView.dial_frame(centre, centre + offset)
 		equal([face["right"], face["up"], face["normal"]], [Vector3.RIGHT, Vector3.BACK, Vector3.UP], "the same plane from %s" % offset)
 		near(WorldView.home_point(centre, 1.3, 8.0, face).y, centre.y, 1e-5, "every point of a ring is in the plane of the orbits")
 	var world := World.new()
-	var far := feed("a")
+	var far := feed("a", false)
 	far["solver"]["actual_per_hour"] = 10.0
 	far["solver"]["planned_per_hour"] = 10.0
 	far["solver"]["other"] = {"objective": "time", "planned_per_hour": 40.0, "types": [{"instance_type": "big.a", "keep": 0, "add": 9, "release": 3}]}
@@ -540,6 +547,7 @@ func test_the_dial_lies_in_the_orbits_plane_from_every_camera_and_its_rings_neve
 	for frame in 40:
 		show.update(0.1, frame * 0.1)
 	check(show.lean_at(4.0) > 0.0, "the two plans stand apart")
+	check(not show.open, "the solve is over and the plan keeps the fleet: the rings are shut")
 	var view := WorldView.new()
 	view._ready()
 	view.solver = show
@@ -551,10 +559,10 @@ func test_the_dial_lies_in_the_orbits_plane_from_every_camera_and_its_rings_neve
 		for index in view.hub._count:
 			var from := Vector3(view.hub._buffer[index * SpriteBatch.STRIDE], view.hub._buffer[index * SpriteBatch.STRIDE + 4], view.hub._buffer[index * SpriteBatch.STRIDE + 8])
 			var to := Vector3(view.hub._buffer[index * SpriteBatch.STRIDE + 1], view.hub._buffer[index * SpriteBatch.STRIDE + 5], view.hub._buffer[index * SpriteBatch.STRIDE + 9])
-			near(from.y, centre.y, 1e-3, "every stroke of both rings and the dial starts in the orbits' plane, the plans standing apart or not")
-			near(to.y, centre.y, 1e-3, "and ends in it: no ring tips against the other")
+			near(from.y, centre.y, 1e-3, "every stroke of the three rings and the dial starts in the orbits' plane, the plans standing apart or not")
+			near(to.y, centre.y, 1e-3, "and ends in it: at rest no ring tips against the other")
 			widest = maxf(widest, from.distance_to(centre))
-		check(widest > World.SUN_RADIUS * WorldView.SOLVER_RINGS[1], "the second ring stands off in the plane instead")
+		check(widest > World.SUN_RADIUS * WorldView.SOLVER_RINGS[SolverShow.TIME], "the outermost stroke is the dial's")
 	view.free()
 
 
@@ -576,7 +584,7 @@ func test_the_dial_faces_the_eye_from_every_side_when_asked_to() -> void:
 			near(point.distance_to(eye), sqrt(offset.length_squared() + 64.0), 1e-2, "and as far from the eye as every other: a regular hexagon on the screen")
 	var world := World.new()
 	var show := SolverShow.new()
-	show.observe(Fleet.parse(feed("a")).solver, 0.0)
+	show.observe(Fleet.parse(feed("a", false)).solver, 0.0)
 	for frame in 40:
 		show.update(0.1, frame * 0.1)
 	var view := WorldView.new()
@@ -588,10 +596,10 @@ func test_the_dial_faces_the_eye_from_every_side_when_asked_to() -> void:
 		var normal: Vector3 = (eye - centre).normalized()
 		view.draw(world, eye)
 		check(view.hub._count > 0, "the dial is drawn")
-		var most := World.SUN_RADIUS * WorldView.SOLVER_RINGS[1] * 1.08 * 1.06 + 0.01
+		var most := World.SUN_RADIUS * WorldView.SOLVER_RINGS[SolverShow.TIME] * WorldView.SOLVER_DIAL * 1.06 + 0.01
 		for index in view.hub._count:
 			var from := Vector3(view.hub._buffer[index * SpriteBatch.STRIDE], view.hub._buffer[index * SpriteBatch.STRIDE + 4], view.hub._buffer[index * SpriteBatch.STRIDE + 8])
-			near((from - centre).dot(normal), 0.0, 1e-2, "every stroke of the rings and the dial starts in the plane facing the eye at %s" % offset)
+			near((from - centre).dot(normal), 0.0, 1e-2, "at rest every stroke of the rings and the dial starts in the plane facing the eye at %s" % offset)
 			check(from.distance_to(centre) <= most, "and within the dial")
 	view.free()
 
@@ -842,3 +850,254 @@ func test_a_pools_ghosts_stand_just_outside_the_rings_of_its_hosts_round_their_w
 		seen[ghost.position.snappedf(0.01)] = true
 	equal(beside, [3, 2], "the ghosts take the families in turn")
 	equal(seen.size(), 5, "no two in one place")
+
+
+static func strokes(view: WorldView) -> Array:
+	var result := []
+	for index in view.hub._count:
+		result.append([Vector3(view.hub._buffer[index * SpriteBatch.STRIDE], view.hub._buffer[index * SpriteBatch.STRIDE + 4], view.hub._buffer[index * SpriteBatch.STRIDE + 8]),
+			Vector3(view.hub._buffer[index * SpriteBatch.STRIDE + 1], view.hub._buffer[index * SpriteBatch.STRIDE + 5], view.hub._buffer[index * SpriteBatch.STRIDE + 9])])
+	return result
+
+
+func test_a_plan_parses_its_horizons_and_says_how_much_each_quantity_is_in_play() -> void:
+	var plan := feed("a", false)
+	var solver := Fleet.parse(plan).solver
+	near(solver.horizon_secs, -1.0)
+	near(solver.time_at_stake(), -1.0, 1e-6, "a feed without horizons says nothing of the time")
+	near(solver.moved(), 0.0, 1e-6, "a plan that keeps the fleet moves none of it")
+	plan["solver"]["horizon_secs"] = 150.0
+	plan["solver"]["other"] = {"objective": "time", "planned_per_hour": 1.0, "horizon_secs": 600.0, "types": []}
+	solver = Fleet.parse(plan).solver
+	near(solver.horizon_secs, 150.0)
+	near(solver.other_horizon_secs, 600.0)
+	near(solver.time_at_stake(), 0.75, 1e-6, "a plan that takes a quarter of the other's time")
+	plan["solver"]["horizon_secs"] = 2400.0
+	near(Fleet.parse(plan).solver.time_at_stake(), 0.75, 1e-6, "or four times: the same either way")
+	plan["solver"]["horizon_secs"] = 600.0
+	near(Fleet.parse(plan).solver.time_at_stake(), 0.0, 1e-6, "plans done in the same time put none at stake")
+	solver = Fleet.parse(feed("b")).solver
+	near(solver.moved(), 3.0 / 5.0, 1e-6, "two added and one released of three there and two to come")
+	equal(SolverShow.gear_of(-1.0), 1, "a quantity the feed says nothing of turns at the least gear")
+	equal(SolverShow.gear_of(0.0), 1)
+	equal(SolverShow.gear_of(0.5), 2)
+	equal(SolverShow.gear_of(1.0), SolverShow.GEARS)
+
+
+func test_three_rings_one_for_each_quantity_the_plan_trades() -> void:
+	equal(SolverShow.RINGS, 3)
+	equal([SolverShow.MONEY, SolverShow.TIME, SolverShow.NODES], [0, 1, 2], "the money, the time, the nodes")
+	equal(WorldView.SOLVER_RING_TONES.size(), 3)
+	check(WorldView.SOLVER_RING_TONES[0] != WorldView.SOLVER_RING_TONES[1] and WorldView.SOLVER_RING_TONES[1] != WorldView.SOLVER_RING_TONES[2] and WorldView.SOLVER_RING_TONES[0] != WorldView.SOLVER_RING_TONES[2], "each in its own tone")
+	var plan := feed("a")
+	plan["solver"]["actual_per_hour"] = 10.0
+	plan["solver"]["planned_per_hour"] = 5.0
+	plan["solver"]["horizon_secs"] = 150.0
+	plan["solver"]["other"] = {"objective": "time", "planned_per_hour": 20.0, "horizon_secs": 600.0, "types": []}
+	var show := SolverShow.new()
+	show.observe(Fleet.parse(plan).solver, 0.0)
+	near(show.amounts[SolverShow.MONEY], 0.5, 1e-6, "the money's ring goes by how much the plan changes the spend")
+	near(show.amounts[SolverShow.TIME], 0.75, 1e-6, "the time's by how much time is at stake between the two objectives")
+	near(show.amounts[SolverShow.NODES], 0.6, 1e-6, "the nodes' by how much of the fleet the plan moves")
+	equal(show.gear, [2, 3, 2])
+	equal(show.driven, SolverShow.MONEY, "a plan for the least cost drives the money's ring")
+	equal(show.bound, [false, false, false])
+	plan["solver"]["objective"] = "time"
+	plan["solver"]["ceiling_binds"] = true
+	plan["solver"]["unplaced"] = 2
+	show.observe(Fleet.parse(plan).solver, 0.0)
+	equal(show.driven, SolverShow.TIME)
+	equal(show.bound, [true, false, true], "the spend ceiling binds the money, work without a node the nodes")
+	var bare := SolverShow.new()
+	bare.observe(Fleet.parse(feed("a", false)).solver, 0.0)
+	equal(bare.gear, [1, 1, 1], "a plan that changes nothing, and a feed without horizons: every ring at the least gear")
+	near(bare.amounts[SolverShow.TIME], -1.0)
+
+
+func test_the_rings_axes_are_three_and_square_to_each_other_and_fixed_to_the_rest_plane() -> void:
+	var centre := World.server_position()
+	for eye in [Vector3(0, 0, 120), Vector3(90, 30, -70), Vector3(3, 150, 14)]:
+		var face := WorldView.dial_frame(centre, centre + eye)
+		var axes := [WorldView.ring_axis(face, SolverShow.MONEY), WorldView.ring_axis(face, SolverShow.TIME), WorldView.ring_axis(face, SolverShow.NODES)]
+		equal(axes, [Vector3.RIGHT, Vector3.BACK, Vector3.UP], "the system's own axes from %s: nothing follows the camera" % eye)
+		for a in 3:
+			for b in a:
+				near(axes[a].dot(axes[b]), 0.0, 1e-6, "square to each other")
+		for ring in SolverShow.RINGS:
+			for tilt in [0.0, 0.4, PI / 2.0, 2.5, PI]:
+				var plane := WorldView.ring_frame(face, ring, tilt)
+				var axis: Vector3 = axes[ring]
+				near(plane["normal"].length(), 1.0, 1e-5)
+				near(absf(plane["right"].dot(plane["up"])) + absf(plane["right"].dot(plane["normal"])) + absf(plane["up"].dot(plane["normal"])), 0.0, 1e-5, "a square frame")
+				if ring == SolverShow.NODES:
+					equal(plane["normal"], Vector3.UP, "the nodes' ring never leaves the plane the nodes are in")
+					continue
+				near(plane["normal"].dot(axis), 0.0, 1e-5, "the ring's axis stays in its plane: it turns about it")
+				near(plane["normal"].dot(Vector3.UP), cos(tilt), 1e-5, "by the tilt")
+				var middle := Vector3.ZERO
+				for side in 6:
+					var point := WorldView.home_point(centre, side * TAU / 6.0, 9.0, plane)
+					near(point.distance_to(centre), 9.0, 1e-3, "every corner as far from the sun's centre as every other, however the ring stands")
+					middle += point / 6.0
+				check(middle.distance_to(centre) < 1e-3, "the ring stays centred on the sun")
+			var flat := WorldView.ring_frame(face, ring, 0.0)
+			equal([flat["right"], flat["up"], flat["normal"]], [face["right"], face["up"], face["normal"]], "with no tilt it is the rest plane")
+	var facing := WorldView.dial_frame(centre, centre + Vector3(90, 30, -70), true)
+	near(WorldView.ring_axis(facing, SolverShow.NODES).dot(Vector3(90, 30, -70).normalized()), 1.0, 1e-4, "asked to face the eye, the rest plane does and the axes are its own")
+
+
+func test_the_rings_open_for_a_solve_and_shut_flat_after_it() -> void:
+	var show := SolverShow.new()
+	show.observe(Fleet.parse(feed("a", false)).solver, 0.0)
+	check(not show.open)
+	var time := 0.0
+	var tilted := [false, false, false]
+	var opened_at := -1.0
+	while time < SolverShow.SOLVE:
+		show.update(0.05, time)
+		if show.open and opened_at < 0.0:
+			opened_at = time
+		for ring in SolverShow.RINGS:
+			if absf(sin(show.tumble_at(ring, time))) > 0.1:
+				tilted[ring] = true
+		time += 0.05
+	check(opened_at >= 0.0 and opened_at <= SolverShow.TICK + 0.05, "they open at the first click of a solve")
+	equal(tilted, [true, true, false], "the money's ring and the time's leave the plane; the nodes' never does")
+	check(show.tumble[SolverShow.MONEY] > 0 and show.tumble[SolverShow.TIME] < 0, "one each way")
+	equal(show.spin[SolverShow.MONEY] % SolverShow.PIVOT, 0, "a ring that is out has a corner on its axis")
+	equal(show.spin[SolverShow.TIME] % SolverShow.PIVOT, 0)
+	near(fposmod(show.spin_at(SolverShow.MONEY, time) + 1e-5, TAU / 6.0), 0.0, 1e-4, "the money's on the plane's first axis")
+	near(fposmod(show.spin_at(SolverShow.TIME, time) - PI / 2.0 + 1e-5, TAU / 6.0), 0.0, 1e-4, "the time's on its second")
+	var before := show.spin[SolverShow.MONEY]
+	var nodes_before := show.spin[SolverShow.NODES]
+	show.update(SolverShow.TICK, time)
+	if show.open:
+		equal(show.spin[SolverShow.MONEY], before, "it does not turn in its plane while it is out")
+		check(show.spin[SolverShow.NODES] > nodes_before, "the nodes' ring goes on turning in the plane")
+	while time < SolverShow.SOLVE + 2.0 * SolverShow.TICK + 0.1:
+		show.update(0.05, time)
+		time += 0.05
+	check(not show.open, "shut a click after the solve at most")
+	check(show.closed > show.opened)
+	for ring in SolverShow.RINGS:
+		equal(show.tumble[ring] % SolverShow.FLAT, 0, "each plane back in a flat")
+		near(sin(show.tumble_at(ring, show.clicked + SolverShow.CLICK)), 0.0, 1e-5, "within a click: sharp")
+	var turned := show.spin.duplicate()
+	for step in 40:
+		show.update(0.05, time)
+		time += 0.05
+	check(show.spin[0] > turned[0] and show.spin[1] > turned[1] and show.spin[2] > turned[2], "at rest all three turn in the plane")
+	var first := [show.spin_at(0, time), show.spin_at(1, time), show.spin_at(2, time)]
+	show.update(SolverShow.TICK, time + SolverShow.TICK)
+	var later := time + SolverShow.TICK + SolverShow.CLICK
+	check(show.spin_at(SolverShow.NODES, later) > first[SolverShow.NODES] and show.spin_at(SolverShow.TIME, later) > first[SolverShow.TIME], "the innermost and the outermost one way")
+	check(show.spin_at(SolverShow.MONEY, later) < first[SolverShow.MONEY], "the one between them the other way")
+	show.observe(Fleet.parse(feed("b", false)).solver, time)
+	show.update(SolverShow.TICK, time)
+	check(show.open, "the next plan to land opens them again")
+
+
+func test_a_plan_that_changes_the_fleet_keeps_the_rings_open_and_a_bound_ring_stands_still() -> void:
+	var plan := feed("a")
+	plan["solver"]["horizon_secs"] = 60.0
+	plan["solver"]["other"] = {"objective": "time", "planned_per_hour": 0.0, "horizon_secs": 600.0, "types": []}
+	var show := SolverShow.new()
+	show.observe(Fleet.parse(plan).solver, 0.0)
+	var time := 0.0
+	while time < SolverShow.SOLVE * 4.0:
+		show.update(0.05, time)
+		time += 0.05
+	check(show.open, "open for as long as the plan changes the fleet")
+	check(absi(show.tumble[SolverShow.TIME]) > absi(show.tumble[SolverShow.MONEY]), "the ring of the quantity more in play turns faster")
+	var before := show.tumble.duplicate()
+	var spun := show.spin[SolverShow.NODES]
+	plan["solver"]["ceiling_binds"] = true
+	plan["solver"]["unplaced"] = 1
+	show.observe(Fleet.parse(plan).solver, time)
+	for step in 40:
+		show.update(0.05, time)
+		time += 0.05
+	equal(show.tumble[SolverShow.MONEY], before[SolverShow.MONEY], "the money's ring stands still while the spend ceiling binds")
+	check(show.tumble[SolverShow.TIME] != before[SolverShow.TIME], "the time's goes on")
+	equal(show.spin[SolverShow.NODES], spun, "the nodes' ring stands still while work has no node")
+	show.observe(Fleet.parse(feed("a", false)).solver, time)
+	while time < SolverShow.SOLVE * 4.0 + 2.0 + SolverShow.TICK * 2.0:
+		show.update(0.05, time)
+		time += 0.05
+	check(not show.open, "a plan that keeps the fleet shuts them")
+
+
+func test_the_view_draws_three_rings_out_of_the_plane_while_open_and_flat_on_a_still_screen() -> void:
+	var centre := World.server_position()
+	var world := World.new()
+	var show := SolverShow.new()
+	show.observe(Fleet.parse(feed("a")).solver, 0.0)
+	for frame in 30:
+		show.update(0.1, frame * 0.1)
+	world.time = 3.0
+	check(show.open)
+	var view := WorldView.new()
+	view._ready()
+	view.solver = show
+	var eye := centre + Vector3(0, 60, 104)
+	view.draw(world, eye)
+	var above := 0
+	var below := 0
+	var radii := {}
+	for stroke in strokes(view):
+		var from: Vector3 = stroke[0]
+		check(from.distance_to(centre) <= World.SUN_RADIUS * WorldView.SOLVER_RINGS[SolverShow.TIME] * WorldView.SOLVER_DIAL * 1.06 + 0.01, "every stroke within the dial's reach of the sun's centre")
+		above += 1 if from.y - centre.y > 0.5 else 0
+		below += 1 if from.y - centre.y < -0.5 else 0
+		for ring in SolverShow.RINGS:
+			if is_equal_approx(from.distance_to(centre), World.SUN_RADIUS * WorldView.SOLVER_RINGS[ring]):
+				radii[ring] = true
+	check(above > 0 and below > 0, "rings stand out of the plane, above it and under it")
+	equal(radii.size(), 3, "corners of three rings, each at its own radius")
+	near(WorldView.ring_lines(1.0), WorldView.SOLVER_RING_LINES, 1e-6, "from near a ring has its whole weight")
+	check(WorldView.ring_lines(3.0) < WorldView.ring_lines(1.0) and WorldView.ring_lines(50.0) >= WorldView.SOLVER_RING_LINES_FAR, "from far away its lines are thinner, never under the least")
+	view.set_screen_fx(0.0)
+	view.draw(world, eye)
+	for stroke in strokes(view):
+		near(stroke[0].y, centre.y, 1e-3, "a still screen: every stroke in the plane")
+		near(stroke[1].y, centre.y, 1e-3)
+	near(SolverShow.tilt_shown(1.3, 0.0), 0.0)
+	near(SolverShow.tilt_shown(1.3, 1.0), 1.3, 1e-6, "the whole turn at the usual effects")
+	near(SolverShow.tilt_shown(PI / 2.0, 0.5), PI / 4.0, 1e-6, "half the effects: a rocking to half a quarter turn")
+	near(SolverShow.tilt_shown(PI, 0.5), 0.0, 1e-6, "flat where the whole turn is flat")
+	near(WorldView.host_mesh(Transmission.SCREEN_FX), 1.0, 1e-6)
+	view.dial_facing = true
+	view.set_screen_fx(Transmission.SCREEN_FX)
+	view.draw(world, eye)
+	var normal := (eye - centre).normalized()
+	var out := 0
+	for stroke in strokes(view):
+		out += 1 if absf((stroke[0] - centre).dot(normal)) > 0.5 else 0
+	check(out > 0, "asked to face the eye, the rest plane does, and the rings still open about its axes")
+	view.free()
+
+
+func test_the_demo_shows_the_rings_at_rest_opening_for_a_solve_and_at_work() -> void:
+	var feed := DemoFeed.new(7)
+	var show := SolverShow.new()
+	var time := 0.0
+	var seen := {"rest": false, "solve": false, "work": false, "bound": false}
+	var stakes := 0
+	while time < 120.0:
+		feed.advance(0.1)
+		var solver := Solver.parse(feed._solver)
+		show.observe(solver, time)
+		show.update(0.1, time)
+		time += 0.1
+		if solver.known:
+			stakes += 1 if solver.time_at_stake() > 0.0 else 0
+		if not show.open and show.solves > 1:
+			seen["rest"] = true
+		elif show.open and not solver.rebalances():
+			seen["solve"] = true
+		elif show.open and solver.rebalances():
+			seen["work"] = true
+			if show.bound[SolverShow.MONEY]:
+				seen["bound"] = true
+	equal(seen, {"rest": true, "solve": true, "work": true, "bound": true}, "flat at rest, open for a solve that keeps the fleet, at work while a plan changes it, the money's ring bound by the ceiling")
+	check(stakes > 0, "the demo's plans carry their horizons")

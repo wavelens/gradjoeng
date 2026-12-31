@@ -31,7 +31,7 @@ var events_url := ""
 var flat := false
 ## How much the screen moves by itself (the lens's tears, wobble and grain, the camera's shake): 0 a still screen, 1 the strongest.
 var screen_fx := Transmission.SCREEN_FX
-## `--solver-dial`: the node planner's hexagons lie in the orbits' plane (`plane`) or face the viewer (`facing`).
+## `--solver-dial`: the rest plane of the node planner's three hexagons is the orbits' plane (`plane`) or faces the viewer (`facing`).
 var solver_dial := "plane"
 ## How many comets a flow sends (`--comets`, World.comets): COMETS unless given, and 1 (one
 ## comet per message, the short trail) with `--calm`.

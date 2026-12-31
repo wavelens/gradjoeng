@@ -105,6 +105,10 @@ var actual_per_hour := 0.0
 var planned_per_hour := 0.0
 var other_per_hour := -1.0
 var ceiling_binds := false
+## Seconds within which the plan finishes the work at hand, and the same of the plan under the
+## other objective (-1 in a feed that carries none).
+var horizon_secs := -1.0
+var other_horizon_secs := -1.0
 
 
 static func parse(document: Variant) -> Solver:
@@ -133,7 +137,11 @@ static func parse(document: Variant) -> Solver:
 	solver.actual_per_hour = _number(document.get("actual_per_hour"))
 	solver.planned_per_hour = _number(document.get("planned_per_hour"))
 	solver.ceiling_binds = document.get("ceiling_binds") is bool and document.get("ceiling_binds")
+	if document.has("horizon_secs"):
+		solver.horizon_secs = maxf(_number(document.get("horizon_secs")), 0.0)
 	var other: Variant = document.get("other")
+	if other is Dictionary and other.has("horizon_secs"):
+		solver.other_horizon_secs = maxf(_number(other.get("horizon_secs")), 0.0)
 	if other is Dictionary and other.has("planned_per_hour"):
 		solver.other_per_hour = _number(other.get("planned_per_hour"))
 		for row in _rows(other.get("types")):
@@ -249,6 +257,30 @@ func change() -> float:
 			planned += pool.planned_per_hour
 	var most := maxf(actual, planned)
 	return clampf(absf(actual - planned) / most, 0.0, 1.0) if most > 0.0 else 0.0
+
+
+## How much of the fleet the plan moves (0 none, 1 all of it): the nodes it adds and releases
+## against the nodes there are and the ones it adds, the pools of hosts included.
+func moved() -> float:
+	var changed := adds() + releases()
+	var there := adds()
+	for type in types:
+		there += type.existing
+	for pool in pools:
+		if pool.of_hosts():
+			changed += pool.add + pool.release
+			there += pool.nodes_now + pool.add
+	return clampf(float(changed) / there, 0.0, 1.0) if there > 0 else 0.0
+
+
+## How much time is at stake between the two objectives (0 none: both plans are done in the
+## same time; towards 1 the shorter the one's horizon is against the other's); -1 in a feed
+## without both horizons.
+func time_at_stake() -> float:
+	if horizon_secs < 0.0 or other_horizon_secs < 0.0:
+		return -1.0
+	var longest := maxf(horizon_secs, other_horizon_secs)
+	return clampf(absf(horizon_secs - other_horizon_secs) / longest, 0.0, 1.0) if longest > 0.0 else 0.0
 
 
 ## How far the plans under the two objectives stand apart (0 the same plan, 1 nothing shared):

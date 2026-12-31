@@ -56,7 +56,7 @@ const VM_DARK := Color("2a2f45")
 const LINK := Color("161e37")
 const ATMOSPHERE := Color("4d8cff")
 const LINK_PACKET := Color("78c8ff")
-## The node planner's lattice and the sun's two rings, a node its plan adds, and one it releases.
+## The node planner's lattice and the sun's rings, a node its plan adds, and one it releases.
 const SOLVER := Color("b98cff")
 const SOLVER_ADD := Color("5dffb4")
 const SOLVER_RELEASE := Color("ffa63d")

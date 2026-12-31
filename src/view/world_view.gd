@@ -778,8 +778,11 @@ func _federation(world: World) -> void:
 
 
 ## The node planner (SolverShow), drawn with light only (the ribbons and the glows; no words).
-## Its home is the sun: two hexagons centred on it in the orbits' plane, one for each objective's plan, turning against
-## each other in clicks past a dial of index marks, the second standing off by how far the two plans stand apart (see _solver_machine
+## Its home is the sun: three hexagons centred on it, one for each quantity a plan trades against
+## the others (the money, the time, the nodes: see SOLVER_RINGS). At rest they lie in the orbits'
+## plane one inside the other and turn against each other in clicks past a dial of index marks;
+## while a solve is under way or the plan changes the fleet they open like the rings of a gimbal,
+## each turning about its own axis (see _solver_machine
 ## for what shows between solves). Its lattice joins the planned workers: a spoke from the sun to
 ## each, each to its neighbour and to the one after. At rest the lattice is barely there; a solve
 ## runs over it from the sun outward (the spokes lighting along their length, then the lattice)
@@ -792,22 +795,61 @@ func _federation(world: World) -> void:
 ## adds nothing), and the sun to every ghost no released worker feeds. Nothing in
 ## the flat view or the tree.
 const SOLVER_HEX := [1.7, 2.05]
-## The planner's home: its two rings are centred on the sun in the plane the bodies orbit in
-## (dial_frame), the sun in the middle of them like a hub in a gear, parallel with the system
-## and with each other from every camera; with `dial_facing` they face the eye instead. They are SOLVER_RINGS sun radii
-## wide (outside the sun's disc, and with the dial nearer the sun than the evaluations' first
-## lane, World.EVAL_ORBIT, by a clear gap), in SOLVER_RING_TONES (the inner, the outer),
-## SOLVER_RING_LINES lines thick. The second ring stands off the first by up to SOLVER_APART of
-## its radius, by how far the two plans stand apart: it grows in its plane, it never tips.
-const SOLVER_APART := 0.05
-## Whether the planner's home faces the eye instead of lying in the orbits' plane (`--solver-dial`).
+## The planner's home: three rings centred on the sun, the sun in the middle of them like a hub
+## in a gear, SOLVER_RINGS sun radii wide (outside the sun's disc, each inside the next with its
+## corners at the next one's flats, where the slots are, and with the dial nearer the sun than the evaluations' first lane, World.EVAL_ORBIT, by
+## a clear gap), in SOLVER_RING_TONES, SOLVER_RING_LINES lines thick. They are the three
+## quantities the planner trades against each other, listed as SolverShow.MONEY, TIME, NODES:
+## the money the nodes cost an hour, the time within which the work at hand is done, and the
+## nodes. The nodes' ring is the innermost (it never leaves the plane), the money's is round it
+## and the time's is the outermost. Each is a hexagon of sides open in the middle (a slot between two short teeth), a
+## pin at each corner and a thin broken trace inside its sides; the nodes' ring has two traces,
+## for the two measures the work is packed into a node by (its CPU time and its memory time).
+## The ring of the quantity the plan minimises (its objective) is the heavier, with longer pins;
+## a ring whose quantity is bound (the spend ceiling for the money, work no node takes for the
+## nodes) stands still in the bound's amber.
+##
+## Their rest plane is the plane the bodies orbit in (dial_frame), parallel with the system from
+## every camera; with `dial_facing` it is the plane that faces the eye instead. At rest all
+## three lie in it and turn in it in clicks, each against the next. While the planner solves or
+## its plan changes the fleet they open (SolverShow.open): the nodes' ring stays in the rest
+## plane, where the nodes are, and goes on turning about the plane's axis; the money's ring
+## turns about the plane's first axis and the time's about its second (ring_frame), each with a
+## corner on its axis, in clicks, so the three sweep through each other round the sun about
+## three axes square to each other. The axes are the rest plane's: nothing follows the camera.
+## How far the rings leave the plane follows the screen's effects (host_mesh: whole at the
+## usual effects, a rocking under them, flat with `--calm`, where they turn as at rest).
+## The time's ring stands off by up to SOLVER_APART of its radius, by how far the plans under
+## the two objectives stand apart: it grows in its own plane.
+const SOLVER_APART := 0.04
+## Whether the planner's rest plane faces the eye instead of lying in the orbits' plane (`--solver-dial`).
 var dial_facing := false
-const SOLVER_RINGS := [1.3, 1.62]
-const SOLVER_RING_TONES := [Color("a05bff"), Color("1fd0ff")]
-const SOLVER_RING_LINES := 2.2
+const SOLVER_RINGS := [1.48, 1.68, 1.3]
+const SOLVER_RING_TONES := [Color("a05bff"), Color("1fd0ff"), Color("ff4fb8")]
+const SOLVER_RING_LINES := 1.9
+## From far away, where a line is as wide as the least a line may be on the screen
+## (solver_line), three rings of that weight would be one band: a ring's lines are thinner by
+## how much wider than SOLVER_LINE a line is drawn there, SOLVER_RING_LINES_FAR at the least,
+## and beyond SOLVER_FINE times SOLVER_LINE the teeth and the traces are left out (a plain
+## hexagon with its slots and pins is what can be read at that size).
+const SOLVER_RING_LINES_FAR := 1.0
+const SOLVER_FINE := 2.0
+## The dial of index marks, outside the outermost ring by this much of its radius; and the
+## spend ceiling's ring outside the dial.
+const SOLVER_DIAL := 1.07
+const SOLVER_CEILING := 1.09
+## A ring's parts against its radius: the slot in the middle of a side (shares of the side), the
+## teeth at the slot's ends (inward), the pin at a corner (from, to; the heavier ring's), and
+## the traces inside the sides (their radius; the shares of a side each of the two dashes spans).
+const SOLVER_SLOT := [0.43, 0.57]
+const SOLVER_TOOTH := 0.035
+const SOLVER_PIN := [0.95, 1.07]
+const SOLVER_PIN_DRIVEN := [0.92, 1.1]
+const SOLVER_TRACES := [0.945, 0.9]
+const SOLVER_TRACE_DASHES := [[0.14, 0.36], [0.64, 0.86]]
 const SOLVER_TURN := 0.1
 const SOLVER_REST := 0.2
-## How strong the sun's two rings show at rest.
+## How strong the sun's rings show at rest.
 const SOLVER_HOME := 1.0
 ## The least width of the planner's lines on the screen (pixels of a 720-line frame), and what a
 ## pixel of that frame spans a unit away from the eye (the camera's 38 degrees).
@@ -857,34 +899,37 @@ func _solver(world: World) -> void:
 	var strength := solver.strength() if SOLVER_FLASH else 0.0
 	var tone := Palette.SOLVER if solver.exact else Palette.SOLVER.lerp(Palette.SOLVER_RELEASE, 0.45)
 	var breath := 0.85 + 0.15 * sin(now * 0.9)
-	# the two objectives' plans: two rings turning against each other in clicks, the second standing off by their distance, both in the dial's plane
+	# the three quantities' rings: in the rest plane at rest, each about its own axis while the planner works
 	var core := minf(SOLVER_HOME * breath + solver.flash(now, 0.0) * strength * 0.4, 1.0)
-	var turn := solver.turn(now)
 	var lean := solver.lean_at(now)
 	var k := _solver_line / SOLVER_LINE
 	_solver_line = solver_line(maxf(eye.distance_to(centre) - World.SUN_RADIUS * 1.1, 1.0))
-	var dial: float = World.SUN_RADIUS * SOLVER_RINGS[1] * 1.08
+	var dial: float = World.SUN_RADIUS * SOLVER_RINGS[SolverShow.TIME] * SOLVER_DIAL
 	var face := dial_frame(centre, eye, dial_facing)
 	var apart := 1.0 + SOLVER_APART * clampf(lean / SolverShow.LEAN, 0.0, 1.0)
+	var sweep := host_mesh(_screen_fx)
+	var blink := 1.0 if fposmod(now, 0.5) < 0.3 else 0.3
 	hub.material_override.set_shader_parameter("exposure", SHOW_EXPOSURE)
 	for pass_ in 2:  # a dark stroke under each line, then the line: it reads over the white a busy sun adds up to
-		for index in SOLVER_RINGS.size():
-			var radius: float = World.SUN_RADIUS * SOLVER_RINGS[index] * (apart if index == 1 else 1.0)
-			var phase := turn if index == 0 else -turn + PI / 6.0
-			var ring_tone: Color = SOLVER_RING_TONES[index]
+		for ring in SolverShow.RINGS:
+			var radius: float = World.SUN_RADIUS * SOLVER_RINGS[ring] * (apart if ring == SolverShow.TIME else 1.0)
+			var plane := ring_frame(face, ring, SolverShow.tilt_shown(solver.tumble_at(ring, now), sweep))
+			var phase := solver.spin_at(ring, now) if sweep > 0.0 else ring_turn(ring, solver.turn(now))
+			var ring_tone: Color = SOLVER_RING_TONES[ring]
 			var shown := (ring_tone if solver.exact else ring_tone.lerp(Palette.SOLVER_RELEASE, 0.45)).srgb_to_linear()
-			var color := Color(0.0, 0.0, 0.0, 0.75 * level) if pass_ == 0 else Color(shown.r, shown.g, shown.b, level)
-			var lines := 2.0 if pass_ == 0 else 1.0
-			for side in 6:
-				var a := phase + side * TAU / 6.0
-				var b := phase + (side + 1) * TAU / 6.0
-				_hub_segment(home_point(centre, a, radius, face), home_point(centre, b, radius, face), color, SOLVER_RING_LINES * lines)
-				_hub_segment(home_point(centre, a, radius * 0.94, face), home_point(centre, a, radius * 1.1, face), color, SOLVER_RING_LINES * lines * 1.5)  # a pin at each corner: the turn is read by them
-		# the index marks the rings click past: one per click of the turn, every fourth longer, the ones under the first ring's pins lit
+			var light := level
+			if solver.bound[ring]:
+				shown = Palette.SOLVER_RELEASE.srgb_to_linear()
+				light = level * blink
+			var color := Color(0.0, 0.0, 0.0, 0.75 * level) if pass_ == 0 else Color(shown.r, shown.g, shown.b, light)
+			var lines := (2.0 if pass_ == 0 else 1.0) * (1.35 if ring == solver.driven else 1.0)
+			_solver_ring(centre, plane, radius, phase, color, ring_lines(k) * lines, SOLVER_PIN_DRIVEN if ring == solver.driven else SOLVER_PIN, 2 if ring == SolverShow.NODES else 1, k <= SOLVER_FINE, pass_ == 1)
+		# the index marks the rings click past: one per click of the turn, every fourth longer, the ones at the pins of the outermost ring lit
 		var marks := Palette.SOLVER_WIRE.srgb_to_linear()
+		var lugs := solver.spin[SolverShow.TIME] if sweep > 0.0 else solver.clicks
 		for index in SolverShow.CLICKS:
 			var a := index * TAU / SolverShow.CLICKS
-			var at_lug := posmod(solver.clicks - index, SolverShow.CLICKS / 6) == 0
+			var at_lug := posmod(index - 2 - lugs, SolverShow.CLICKS / 6) == 0
 			var mark := Color(0.0, 0.0, 0.0, 0.6 * level) if pass_ == 0 else Color(marks.r, marks.g, marks.b, level * (1.0 if at_lug else 0.5))
 			_hub_segment(home_point(centre, a, dial, face), home_point(centre, a, dial * (1.06 if index % 4 == 0 else 1.03), face), mark, 2.6 if pass_ == 0 else 1.3)
 	var wire := Palette.SOLVER_WIRE
@@ -892,7 +937,7 @@ func _solver(world: World) -> void:
 	if solver.ceiling:
 		var bound := _ink(Palette.SOLVER_RELEASE, level * (1.0 if fposmod(now, 0.5) < 0.3 else 0.3))
 		for index in range(0, 48, 2):
-			_solver_segment(home_point(centre, index * TAU / 48.0, dial * 1.12, face), home_point(centre, (index + 1) * TAU / 48.0, dial * 1.12, face), bound, bound, _solver_line * 1.6)
+			_solver_segment(home_point(centre, index * TAU / 48.0, dial * SOLVER_CEILING, face), home_point(centre, (index + 1) * TAU / 48.0, dial * SOLVER_CEILING, face), bound, bound, _solver_line * 1.6)
 	# (a solve has no wave over the plane: the plane is crowded enough)
 	# the lattice
 	var vertices := []
@@ -1283,9 +1328,10 @@ static func packet_slot(frame: Dictionary, at: Vector3, index: int) -> Vector3:
 
 
 ## The plane the planner's home is drawn in ({right, up, normal}), through `centre`, the sun's.
-## It is the plane the bodies orbit in: the rings, the dial's marks and the ceiling's ring are
-## one flat figure parallel with the system, turning about the system's axis, and seen on edge
-## from a camera in that plane. With `facing` (`--solver-dial facing`) it is the plane square
+## It is the plane the bodies orbit in: the rings at rest, the dial's marks and the ceiling's
+## ring are one flat figure parallel with the system, turning about the system's axis, and seen
+## on edge from a camera in that plane (the rings leave it about its axes while the planner
+## works, ring_frame). With `facing` (`--solver-dial facing`) it is the plane square
 ## to the line from `from_eye` to the sun instead, so the figure faces the eye wherever the
 ## camera stands; `right` is level then (the screen's right for a camera that does not roll),
 ## and for an eye straight above or below the sun it is the world's.
@@ -1297,6 +1343,68 @@ static func dial_frame(centre: Vector3, from_eye: Vector3, facing: bool = false)
 	var right := Vector3.UP.cross(normal)
 	right = right.normalized() if right.length() > 0.001 else Vector3.RIGHT
 	return {"right": right, "up": normal.cross(right).normalized(), "normal": normal}
+
+
+## The plane a ring of the planner's lies in ({right, up, normal}) when it is turned `tilt`
+## (radians) about its axis out of the rest plane `face` (dial_frame). The axes are the rest
+## plane's own and square to each other: the money's ring turns about its `right`, the time's
+## about its `up`, and the nodes' ring stays in it (it turns about the plane's normal, in the
+## plane). With no tilt, and at every half turn, it is the rest plane.
+static func ring_frame(face: Dictionary, ring: int, tilt: float) -> Dictionary:
+	var right: Vector3 = face["right"]
+	var up: Vector3 = face["up"]
+	var normal: Vector3 = face["normal"]
+	if ring == SolverShow.MONEY:
+		return {"right": right, "up": up * cos(tilt) + normal * sin(tilt), "normal": normal * cos(tilt) - up * sin(tilt)}
+	if ring == SolverShow.TIME:
+		return {"right": right * cos(tilt) - normal * sin(tilt), "up": up, "normal": normal * cos(tilt) + right * sin(tilt)}
+	return {"right": right, "up": up, "normal": normal}
+
+
+## The axis a ring of the planner's turns about while the rings are open, in the rest plane's
+## frame `face`: three axes square to each other.
+static func ring_axis(face: Dictionary, ring: int) -> Vector3:
+	return face["right"] if ring == SolverShow.MONEY else face["up"] if ring == SolverShow.TIME else face["normal"]
+
+
+## A ring's turn in the plane where nothing leaves it (a still screen), from the machine's own
+## turn: each ring against the next (SolverShow.spin_at).
+static func ring_turn(ring: int, turn: float) -> float:
+	return -turn if ring == SolverShow.MONEY else turn + PI / 6.0 if ring == SolverShow.TIME else turn
+
+
+## How many lines wide a ring of the planner's is where a line is drawn `k` times SOLVER_LINE
+## wide (1 from near, more from far away): SOLVER_RING_LINES from near, fewer from far.
+static func ring_lines(k: float) -> float:
+	return clampf(SOLVER_RING_LINES / maxf(k, 1.0) * 1.5, SOLVER_RING_LINES_FAR, SOLVER_RING_LINES)
+
+
+## One ring of the planner's in `plane` (ring_frame), `radius` wide, its first corner at `phase`:
+## six sides open in the middle, a pin at each corner (`pin`: from, to, in radii) and, with
+## `fine`, two teeth at each slot and `traces` thin broken traces inside the sides (the traces
+## are left out of the dark stroke under the ring, `lit` false).
+func _solver_ring(centre: Vector3, plane: Dictionary, radius: float, phase: float, color: Color, lines: float, pin: Array, traces: int, fine: bool, lit: bool) -> void:
+	for side in 6:
+		var a := phase + side * TAU / 6.0
+		var from := home_point(centre, a, radius, plane)
+		var to := home_point(centre, a + TAU / 6.0, radius, plane)
+		var inward := (centre - from.lerp(to, 0.5)).normalized() * radius * SOLVER_TOOTH
+		var slot_from := from.lerp(to, SOLVER_SLOT[0])
+		var slot_to := from.lerp(to, SOLVER_SLOT[1])
+		_hub_segment(from, slot_from, color, lines)
+		_hub_segment(slot_to, to, color, lines)
+		if fine:
+			_hub_segment(slot_from, slot_from + inward, color, lines)
+			_hub_segment(slot_to, slot_to + inward, color, lines)
+		_hub_segment(home_point(centre, a, radius * pin[0], plane), home_point(centre, a, radius * pin[1], plane), color, lines * 1.5)  # a pin at each corner: the turn is read by them
+		if not fine or not lit:
+			continue
+		var thin := Color(color.r, color.g, color.b, color.a * 0.6)
+		for trace in traces:
+			var inner_from := home_point(centre, a, radius * SOLVER_TRACES[trace], plane)
+			var inner_to := home_point(centre, a + TAU / 6.0, radius * SOLVER_TRACES[trace], plane)
+			for dash in SOLVER_TRACE_DASHES:
+				_hub_segment(inner_from.lerp(inner_to, dash[0]), inner_from.lerp(inner_to, dash[1]), thin, lines * 0.55)
 
 
 ## A point of the planner's home: at `angle` round the sun's centre and `radius` from it in the
