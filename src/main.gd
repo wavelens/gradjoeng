@@ -171,6 +171,8 @@ var settings_path := Settings.PATH
 ## The options on the running console: the settings file, the settings panel (`s`) and what
 ## puts a change of an option on the console without a restart (SettingsLive).
 var settings: SettingsLive
+## The music behind the console (`--music-dir`), with its button in the chrome; `z` and `n`.
+var music: Music
 var _tree_tick := 0
 var _tree_placed := {}
 ## Whether the feeds are shown (`g` folds them away or brings them back, in either view); they
@@ -299,6 +301,12 @@ func _ready() -> void:
 	moon_overlay.shields.append(controls_panel)
 	moon_overlay.shields.append(controls_panel.tab)
 	moon_overlay.shields.append(controls_panel.handle)
+	music = Music.new()
+	add_child(music)
+	music.button.beside = controls_panel.tab
+	hud.add_child(music.button)
+	moon_overlay.shields.append(music.button)
+	music.open(options.music_dir, settings_path)
 	hud.add_child(ship_box)
 	queue_panel = QueuePanel.new()
 	queue_panel.closed.connect(func() -> void: hud.flash("w: queue closed"))
@@ -817,6 +825,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			settings.toggle_fullscreen()
 		KEY_S:
 			settings.toggle()
+		KEY_Z:
+			music.toggle()
+			hud.flash("z: " + music.describe())
+		KEY_N:
+			music.next()
+			hud.flash("n: " + music.describe())
 		KEY_Q:
 			get_tree().quit()
 

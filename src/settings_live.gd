@@ -126,6 +126,13 @@ func _follow() -> void:
 		desk.options["flat"] = main.flat
 		if desk.enabled:
 			desk.saved_options["flat"] = main.flat
+	if main.music:
+		# and so is what the music's button and keys changed (Music remembers it itself)
+		for pair in [[MusicMemory.PLAYING, main.music.playing], [MusicMemory.VOLUME, main.music.volume_db]]:
+			if desk.value(pair[0]) != pair[1]:
+				desk.options[pair[0]] = pair[1]
+				if desk.enabled:
+					desk.saved_options[pair[0]] = pair[1]
 
 
 func _on_changed(key: String) -> void:
@@ -271,6 +278,17 @@ func toggle_fullscreen() -> void:
 	if back == "":
 		back = str(desk.saved_options.get("window_mode", OptionTable.row("window_mode")["default"]))
 	desk.put("window_mode", back if back != "fullscreen" else str(OptionTable.row("window_mode")["default"]))
+
+
+## The music: its directory (another one starts from its first track), whether it plays, how loud.
+func apply_music() -> void:
+	var music: Music = main.music
+	if music == null:
+		return
+	if music.directory != desk.value("music_dir"):
+		music.set_music_dir(desk.value("music_dir"))
+	music.set_playing(desk.value(MusicMemory.PLAYING))
+	music.set_volume(desk.value(MusicMemory.VOLUME))
 
 
 ## `--splash` is a start of its own (the startup screen alone, nothing built): it is not in the

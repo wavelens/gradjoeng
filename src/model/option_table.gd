@@ -122,6 +122,9 @@ static func _build() -> void:
 	_add("size", "--size", TEXT, "1280x800", GLOBAL, "console", "size", "window", {"suggest": ["1280x800", "1600x900", "1920x1080", "2560x1440"], "form": "^[1-9][0-9]*x[1-9][0-9]*$"})
 	_add("banner", "--banner", BOOL, false, GLOBAL, "console", "banner", "banner", {"with": "banner_dect"})
 	_add("banner_dect", "", TEXT, "", GLOBAL, "console", "banner dect", "banner")
+	_add("music_dir", "--music-dir", DIRECTORY, "", GLOBAL, "console", "music dir", "music")
+	_add(MusicMemory.PLAYING, "", BOOL, true, GLOBAL, "console", "music plays", "music")
+	_add(MusicMemory.VOLUME, "", NUMBER, Music.VOLUME, GLOBAL, "console", "music dB", "music", {"low": Music.QUIETEST, "high": Music.LOUDEST, "step": Music.STEP})
 
 	_add("splash", "--splash", BOOL, false, GLOBAL, "source", "splash", "splash", {"with": "splash_note", "kept": false, "shown": false})
 	_add("splash_note", "", TEXT, "", GLOBAL, "source", "splash line", "splash", {"kept": false, "shown": false})

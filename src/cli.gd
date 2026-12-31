@@ -5,7 +5,7 @@
 class_name Cli
 extends RefCounted
 
-const USAGE := "usage: gradjoeng (--file FILE | --url URL | --demo [federation] [--demo-seed N] [--demo-speed SPEED] | --splash [TEXT]) [--token-file FILE | --token TOKEN] [--hide-private-names] [--dispatch-key-file FILE] [--operator NAME] [--screen-fx 0..1 | --calm] [--solver-dial plane|facing] [--font-width narrow|regular] [--font-dir DIR] [--comets N] [--sky classic|indigo|violet|teal|ember|amber|emerald|silver|plain] [--sky-color RRGGBB] [--sky-accent RRGGBB] [--sky-hue -1..1] [--sky-nebula 0..2] [--sky-band 0..2] [--sky-stars 0..2] [--sky-star-light 0..2] [--sky-twinkle 0..1] [--view-only] [--poll SECONDS] [--fleet-url URL] [--fleet-poll SECONDS] [--control-url URL] [--control-poll SECONDS] [--events-url URL] [--url URL [--token-file FILE | --token TOKEN] [...]]... [--speed SPEED] [--size WIDTHxHEIGHT] [--banner DECT] [--window windowed|maximized|fullscreen | --fullscreen] [--flat|--tree] [--no-saved-settings] [--print-settings] [--settings-file FILE]"
+const USAGE := "usage: gradjoeng (--file FILE | --url URL | --demo [federation] [--demo-seed N] [--demo-speed SPEED] | --splash [TEXT]) [--token-file FILE | --token TOKEN] [--hide-private-names] [--dispatch-key-file FILE] [--operator NAME] [--screen-fx 0..1 | --calm] [--solver-dial plane|facing] [--font-width narrow|regular] [--font-dir DIR] [--music-dir DIR] [--comets N] [--sky classic|indigo|violet|teal|ember|amber|emerald|silver|plain] [--sky-color RRGGBB] [--sky-accent RRGGBB] [--sky-hue -1..1] [--sky-nebula 0..2] [--sky-band 0..2] [--sky-stars 0..2] [--sky-star-light 0..2] [--sky-twinkle 0..1] [--view-only] [--poll SECONDS] [--fleet-url URL] [--fleet-poll SECONDS] [--control-url URL] [--control-poll SECONDS] [--events-url URL] [--url URL [--token-file FILE | --token TOKEN] [...]]... [--speed SPEED] [--size WIDTHxHEIGHT] [--banner DECT] [--window windowed|maximized|fullscreen | --fullscreen] [--flat|--tree] [--no-saved-settings] [--print-settings] [--settings-file FILE]"
 ## The feeds a bridge serves beside the Gradient API, under the one `--url`, unless given on their own.
 const FLEET_PATH := "/fleet"
 const CONTROL_PATH := "/control"
@@ -44,6 +44,8 @@ var solver_dial := "plane"
 var font_width := "narrow"
 ## `--font-dir`: the operator's own directory of font files (see Fonts.OWN_FACES).
 var font_dir := ""
+## `--music-dir`: the operator's own directory of audio files, played behind the console (Music).
+var music_dir := ""
 ## How many comets a flow sends (`--comets`, World.comets): COMETS unless given, and 1 (one
 ## comet per message, the short trail) with `--calm`.
 const COMETS := 4.0
@@ -315,6 +317,8 @@ func _assign(flag: String, value: String, pair: Connection) -> void:
 			screen_fx = scale
 		"--font-dir":
 			font_dir = value
+		"--music-dir":
+			music_dir = value
 		"--font-width":
 			if value not in Fonts.WIDTHS:
 				error = "--font-width needs narrow or regular"

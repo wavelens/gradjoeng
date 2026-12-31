@@ -202,6 +202,10 @@ static func rows(clock: String, fleet: Fleet, world: World, transmission: Transm
 const KEYS_HINT := "keys: c controls · l list · f tree · g log (tree) · b fleet · m moons · p planner · $ costs · , . systems · space pause · esc closes · q quit"
 const FLEET_KEYS := "b fleet · m moons · p planner · "
 const CONTROLS_KEYS := "c controls · "
+## The music's keys, named before the pause's while there is music (`music`, set by the console).
+const MUSIC_KEYS := "z music · n next track · "
+const MUSIC_BEFORE := "space pause"
+static var music := false
 ## What a moon and a link mean; said only while a fleet feed shows them.
 const MOON_LEGEND := "moon = fleet host (size cpus, lit building, phase allocated share, dark drained, cracked down, mote = running job) · link = evaluation building on that host"
 const BARE_LEGEND := "dot = build (orbiting its evaluation) · comet = traffic"
@@ -214,6 +218,8 @@ static func keys_hint(feed_shown: bool = true, controls_shown: bool = true) -> S
 		text = text.replace(FLEET_KEYS, "")
 	if not controls_shown:
 		text = text.replace(CONTROLS_KEYS, "")
+	if music:
+		text = text.replace(MUSIC_BEFORE, MUSIC_KEYS + MUSIC_BEFORE)
 	return text
 ## What the legend says first while the tree view is on.
 const FLAT_LEGEND := "tree view: every body in its row, f returns"

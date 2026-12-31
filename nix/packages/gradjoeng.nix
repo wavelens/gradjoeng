@@ -19,6 +19,9 @@
   # A directory of the operator's own font files for `--font` (a path as a string: it is
   # named to the binary, not copied into the store, and nothing of it is in this repository).
   extraFontDir ? null,
+  # A directory of the operator's own audio files for `--music-dir` (a path as a string: it is
+  # named to the binary, not copied into the store, and nothing of it is in this repository).
+  musicDir ? null,
   release ? false,
 }:
 
@@ -34,6 +37,7 @@ let
     [ "--add-flags" (if release then ''"--"'' else ''"--main-pack $out/share/gradjoeng/gradjoeng.pck --"'') ]
     ++ [ "--set-default" "GRADJOENG_FONT_DIR" fontDir ]
     ++ lib.optionals (extraFontDir != null) [ "--set-default" "GRADJOENG_EXTRA_FONT_DIR" (toString extraFontDir) ]
+    ++ lib.optionals (musicDir != null) [ "--set-default" "GRADJOENG_MUSIC_DIR" (toString musicDir) ]
     ++ lib.optionals (!isDarwin) [ "--set-default" "FONTCONFIG_FILE" "${fontsConf}" ]
   );
 in
