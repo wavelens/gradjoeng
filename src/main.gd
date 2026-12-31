@@ -852,7 +852,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			if not solver_console.wanted:
 				hud.flash("p: planner console off (its lines go to the log)")
 			elif system.solver_console.solver == null:
-				hud.flash("p: planner console on, but this system's feed carries no plan")
+				hud.flash("p: planner console on · this system's feed carries no plan" if system.feed.shown() else "p: planner console on · this system has no fleet feed")
 			else:
 				hud.flash("p: planner console")
 		KEY_M:

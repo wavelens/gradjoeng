@@ -27,6 +27,10 @@ const BEZEL := 5.0
 const COLUMNS := 4
 ## A label's chip in the strip.
 const CHIP := Vector2(27.0, 12.0)
+## The width of the planner's mark at the head of the unlit strip, and what the pointer over
+## that strip is told.
+const ABSENT_MARK := 14.0
+const ABSENT_HINT := "no planner: this system's feed carries no plan"
 ## The least scale of the window (its pixels per pixel of the HUD's, which lays out 1152 wide
 ## however small the window is) at which the block shows: under it the screens' figures are
 ## too small to read and the block gives way to the strip.
@@ -66,6 +70,9 @@ const GRID_COLUMNS := [4, 9]
 const GRID_ZOOM := 3.0
 const INK := Color("d0f0f9")
 const DARK := Color(0.035, 0.04, 0.06)
+## How strong the ink of the struck-out mark on the unlit strip is, and its labels'.
+const ABSENT_INK := 0.55
+const ABSENT_LABEL := 0.32
 const BEZEL_FILL := Color(0.02, 0.02, 0.06, 0.9)
 const BEZEL_EDGE := Color(0.78, 0.74, 1.0, 0.35)
 const WARN := Color("c9780a")
@@ -90,8 +97,11 @@ enum {HIDDEN, STRIP, FULL}
 ## plan's pages show at once and nothing flashes.
 var console: SolverConsole = null
 var clock := 0.0
-## Whether the key has the console on (it shows when there is also a plan and room).
+## Whether the key has the console on (it shows when there is also a plan and room; a system
+## whose feed carries no plan shows the unlit strip in its place).
 var wanted := true
+## Whether what shows is the unlit strip of a system without a plan.
+var absent := false
 var _mode := HIDDEN
 ## The window's pixels per pixel of the console's (place): what is drawn in strokes is put on
 ## the window's own pixels with it (_px, _stroke), so a stroke is crisp at any window size.
@@ -138,7 +148,7 @@ func _init() -> void:
 
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-		if not event.pressed:
+		if not event.pressed and not absent:
 			pressed.emit()  # on the release, so the whole click is the console's: a grid that closed on the press would leave its release to the view under it
 		accept_event()
 
@@ -152,6 +162,18 @@ static func full_size() -> Vector2:
 static func strip_size() -> Vector2:
 	var count := SolverConsole.LABELS.size()
 	return Vector2(count * CHIP.x + (count - 1) * 2.0 + 2.0 * 3.0, CHIP.y + 2.0 * 3.0)
+
+
+## The strip of a system whose feed carries no plan: the planner's mark struck out, then the
+## eight labels unlit.
+static func absent_size() -> Vector2:
+	return strip_size() + Vector2(ABSENT_MARK + 2.0, 0.0)
+
+
+## Whether the unlit strip shows: the console is on, there is a system with a feed in sight,
+## its feed carries no plan, and there is `room` for the strip.
+static func absent_for(room: float, on: bool, system: bool, known: bool) -> bool:
+	return on and system and not known and room >= absent_size().x + 2.0 * MARGIN
 
 
 ## What shows in a window drawn at `scale` with `room` of its width (the HUD's pixels) free
@@ -194,7 +216,26 @@ func place(window: Vector2, scale: float, top: float, right_inset: float, left_i
 			_shown = drawn
 			queue_redraw()
 		return
-	_mode = mode_for(scale, window.x - right_inset - left_inset, wanted, console != null and console.solver != null)
+	var known := console != null and console.solver != null
+	var was_absent := absent
+	absent = absent_for(window.x - right_inset - left_inset, wanted, console != null, known)
+	if absent != was_absent:
+		_shown = ""
+		tooltip_text = ABSENT_HINT if absent else ""
+	if absent:
+		# no plan in this system's feed: the labels stand unlit under the planner's struck-out
+		# mark, so a console that is on never just goes missing from one system to the next
+		_mode = STRIP
+		visible = true
+		position = (Vector2(window.x - right_inset - MARGIN - absent_size().x, top) * _scale).round() / _scale
+		size = absent_size()
+		var unlit := "absent|%s|%s" % [position, size]
+		if unlit != _shown:
+			_shown = unlit
+			_revision = ""
+			queue_redraw()
+		return
+	_mode = mode_for(scale, window.x - right_inset - left_inset, wanted, known)
 	if _mode == FULL and right_inset > 0.0:
 		_mode = STRIP  # beside an open controls panel the block would stand over the middle of the view
 	visible = _mode != HIDDEN
@@ -287,6 +328,9 @@ func _draw() -> void:
 	if grid:
 		_draw_grid()
 		return
+	if absent:
+		_draw_absent()
+		return
 	draw_rect(Rect2(Vector2.ZERO, size), BEZEL_FILL)
 	draw_rect(Rect2(Vector2(0.5, 0.5), size - Vector2.ONE), BEZEL_EDGE, false, 1.0)
 	for index in _screens.size():
@@ -311,6 +355,31 @@ func _draw() -> void:
 			if not now["changed"].is_empty():
 				_mark(Rect2(chip.position + Vector2(3.0, 0.0), chip.size - Vector2(6.0, 2.0)), ink, MARK_MOST)
 			continue
+
+
+## The unlit strip: the planner's hexagon with a stroke through it, then every label dim on
+## a dark chip, as a screen without a page is.
+func _draw_absent() -> void:
+	draw_rect(Rect2(Vector2.ZERO, size), BEZEL_FILL)
+	draw_rect(Rect2(Vector2(0.5, 0.5), size - Vector2.ONE), Color(BEZEL_EDGE, BEZEL_EDGE.a * 0.6), false, 1.0)
+	var ink := Color(INK, ABSENT_INK)
+	var centre := Vector2(3.0 + ABSENT_MARK / 2.0, size.y / 2.0)
+	var corners := absent_mark(centre, CHIP.y / 2.0 - 0.5)
+	draw_polyline(corners, ink, stroke())
+	draw_line(_px(centre + Vector2(-CHIP.y / 2.0 - 0.5, CHIP.y / 2.0)), _px(centre + Vector2(CHIP.y / 2.0 + 0.5, -CHIP.y / 2.0)), ink, stroke())
+	var labels := SolverConsole.LABELS
+	for index in labels.size():
+		var chip := Rect2(Vector2(3.0 + ABSENT_MARK + 2.0 + index * (CHIP.x + 2.0), 3.0), CHIP)
+		draw_rect(chip, DARK)
+		_text(labels[index], chip.position + Vector2(0.0, 9.5), chip.size.x, Color(INK, ABSENT_LABEL), LABEL, true, HORIZONTAL_ALIGNMENT_CENTER)
+
+
+## The planner's hexagon round `centre`, flat sides left and right, closed.
+static func absent_mark(centre: Vector2, radius: float) -> PackedVector2Array:
+	var corners := PackedVector2Array()
+	for corner in 7:
+		corners.append(centre + Vector2.from_angle(TAU * corner / 6.0 + TAU / 12.0) * radius)
+	return corners
 
 
 ## One screen in `rect`: the page and the moment `now` says (state), in inverse while `flash`.

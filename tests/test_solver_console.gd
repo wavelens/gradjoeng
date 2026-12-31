@@ -309,6 +309,40 @@ func test_the_panel_places_itself_under_the_tab_and_follows_the_console() -> voi
 	panel.free()
 
 
+func test_a_system_without_a_plan_shows_the_unlit_strip() -> void:
+	var room := SolverConsolePanel.absent_size().x + 2.0 * SolverConsolePanel.MARGIN
+	check(SolverConsolePanel.absent_size().x > SolverConsolePanel.strip_size().x and SolverConsolePanel.absent_size().y == SolverConsolePanel.strip_size().y, "the strip with the planner's mark before it")
+	equal([SolverConsolePanel.absent_for(room, true, true, false), SolverConsolePanel.absent_for(room - 1.0, true, true, false)], [true, false], "with room for it")
+	equal([SolverConsolePanel.absent_for(800.0, false, true, false), SolverConsolePanel.absent_for(800.0, true, false, false), SolverConsolePanel.absent_for(800.0, true, true, true)], [false, false, false], "not while switched off, without a system with a feed, or with a plan")
+	equal(SolverConsolePanel.absent_mark(Vector2(10.0, 10.0), 5.0).size(), 7, "a closed hexagon")
+	var panel := SolverConsolePanel.new()
+	panel.console = SolverConsole.new()
+	panel.place(Vector2(1152.0, 720.0), 1.0, 34.0, 0.0, 300.0)
+	equal([panel.visible, panel.absent, panel.mode(), panel.size, panel.tooltip_text], [true, true, SolverConsolePanel.STRIP, SolverConsolePanel.absent_size(), SolverConsolePanel.ABSENT_HINT], "a feed without a plan: the unlit strip, and the pointer is told why")
+	equal(panel.position, Vector2(1152.0 - 10.0 - SolverConsolePanel.absent_size().x, 34.0), "where the console stands")
+	var presses := [0]
+	panel.pressed.connect(func() -> void: presses[0] += 1)
+	var release := InputEventMouseButton.new()
+	release.button_index = MOUSE_BUTTON_LEFT
+	release.pressed = false
+	panel._gui_input(release)
+	equal(presses[0], 0, "a click on the unlit strip opens no grid")
+	panel.wanted = false
+	panel.place(Vector2(1152.0, 720.0), 1.0, 34.0, 0.0, 300.0)
+	check(not panel.visible and not panel.absent, "switched off: nothing")
+	panel.wanted = true
+	panel.console = seen([plan()])
+	panel.place(Vector2(1152.0, 720.0), 1.0, 34.0, 0.0, 300.0)
+	equal([panel.absent, panel.mode(), panel.size, panel.tooltip_text], [false, SolverConsolePanel.FULL, SolverConsolePanel.full_size(), ""], "a plan lands: the block")
+	panel.console.observe(null, 9.0)
+	panel.place(Vector2(1152.0, 720.0), 1.0, 34.0, 0.0, 300.0)
+	equal([panel.visible, panel.absent, panel.size], [true, true, SolverConsolePanel.absent_size()], "the planner leaves the feed: the unlit strip again")
+	panel.console = null
+	panel.place(Vector2(1152.0, 720.0), 1.0, 34.0, 0.0, 300.0)
+	check(not panel.visible and not panel.absent, "no system with a feed in sight: nothing")
+	panel.free()
+
+
 func test_the_planners_lines_go_to_the_console_and_to_the_log_only_while_it_is_off() -> void:
 	var main: Node3D = load("res://src/main.gd").new()
 	main.solver_console = SolverConsolePanel.new()
