@@ -855,6 +855,14 @@ static func verdict(performance: Dictionary) -> Dictionary:
 	return {"word": "NO DATA", "driver": "", "tone": "dim"}
 
 
+## Which way the solver's plans went against the greedy answer, both sides named in that
+## order: the plans that ended on the solver's own answer, then the plans that ended on the
+## greedy one (`3:13` of 16 plans, 3 of them off the greedy answer).
+static func own_to_greedy(differed: float, plans: float) -> String:
+	var own := maxi(roundi(differed), 0)
+	return "%d:%d" % [own, maxi(roundi(plans) - own, 0)]
+
+
 ## How well the planner does its job, from the feed's `performance` and, for every part of it
 ## the feed does not have, from what the console works out of the plan itself (derived(),
 ## marked with DERIVED after the measure's name): never nothing while there is a plan. The
@@ -926,7 +934,7 @@ func performance_pages() -> Array:
 	var beat_plans := _first(beat, ["plans"])
 	var differed := maxf(_first(beat, ["differed"]), 0.0)
 	var saved := _first(beat, ["saved_per_hour"])
-	bands.append({"name": "SLV" + (DERIVED if worked_out.has("solve") else ""), "share": clampf(millis / limit, 0.0, 1.0) if millis >= 0.0 and limit > 0.0 else -1.0, "mark": -1.0, "limit": -1.0, "text": "%d/%d" % [roundi(differed), roundi(beat_plans)] if beat_plans > 0.0 else "%dMS" % roundi(millis) if millis >= 0.0 else "--",
+	bands.append({"name": "SLV" + (DERIVED if worked_out.has("solve") else ""), "share": clampf(millis / limit, 0.0, 1.0) if millis >= 0.0 and limit > 0.0 else -1.0, "mark": -1.0, "limit": -1.0, "text": own_to_greedy(differed, beat_plans) if beat_plans > 0.0 else "%dMS" % roundi(millis) if millis >= 0.0 else "--",
 		"tone": how["solve"]})
 	pages.append({"kind": "bars", "title": said["word"], "rows": bands, "from": ["performance.wait", "performance.money", "performance.fit", "performance.solve"]})
 	var seen := []
@@ -958,7 +966,7 @@ func performance_pages() -> Array:
 			parts.append({"name": key, "share": maxf(_first(shares, [key]), 0.0)})
 		var rows := []
 		if beat_plans > 0.0:
-			rows.append({"cells": ["GREEDY=", "%d/%d" % [roundi(differed), roundi(beat_plans)]], "tone": "good" if differed > 0.0 and saved > 0.0 else ""})
+			rows.append({"cells": ["OWN:GREEDY", own_to_greedy(differed, beat_plans)], "tone": "good" if differed > 0.0 and saved > 0.0 else ""})
 		if differed > 0.0 and saved > 0.0:
 			rows.append({"cells": ["SAVED", "%s/H" % money(saved)], "tone": "good"})
 		if millis >= 0.0:

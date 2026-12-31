@@ -682,7 +682,7 @@ func test_the_performance_screen_shows_each_measure_and_says_no_data_where_the_f
 	equal([screen(console, "PRF")["pages"][0]["figure"], screen(console, "PRF")["pages"][0]["tone"]], ["WELL", "good"], "the card is the verdict")
 	var bands: Array = page(console, "PRF", "WELL")["rows"]
 	equal(bands.map(func(row: Dictionary) -> Array: return [row["name"], row["share"], row["mark"], row["text"], row["tone"]]),
-		[["WAIT", 0.25, 0.05, "300S", "good"], ["MNY", 0.4, 0.32, "20% $8.0/H", "good"], ["FIT", 10.0 / 13.0, -1.0, "+3 -0", "good"], ["SLV", 0.008, -1.0, "3/16", "good"]],
+		[["WAIT", 0.25, 0.05, "300S", "good"], ["MNY", 0.4, 0.32, "20% $8.0/H", "good"], ["FIT", 10.0 / 13.0, -1.0, "+3 -0", "good"], ["SLV", 0.008, -1.0, "3:13", "good"]],
 		"the wait of twice its target with the median, the spend of its ceiling with what was needed, the nodes at work of all, the solve's time of its limit")
 	equal(bands[0]["limit"], 0.5, "the target stands half way along the wait's band")
 	var plot := page(console, "PRF", "WAIT P95 6H")
@@ -691,13 +691,13 @@ func test_the_performance_screen_shows_each_measure_and_says_no_data_where_the_f
 	equal(page(console, "PRF", "OVERRULED 3")["rows"], [{"name": "WOR", "over": 1, "under": 0}, {"name": "X86", "over": 2, "under": 0}])
 	var solves := page(console, "PRF", "SOLVES")
 	equal([solves["parts"].map(func(part: Dictionary) -> Array: return [part["name"], part["share"]]), cells(solves)],
-		[[["optimal", 0.9], ["limit", 0.0], ["greedy", 0.1], ["fallback", 0.0]], [["GREEDY=", "3/16"], ["SAVED", "$1.50/H"], ["MS", "40/5000"], ["GAP", "0.0%"], ["AGE", "12S"]]])
+		[[["optimal", 0.9], ["limit", 0.0], ["greedy", 0.1], ["fallback", 0.0]], [["OWN:GREEDY", "3:13"], ["SAVED", "$1.50/H"], ["MS", "40/5000"], ["GAP", "0.0%"], ["AGE", "12S"]]])
 	equal(solves["rows"].map(func(row: Dictionary) -> String: return row["tone"]), ["good", "good", "", "", ""], "the solver earned something: green")
 	var matched := seen([plan("a", {"performance": measured({"solve": {"beat_greedy": {"plans": 4, "differed": 0}}})})])
-	equal([page(matched, "PRF", "WELL")["rows"][3]["text"], page(matched, "PRF", "WELL")["rows"][3]["tone"], cells(page(matched, "PRF", "SOLVES"))[0], page(matched, "PRF", "SOLVES")["rows"][0]["tone"]], ["0/4", "dim", ["GREEDY=", "0/4"], ""],
+	equal([page(matched, "PRF", "WELL")["rows"][3]["text"], page(matched, "PRF", "WELL")["rows"][3]["tone"], cells(page(matched, "PRF", "SOLVES"))[0], page(matched, "PRF", "SOLVES")["rows"][0]["tone"]], ["0:4", "dim", ["OWN:GREEDY", "0:4"], ""],
 		"every plan matched the greedy one: no fault, only nothing earned: the plain ink")
 	var bad := seen([plan("a", {"performance": measured({"wait": {"p95_secs": 1500.0}, "money": {"actual_per_hour": 120.0}, "fit": {"pools": [{"name": "workers", "busy": 4, "idle": 0, "short": 2}]}, "solve": {"millis": 5000.0}})})])
-	equal(page(bad, "PRF", "SLOW")["rows"].map(func(row: Dictionary) -> Array: return [row["text"], row["tone"]]), [["1500S", "bad"], ["73% $88/H", "bad"], ["+0 -2", "bad"], ["3/16", "bad"]], "every measure in the tone of how it stands")
+	equal(page(bad, "PRF", "SLOW")["rows"].map(func(row: Dictionary) -> Array: return [row["text"], row["tone"]]), [["1500S", "bad"], ["73% $88/H", "bad"], ["+0 -2", "bad"], ["3:13", "bad"]], "every measure in the tone of how it stands")
 	check(bad.performance_bad and not console.performance_bad, "the screen knows whether anything on it stands badly")
 	equal([screen(bad, "PRF")["pages"][0]["tone"], cells(page(bad, "PRF", "$/H")).back(), page(bad, "PRF", "$/H")["rows"].back()["tone"]], ["bad", ["WASTE", "73% $88.00"], "bad"], "the card and the figures follow")
 	equal(page(bad, "PRF", "OVERRULED 3")["rows"], [{"name": "WOR", "over": 0, "under": 2}])
