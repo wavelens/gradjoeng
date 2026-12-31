@@ -86,6 +86,8 @@ func _add(camera: Camera3D, world: World, body: Variant, radius: float, kind: St
 	var age: float = world.time - body.born
 	if not Detection.active(age):
 		return
+	if Calm.on:
+		age = Detection.STILL_AGE  # a still screen: the pill is there, whole, for its time
 	var at: Vector3 = body.position + shift
 	if camera.is_position_behind(at):
 		return

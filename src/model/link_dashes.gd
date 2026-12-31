@@ -25,7 +25,7 @@ static func period_for(ring_radius: float) -> float:
 
 ## How far the pattern has marched at `time`, in periods (0..1): a dash length every DASH_SECONDS.
 static func phase(time: float) -> float:
-	return fposmod(time * FILL / DASH_SECONDS, 1.0)
+	return fposmod(Calm.beat(time) * FILL / DASH_SECONDS, 1.0)
 
 
 ## The dashes along a line of `length` with a `period`, the pattern shifted `phase` periods

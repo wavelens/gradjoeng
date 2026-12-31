@@ -22,18 +22,21 @@ const STEPS: Array[int] = [18, 24, 32, 40, 48, 64, 96, 128, 192, 256]
 
 ## The step from `from` towards `to` after `dt`: SETTLE of the way, at most `cap` per second.
 static func step(from: float, to: float, dt: float, cap: float = MAX_SPEED) -> float:
+	dt = Calm.jump(dt)  # a still screen: there at once
 	var move := (to - from) * minf(dt * SETTLE, 1.0)
 	return from + clampf(move, -cap * dt, cap * dt)
 
 
 ## The same along a circle: the short way round, at most MAX_TURN per second.
 static func turn(from: float, to: float, dt: float, cap: float = MAX_TURN) -> float:
+	dt = Calm.jump(dt)  # a still screen: there at once
 	var move := wrapf(to - from, -PI, PI) * minf(dt * SETTLE, 1.0)
 	return from + clampf(move, -cap * dt, cap * dt)
 
 
 ## The same for a place in space.
 static func glide(from: Vector3, to: Vector3, dt: float, cap: float = MAX_SPEED) -> Vector3:
+	dt = Calm.jump(dt)  # a still screen: there at once
 	var move := (to - from) * minf(dt * SETTLE, 1.0)
 	return from + move.limit_length(cap * dt)
 

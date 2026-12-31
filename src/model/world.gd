@@ -68,6 +68,9 @@ const EVAL_LINGER := 10.0
 const EVAL_FADE := 3.0
 const EVAL_STALE := 30.0
 const EVAL_BUSY_STALE := 1800.0
+## With `--calm` (Calm) nothing flies: an effect is over in its first step and what it carries
+## has arrived, the legs of one flight in one frame up to CALM_LEGS.
+const CALM_LEGS := 8
 const CALM_DELAY := 30.0
 const CALM_FADE := 1.5
 const PUSH_DROUGHT := 600.0
@@ -450,19 +453,22 @@ func update(dt: float) -> void:
 	VmMoons.update(self, dt)
 	for cache in caches.values():
 		cache.flash *= pow(0.1, dt)
-	var current := fx
-	var alive := []
-	fx = []
-	for effect in current:
-		if effect.update(dt):
-			alive.append(effect)
-		elif effect is Spark:
-			sparks = maxi(sparks - 1, 0)
-		elif effect is Comet:
-			comets_live = maxi(comets_live - 1, 0)
-			if effect.owner:
-				fx_by_worker[effect.owner] = maxi(comets_of(effect.owner) - 1, 0)
-	fx = alive + fx
+	for _pass in CALM_LEGS if Calm.on else 1:  # a still screen: what flies has landed before it is drawn, leg after leg
+		var current := fx
+		var alive := []
+		fx = []
+		for effect in current:
+			if effect.update(Calm.jump(dt)):
+				alive.append(effect)
+			elif effect is Spark:
+				sparks = maxi(sparks - 1, 0)
+			elif effect is Comet:
+				comets_live = maxi(comets_live - 1, 0)
+				if effect.owner:
+					fx_by_worker[effect.owner] = maxi(comets_of(effect.owner) - 1, 0)
+		fx = alive + fx
+		if fx.is_empty():
+			break
 
 
 ## A line of the operator's event stream joins the headlines as it comes (newest first, like the
@@ -1631,7 +1637,7 @@ func _space_lanes(dt: float) -> void:
 		if evaluation.electron.host != SERVER:
 			continue
 		evaluation.offset = Spacing.step(evaluation.offset, _lane_place(evaluation.lane, evaluation.lane_slot), dt, Spacing.MAX_TURN)
-		evaluation.electron.orbit.phase = lane_speed(evaluation.lane) * time + evaluation.offset
+		evaluation.electron.orbit.phase = lane_speed(evaluation.lane) * Calm.beat(time) + evaluation.offset
 
 
 func _build_orbit(index: int) -> Orbit:
@@ -1761,7 +1767,7 @@ func _retire(evaluation: Bodies.Evaluation) -> void:
 
 
 func _place_worker(worker: Bodies.Worker) -> void:
-	var angle := worker.angle + time * WORKER_SPIN
+	var angle := worker.angle + Calm.beat(time) * WORKER_SPIN
 	var radius := worker_ring - (WORKER_RING - ProxyAsteroids.PROXY_RING) if worker.is_proxy_worker else worker_ring
 	worker.position = Vector3(cos(angle), 0.0, sin(angle)) * radius
 	var proxy := ProxyAsteroids.get_worker_proxy_body(self, worker)

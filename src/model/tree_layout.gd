@@ -126,7 +126,7 @@ static func aim(places: Dictionary) -> void:
 
 
 static func settle(delta: float) -> void:
-	var ease := 1.0 - exp(-delta / REFLOW)
+	var ease := 1.0 - exp(-Calm.jump(delta) / REFLOW)
 	for key in goals:
 		slots[key] = (slots[key] as Vector2).lerp(goals[key], ease)
 

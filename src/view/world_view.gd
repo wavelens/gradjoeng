@@ -511,7 +511,7 @@ func _links(world: World) -> void:
 	var dressing := TreeLayout.dressing()
 	if dressing <= 0.0:
 		return
-	links.material_override.set_shader_parameter("offset", fmod(world.time * LINK_DOT_SPEED, LINK_DOT_SPACING))
+	links.material_override.set_shader_parameter("offset", fmod(Calm.beat(world.time) * LINK_DOT_SPEED, LINK_DOT_SPACING))
 	for worker in world.workers.values():
 		var proxy := ProxyAsteroids.get_worker_proxy_body(world, worker)
 		if proxy:
@@ -521,7 +521,7 @@ func _links(world: World) -> void:
 			if worker.link > 0.0:
 				_broken_link(World.server_position(), worker.position, worker.link * dressing)
 			continue
-		var lit := flicker(worker.link)
+		var lit := signf(worker.link) if Calm.on else flicker(worker.link)
 		if lit > 0.0:
 			_link(World.server_position(), worker.position, (0.5 + worker.heat) * lit * dressing)
 	for moon in world.vms.values():
@@ -673,7 +673,7 @@ func _federation(world: World) -> void:
 		var seat: Vector3 = seats["worker"]
 		var lost: float = SolverShow.smooth(spot.lost)
 		var catching: float = SolverShow.smooth(spot.reconciling)
-		var blink := 1.0 if fposmod(now, 0.8) < 0.5 else 0.35
+		var blink := 1.0 if fposmod(Calm.beat(now), 0.8) < 0.5 else 0.35
 		cores[spot.id] = core
 		_solver_line = solver_line(eye.distance_to(at))
 		# the node's body, when the fleet draws none for it
@@ -910,7 +910,7 @@ func _solver(world: World) -> void:
 	var strength := solver.strength() if SOLVER_FLASH else 0.0
 	var tone := Palette.SOLVER if solver.exact else Palette.SOLVER.lerp(Palette.SOLVER_RELEASE, 0.45)
 	var working := solver.working(now)
-	var breath := 0.85 + 0.15 * sin(now * 0.9) if working else 1.0  # at rest nothing of the planner's breathes or blinks
+	var breath := 0.85 + 0.15 * sin(Calm.beat(now) * 0.9) if working else 1.0  # at rest nothing of the planner's breathes or blinks
 	# the three quantities' rings: in the rest plane at rest, each about its own axis while the planner works
 	var core := minf(SOLVER_HOME * breath + solver.flash(now, 0.0) * strength * 0.4, 1.0)
 	var lean := solver.lean_at(now)
@@ -920,7 +920,7 @@ func _solver(world: World) -> void:
 	var face := dial_frame(centre, eye, dial_facing)
 	var apart := 1.0 + SOLVER_APART * clampf(lean / SolverShow.LEAN, 0.0, 1.0)
 	var sweep := host_mesh(_screen_fx)
-	var blink := 1.0 if not working or fposmod(now, 0.5) < 0.3 else 0.3
+	var blink := 1.0 if not working or fposmod(Calm.beat(now), 0.5) < 0.3 else 0.3
 	var gauges := ring_gauges(solver)
 	var gauge_marks := ring_marks(solver)
 	var pools := solver.readings.size()
@@ -945,7 +945,7 @@ func _solver(world: World) -> void:
 		for index in SolverShow.CLICKS:
 			var a := index * TAU / SolverShow.CLICKS
 			var at_lug := posmod(index - 2 - lugs, SolverShow.CLICKS / 6) == 0
-			var turn_of := pools > 1 and solver.open and dial_pool(index, pools) == solver.cursor  # the marks of the pool whose turn it is stand out
+			var turn_of := pools > 1 and (solver.open or Calm.on) and dial_pool(index, pools) == solver.cursor  # the marks of the pool whose turn it is stand out
 			var mark := Color(0.0, 0.0, 0.0, 0.6 * level) if pass_ == 0 else Color(marks.r, marks.g, marks.b, level * (1.0 if at_lug or turn_of else 0.5))
 			_hub_segment(home_point(centre, a, dial, face), home_point(centre, a, dial * (1.1 if turn_of else 1.06 if index % 4 == 0 else 1.03), face), mark, 2.6 if pass_ == 0 else 1.3)
 	if solver_tiles:
@@ -1002,7 +1002,7 @@ func _solver(world: World) -> void:
 			released.append(vertex)
 			_solver_release(at, SolverShow.smooth(mark.release) * weight, now, vertex["angle"])
 		if mark.ahead > 0.0:
-			var ahead := _ink(Palette.SOLVER_ADD, 0.5 * SolverShow.smooth(mark.ahead) * weight * (0.8 + 0.2 * sin(now * 2.0 + vertex["angle"])))
+			var ahead := _ink(Palette.SOLVER_ADD, 0.5 * SolverShow.smooth(mark.ahead) * weight * (0.8 + 0.2 * sin(Calm.beat(now) * 2.0 + vertex["angle"])))
 			_solver_circle(at, WORKER_RADIUS * 1.75, ahead, _solver_line, 28)
 	var keys := solver.ghosts.keys()
 	keys.sort()
@@ -1122,7 +1122,7 @@ func _solver_machine(world: World, vertices: Array, level: float, k: float) -> v
 		if not packet.placed:  # no node for it: it blinks at the dial
 			var a := (unplaced + 0.5) * TAU / SolverShow.CLICKS
 			unplaced += 1
-			if fposmod(now + packet.seed, 0.6) < 0.3:
+			if Calm.on or fposmod(now + packet.seed, 0.6) < 0.3:
 				_solver_square(centre + Vector3(cos(a), 0.0, sin(a)) * World.SUN_RADIUS * SOLVER_HEX[1] * 1.3, half, _ink(Palette.SOLVER_RELEASE, level * 1.5), _solver_line * 1.6)
 			continue
 		var phase := SolverShow.round_of(packet, now)
@@ -1555,6 +1555,7 @@ func _solver_circle(at: Vector3, radius: float, color: Color, width: float, segm
 func _solver_release(at: Vector3, amount: float, now: float, seed: float, body: float = WORKER_RADIUS) -> void:
 	var amber := Palette.SOLVER_RELEASE
 	var small := body / WORKER_RADIUS
+	now = Calm.beat(now)
 	_solver_circle(at, body * 1.9, _ink(amber, 1.0 * amount), _solver_line * 1.3, 24, -now * 0.5 + seed, true)
 	for index in 2:
 		var phase := fposmod(now * 0.3 + seed + index * 0.5, 1.0)
@@ -1574,6 +1575,7 @@ func _solver_ghost(ghost: SolverShow.Ghost, amount: float, now: float, body: flo
 	if amount <= 0.0:
 		return
 	var mint := Palette.SOLVER_ADD
+	now = Calm.beat(now)
 	var at := ghost.position + Vector3.UP * 0.35 * sin(now * 0.8 + ghost.seed * TAU)
 	var breath := 0.75 + 0.25 * sin(now * 1.7 + ghost.seed * TAU)
 	glows.add(at, body * 1.12, _ink(mint, 1.1 * amount * breath), Color(RING, 0.07, 0.0, 0.0))
@@ -1654,7 +1656,7 @@ func _healer(world: World) -> void:
 	var spent := SolverShow.smooth(healer.spent) * (1.0 - alarm)
 	var tone := Palette.HEALER.lerp(Palette.HEALER_DECLINE, spent).lerp(Palette.HEALER_ALARM, alarm)
 	var held := maxf(alarm, spent)
-	var beat := 1.0 - 0.25 * held * (0.5 + 0.5 * sin(now * 2.4))
+	var beat := 1.0 - 0.25 * held * (0.5 + 0.5 * sin(Calm.beat(now) * 2.4))
 	var ink := _ink(tone, level * light * beat * 1.3)
 	glows.add(at, unit * 1.7, ink, Color(RING, 0.09, 0.0, 0.0))
 	glows.add(at, unit * 3.2, _ink(tone, level * light * 0.5 * beat))
@@ -1669,7 +1671,7 @@ func _healer(world: World) -> void:
 			var dot := _ink(Palette.HEALER_DECLINE if used else Palette.HEALER, level * (1.2 if used else 0.35))
 			glows.add(at + (right * cos(a) - up * sin(a)) * unit * 2.6, unit * (0.34 if used else 0.24), dot)
 	for event in healer.events:
-		var age: float = now - event.born
+		var age: float = HealerShow.still_age(event.kind) if Calm.on else now - event.born
 		var body: Bodies.Evaluation = world.evaluations.get(event.evaluation)
 		var target: Vector3 = body.position if body != null else centre
 		var size: float = EVALUATION_RADIUS if body != null else World.SUN_RADIUS
@@ -1891,7 +1893,7 @@ func _caches(world: World) -> void:
 	for cache in world.caches.values():
 		var link := Palette.shade(Palette.CACHE, 0.25 + cache.flash * 0.5)
 		ribbons.dashed(World.server_position(), cache.position, link, 0.025, CACHE_DASH, CACHE_GAP)
-		_satellite(cache.id).place(cache.position, world.time, 0.0 if flat else cache.flash, Satellite.SIZE * TreeLayout.radius("cache", CACHE_RADIUS) / CACHE_RADIUS)
+		_satellite(cache.id).place(cache.position, Calm.beat(world.time), 0.0 if flat else cache.flash, Satellite.SIZE * TreeLayout.radius("cache", CACHE_RADIUS) / CACHE_RADIUS)
 		var age: float = world.time - cache.born
 		labels.shield(cache.id, cache.position, CACHE_RADIUS)
 		labels.beside(Detection.decoded(world.cache_label(cache), age, hash(cache.id)), cache.position, 1.0, CACHE_RADIUS, Palette.CACHE.lightened(0.3), CACHE_TEXT, LabelPool.RANK_BODY, cache.id, "name:" + cache.id)
@@ -1922,14 +1924,14 @@ func _workers(world: World) -> void:
 		var label := world.worker_label(worker)  # its load is its colour (Palette.cpu) and on its card, not more text beside the name
 		label = garbled(Detection.decoded(label, world.time - worker.born, hash(worker.id)), OFFLINE_GARBLE * offline)
 		if worker.is_proxy_worker and not flat:
-			draw_proxy_rock(worker, at, heat, world.time)
+			draw_proxy_rock(worker, at, heat, Calm.beat(world.time))
 			labels.show_text(label, at + Vector3.DOWN * (PROXY_ASTEROID_RADIUS + 0.9), color, WORKER_TEXT, LabelPool.RANK_BODY, worker.id, "name:" + worker.id)
 			continue
 		var radius: float = TreeLayout.radius("worker", WORKER_RADIUS) * (1.0 if flat else worker.attach_amount * Electron.ease_in_out(worker.presence))
 		if flat:
 			bodies.add(at, radius, tint(color), Color(0.3, 0, 0, 0))
 		else:
-			_draw_worker_planet_with_glow(worker, at, color, heat, radius, world.time)
+			_draw_worker_planet_with_glow(worker, at, color, heat, radius, Calm.beat(world.time))
 		labels.shield(worker.id, at, radius)
 		labels.beside(label, at, 1.0, radius * 1.25, Color(color, 1.0 if flat else worker.attach_amount * worker.presence), WORKER_TEXT, LabelPool.RANK_BODY, worker.id, "name:" + worker.id)
 
@@ -1995,7 +1997,7 @@ func _wormhole(world: World) -> void:
 	var at := world.wormhole_position()
 	var bloom := merge_queues.bloom()
 	var mouth := MergeQueues.MOUTH
-	wormhole.place(at, mouth, bloom, merge_queues.tint, world.time, SHOW_EXPOSURE)
+	wormhole.place(at, mouth, bloom, merge_queues.tint, Calm.beat(world.time), SHOW_EXPOSURE)
 	if merge_queues.flare > 0.0:
 		glows.add(at, FLARE_REACH * (1.2 - merge_queues.flare * 0.4), Palette.shade(merge_queues.tint.lerp(Color.WHITE, 0.5), merge_queues.flare * FLARE_LIGHT))
 	if merge_queues.serving and bloom > 0.5:
@@ -2038,6 +2040,7 @@ func _evaluation_text(evaluation: Bodies.Evaluation, at: Vector3, color: Color, 
 
 ## A building evaluation wears a breathing ring with sparks circling it instead of a word.
 func _building_indicator(at: Vector3, color: Color, alpha: float, time: float) -> void:
+	time = Calm.beat(time)
 	var ring := EVALUATION_RADIUS * (BUILDING_RING + 0.25 * sin(time * 4.0))
 	glows.add(at, ring, Color(color, alpha * 0.55), Color(RING, 0.22, 0, 0))
 	for angle in spark_angles(time, BUILDING_SPARKS, BUILDING_SPIN):
@@ -2066,7 +2069,7 @@ func _substituters(world: World) -> void:
 		var flash: float = entry.flash
 		var color: Color = entry.color
 		glows.add(at, 1.2 + flash * 1.8, Palette.shade(color, 0.25 + flash * 0.7))
-		_stack(entry.id).place(at, world.time, 0.0 if flat else flash, tint(color), CacheStack.SIZE * TreeLayout.radius("beacon", SUBSTITUTER_RADIUS) / SUBSTITUTER_RADIUS)
+		_stack(entry.id).place(at, Calm.beat(world.time), 0.0 if flat else flash, tint(color), CacheStack.SIZE * TreeLayout.radius("beacon", SUBSTITUTER_RADIUS) / SUBSTITUTER_RADIUS)
 		labels.shield(entry.id, at, SUBSTITUTER_RADIUS)
 		labels.beside(entry.display, at, 1.0, SUBSTITUTER_RADIUS * 1.5, Color(color, 0.45 + flash * 0.55), SUBSTITUTER_TEXT, LabelPool.RANK_BODY, entry.id, "name:" + entry.id)
 		shown[entry.id] = true

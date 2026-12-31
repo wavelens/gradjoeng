@@ -407,7 +407,7 @@ func status_line(now: float) -> Dictionary:
 	elif stale():
 		color = STALE
 		dot = DIM
-	elif now - _fleet.received < BLINK:
+	elif now - _fleet.received < BLINK and not Calm.on:
 		dot = Color.WHITE.lerp(TelemetryPanel.NOMINAL, (now - _fleet.received) / BLINK)
 	return {"text": status, "color": color, "dot": dot}
 
@@ -630,7 +630,7 @@ func _draw_header(top: float, width: float, now: float) -> void:
 	right -= toggle_width + 22.0
 	var line := status_line(now)
 	var dot: Color = line["dot"]
-	draw_circle(Vector2(right - 4.0, baseline - 4.0), 3.0 + (1.5 if now - _fleet.received < BLINK and not stale() else 0.0), dot)
+	draw_circle(Vector2(right - 4.0, baseline - 4.0), 3.0 + (1.5 if now - _fleet.received < BLINK and not stale() and not Calm.on else 0.0), dot)
 	if not healthy(now):
 		draw_string(Hud.monospace(), Vector2(right - 14.0 - 500.0, baseline), line["text"], HORIZONTAL_ALIGNMENT_RIGHT, 500.0, 10, line["color"])
 	elif details:
@@ -868,7 +868,7 @@ func _draw_tile(host: Fleet.Host, rect: Rect2, now: float) -> void:
 		draw_arc(centre, radius * 0.75, 0.0, TAU, 48, Color(_tint(color), flash * 0.8 * alpha), radius * 0.5, true)
 	var motes := mini(jobs.size(), FleetMoons.MAX_MOTES)
 	for index in motes:
-		var a := now * FleetMoons.MOTE_RATE + index * TAU / motes
+		var a := Calm.beat(now) * FleetMoons.MOTE_RATE + index * TAU / motes
 		var at := centre + Vector2(cos(a), sin(a)) * radius * MOTES_AT
 		draw_circle(at, PUCK * clampf(radius / (TILE.y * 0.5), 0.5, 1.0), Color(Palette.PROGRESS, alpha))
 		_pucks.append({"center": at, "job": jobs[index]})
@@ -898,7 +898,7 @@ func _draw_disc(centre: Vector2, r: float, shade: Color, color: Color, facts: Di
 			draw_colored_polygon(polygon, Color(_tint(shade.lerp(color, 0.45)), alpha))
 	if facts["cracked"]:
 		var crack := PackedVector2Array([centre + Vector2(-0.6, -0.5) * r, centre + Vector2(-0.1, 0.0) * r, centre + Vector2(0.2, -0.2) * r, centre + Vector2(0.6, 0.55) * r])
-		draw_polyline(crack, Color(CRACK, (0.6 + 0.4 * sin(now * 3.0)) * alpha), 1.5, true)
+		draw_polyline(crack, Color(CRACK, (0.6 + 0.4 * sin(Calm.beat(now) * 3.0)) * alpha), 1.5, true)
 
 
 ## The activity ring: each arc at the palette's strength in the band between BAND.x and BAND.y

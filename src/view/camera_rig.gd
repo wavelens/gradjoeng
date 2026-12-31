@@ -139,10 +139,10 @@ var still := false
 
 
 func follow(shake: float, delta: float) -> void:
-	if not still:
+	if not still and not Calm.on:
 		_time += delta
-	distance = lerpf(distance, goal_distance, 1.0 - exp(-delta / ZOOM_SETTLE))
-	var ease := 1.0 - exp(-delta / HOME_SETTLE)
+	distance = lerpf(distance, goal_distance, 1.0 - exp(-Calm.jump(delta) / ZOOM_SETTLE))  # a still screen: a fit or a zoom is there at once
+	var ease := 1.0 - exp(-Calm.jump(delta) / HOME_SETTLE)
 	yaw = lerp_angle(yaw, goal_yaw, ease)
 	pitch = lerpf(pitch, goal_pitch, ease)
 	var jitter := Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * shake * SHAKE

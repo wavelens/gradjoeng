@@ -231,7 +231,7 @@ func place(hosts: Dictionary, radius: float, centre: Vector3, dt: float, now: fl
 			spot.position = to
 			spot.placed = true
 			continue
-		var angle := index * TAU / maxi(loose, 1) + now * SPIN + PI / 6.0
+		var angle := index * TAU / maxi(loose, 1) + Calm.beat(now) * SPIN + PI / 6.0
 		index += 1
 		spot.size = NODE
 		to = centre + Vector3(cos(angle), 0.0, sin(angle)) * radius
@@ -239,7 +239,7 @@ func place(hosts: Dictionary, radius: float, centre: Vector3, dt: float, now: fl
 			spot.position = to
 			spot.placed = true
 		else:
-			spot.position = spot.position.lerp(to, clampf(dt * 3.0, 0.0, 1.0))
+			spot.position = spot.position.lerp(to, clampf(Calm.jump(dt) * 3.0, 0.0, 1.0))
 
 
 ## How far from `centre` the federation's own nodes reach, with room for what they carry (0
@@ -281,13 +281,13 @@ func streaming(spot: Spot, now: float) -> bool:
 ## How far a flight is at `now` (0..1), -1 before it leaves.
 static func progress(flight: Flight, now: float) -> float:
 	var age := now - flight.born
-	return clampf(age / FLIGHT, 0.0, 1.0) if age >= 0.0 else -1.0
+	return clampf(age / FLIGHT, 0.0, 1.0) if age >= 0.0 and not Calm.on else -1.0  # nothing flies on a still screen
 
 
 ## Whether a dedup's line is there at `now`: it pops in whole, blinks once and is gone.
 static func popped(pop: Pop, now: float) -> bool:
 	var age := now - pop.born
-	return age >= 0.0 and age < POP and not (age > POP * 0.7 and age < POP * 0.8)
+	return age >= 0.0 and age < POP and (Calm.on or not (age > POP * 0.7 and age < POP * 0.8))
 
 
 ## How many of the QUEUE_MARKS a queue of `depth` lights: none for an empty one, then one more
@@ -301,4 +301,4 @@ static func queue_marks(depth: int) -> int:
 static func turn(spot: Spot, now: float) -> float:
 	if spot.instance == null or spot.instance.evaluations.is_empty() or spot.instance.state == Federation.LOST:
 		return spot.seed * TAU
-	return spot.seed * TAU + floorf(now / TICK) * TAU / CLICKS
+	return spot.seed * TAU + floorf(Calm.beat(now) / TICK) * TAU / CLICKS

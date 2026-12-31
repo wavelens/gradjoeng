@@ -35,7 +35,8 @@ func show_effects(effects: BodyEffects, locate: Callable, now: float) -> void:
 		var spot: Dictionary = locate.call(playing.kind, playing.id)
 		if spot.is_empty():
 			continue
-		shapes.append({"effect": playing.effect, "color": playing.color, "progress": playing.progress(now),
+		# a still screen: an effect is a ring that stands on its body for as long as it would play
+		shapes.append({"effect": "" if Calm.on else playing.effect, "color": playing.color, "progress": 0.0 if Calm.on else playing.progress(now),
 			"center": spot["center"], "radius": maxf(float(spot["radius"]), 6.0), "seed": float(playing.started)})
 	queue_redraw()
 
@@ -58,6 +59,7 @@ func show_selection(spot: Dictionary, now: float) -> void:
 static func selection_shapes(radius: float, now: float) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	var ring := maxf(radius * 1.6, 10.0)
+	now = Calm.beat(now)
 	var breath := 0.5 + 0.5 * sin(now * SELECTION_BREATH)
 	result.append({"kind": "glow", "radius": ring * 1.15, "alpha": 0.05 + 0.05 * breath})
 	result.append({"kind": "ring", "radius": ring * (0.86 + 0.05 * breath), "alpha": 0.35 + 0.25 * breath})

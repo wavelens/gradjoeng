@@ -136,7 +136,7 @@ static func exec_message(world: World, message: Effects.WorkerMessage, worker: B
 ## empty from any side the system is seen from), swaying together; the orbit eases to its size.
 static func space(world: World, dt: float) -> void:
 	var families := size(world)
-	var sway := SWAY * sin(world.time * TAU / SWAY_PERIOD)
+	var sway := SWAY * sin(Calm.beat(world.time) * TAU / SWAY_PERIOD)
 	for worker_id in families:
 		var places: int = world.moon_capacity[worker_id]
 		var radius := orbit_for(places)

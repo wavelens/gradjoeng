@@ -80,6 +80,8 @@ const ROUND := 6.0
 const WAIT := 0.4
 const LINK := 0.5
 const STAY := 0.8
+## Where every packet is in its round on a still screen (Calm): at its node, without the line.
+const STILL_ROUND := 0.6
 ## Steps of light.
 const LIGHT_STEPS := 4
 ## The planner's three rings, one for each quantity a plan trades against the others: the money
@@ -320,6 +322,8 @@ func observe(solver: Solver, now: float, hosts: Array = []) -> void:
 		landed = now
 		solves += 1
 		_fresh = true
+		if Calm.on:  # no clicks on a still screen: each new plan shows the next pool's readings
+			cursor += 1
 	exact = solver.method == "exact" or solver.method.is_empty()
 	_rebalances = solver.rebalances()
 	var named := {}
@@ -368,7 +372,7 @@ func observe(solver: Solver, now: float, hosts: Array = []) -> void:
 	ceiling = solver.ceiling_binds
 	var were := readings
 	readings = solver.readings()
-	cursor = mini(cursor, maxi(readings.size() - 1, 0))
+	cursor = cursor % maxi(readings.size(), 1) if Calm.on else mini(cursor, maxi(readings.size() - 1, 0))
 	amounts = [change, readings[0].time_share() if not readings.is_empty() else -1.0, solver.moved()]
 	for ring in RINGS:
 		gear[ring] = gear_of(amounts[ring])
@@ -530,7 +534,7 @@ func update(dt: float, now: float = 0.0) -> void:
 			item.alpha = move_toward(item.alpha, 0.0 if item.gone else 1.0, dt / 0.4)
 			if item.gone and item.alpha <= 0.0:
 				table.erase(key)
-	if _known:
+	if _known and not Calm.on:  # a still screen: the rings stand and no reticle goes round
 		_tick += dt
 		var every := lerpf(TICK, TICK_FAST, change)
 		if _tick >= every:
@@ -562,7 +566,7 @@ func update(dt: float, now: float = 0.0) -> void:
 		ghost.alpha = move_toward(ghost.alpha, 0.0 if ghost.gone else 1.0, rate)
 		if ghost.gone and ghost.alpha <= 0.0:
 			host_ghosts.erase(key)
-	if _known:
+	if _known and not Calm.on:
 		_scan_hosts(now)
 	else:
 		host_scan_id = ""
@@ -969,7 +973,7 @@ static func snap(t: float) -> float:
 ## Where a packet is in its round at `now` (0..1): the packets take their turns one after the
 ## other, so that few lines are there at once.
 static func round_of(packet: Packet, now: float) -> float:
-	return fposmod(now / ROUND - packet.index * 0.137, 1.0)
+	return STILL_ROUND if Calm.on else fposmod(now / ROUND - packet.index * 0.137, 1.0)
 
 
 ## Whether a packet's line to its node is there at `phase` of its round, and whether the packet
@@ -1014,7 +1018,7 @@ func strength() -> float:
 ## SETTLE; never negative, never above 1.
 func flash(now: float, reach: float) -> float:
 	var age := now - landed - clampf(reach, 0.0, 1.0) * SWEEP
-	if age <= 0.0 or age >= SETTLE - SWEEP:
+	if age <= 0.0 or age >= SETTLE - SWEEP or Calm.on:
 		return 0.0
 	var rise := smooth(clampf(age / 0.18, 0.0, 1.0))
 	var fall := 1.0 - smooth(clampf((age - 0.18) / (SETTLE - SWEEP - 0.18), 0.0, 1.0))
@@ -1025,7 +1029,7 @@ func flash(now: float, reach: float) -> float:
 ## under way.
 func front(now: float) -> float:
 	var age := now - landed
-	if age < 0.0 or age > SWEEP:
+	if age < 0.0 or age > SWEEP or Calm.on:
 		return -1.0
 	return smooth(age / SWEEP)
 

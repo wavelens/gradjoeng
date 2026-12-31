@@ -21,6 +21,8 @@ const BEATS := {
 const IDENTIFY := 0.5
 const SOLVE := 0.6
 const DURATION := 6.5
+## The age a detection is drawn at on a still screen (Calm): decoded and holding.
+const STILL_AGE := 2.0
 const FLICKER := 30.0
 const GLYPHS := "0123456789abcdef#%&@$<>/|=+*"
 const PRINT_RATE := 90.0
@@ -41,7 +43,7 @@ static func beat(age: float, name: String) -> float:
 static func decoded(text: String, age: float, seed: int) -> String:
 	if age < IDENTIFY:
 		return ""
-	if age >= IDENTIFY + SOLVE:
+	if age >= IDENTIFY + SOLVE or Calm.on:
 		return text
 	var rng := RandomNumberGenerator.new()
 	var slot := int(age * FLICKER)

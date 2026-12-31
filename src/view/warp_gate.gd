@@ -455,22 +455,23 @@ func place(at: Vector3, flash: float, colors: Array, size: float, color: Color, 
 	var detail_on := distance <= LOD_DETAIL
 	var activity := activity_of(mode, colors.size())
 	var lit_color := mode_color(mode, color)
-	var blink := blink_of(mode, time)
+	var blink := 1.0 if Calm.on else blink_of(mode, time)
 	var light := presence(colors.size(), flash)
 	_gate.albedo_color = Color(RAIL if not colors.is_empty() else color.darkened(0.3), 1.0)
 	_gate.emission = Color(color, 1.0)
 	_gate.emission_energy_multiplier = light
-	var charge := 0.5 + 0.5 * sin(time * 4.4) if mode == "direct" else 0.0
+	var charge := 0.5 + 0.5 * sin(Calm.beat(time) * 4.4) if mode == "direct" else 0.0
 	_ring.albedo_color = Color(RAIL if not colors.is_empty() else color.darkened(0.3), 1.0)
 	_ring.emission = Color(lit_color, 1.0)
 	_ring.emission_energy_multiplier = (light + pulse * PULSE_LIGHT + charge * 0.8) * blink
 	_hub.scale = Vector3.ONE * (1.0 + PULSE_SWELL * pulse)
 	var rest_goal := 1.0 if mode == "idle" else 0.0
-	if _rest < 0.0 or time < _placed_at:
+	if _rest < 0.0 or time < _placed_at or Calm.on:
 		_rest = rest_goal
 	else:
 		_rest = lerpf(_rest, rest_goal, 1.0 - exp(-minf(time - _placed_at, 0.25) / REST_EASE))
 	_placed_at = time
+	time = Calm.beat(time)  # a still screen: the lights are steady and nothing turns
 	_portal.set_shader_parameter("tint", lit_color)
 	_portal.set_shader_parameter("time", time)
 	_portal.set_shader_parameter("activity", activity)

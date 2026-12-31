@@ -60,7 +60,7 @@ func observe(rows: Array[Dictionary]) -> void:
 ## A frame: every shown number a step nearer its goal. True while any is still under way.
 func step(dt: float) -> bool:
 	var moving := false
-	var share := clampf(dt * SETTLE, 0.0, 1.0)
+	var share := clampf(Calm.jump(dt) * SETTLE, 0.0, 1.0)
 	for key in shown:
 		var entry: Dictionary = shown[key]
 		for field in ["value", "rate"]:

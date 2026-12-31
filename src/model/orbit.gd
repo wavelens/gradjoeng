@@ -29,7 +29,7 @@ static func kepler_speed(p_radius: float, direction: int) -> float:
 
 
 func advance(dt: float) -> void:
-	phase += speed * dt
+	phase += speed * dt * Calm.beat(1.0)
 
 
 func frame() -> Basis:

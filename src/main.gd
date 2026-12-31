@@ -235,6 +235,7 @@ func _ready() -> void:
 	for index in options.pairs.size():
 		_add_system(StarSystem.new(index, options.pairs[index]))
 	screen_fx = options.screen_fx
+	Calm.on = screen_fx <= 0.0
 	view_only = options.view_only
 	operator = options.operator
 	var sky := SkyLook.from(Settings.load_sky(settings_path), options.sky_given)
@@ -434,7 +435,7 @@ func _process(delta: float) -> void:
 	if paused:
 		_paused_frame()
 		return
-	_view_clock += delta
+	_view_clock += 0.0 if Calm.on else delta
 	RenderingServer.global_shader_parameter_set(VIEW_CLOCK, _view_clock)
 	for star in systems:
 		star.tick(delta, minf(delta, MAX_STEP), paused, PARENTS_EVERY)
@@ -450,8 +451,13 @@ func _process(delta: float) -> void:
 		star.world.view_pitch = rig.goal_pitch
 	galaxy.position = flight.step(delta)
 	_tree_step(delta)
+	var roll := randi()
+	if Calm.on:
+		seed(PAUSE_SEED)  # a still screen: what the view draws by lot is the same in every frame
 	for star in systems:
 		star.draw(rig.global_position, moon_overlay.visible, rig.global_basis.y, hud.occupied(), delta)
+	if Calm.on:
+		seed(roll)
 	moon_overlay.shift = _shift()
 	hud.set_shift(_shift())
 	moon_overlay.links = build_links

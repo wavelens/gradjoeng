@@ -41,8 +41,10 @@ func jump(p_host: String, p_anchor: Callable, p_orbit: Orbit, hold: float = 0.0)
 func update(dt: float) -> void:
 	orbit.advance(dt)
 	var target: Vector3 = anchor.call() + orbit.current()
-	hop = minf(hop + dt / HOP_TIME, 1.0)
+	hop = minf(hop + Calm.jump(dt) / HOP_TIME, 1.0)
 	position = origin.lerp(target, ease_in_out(maxf(hop, 0.0)))
+	if Calm.on:
+		trail.clear()  # a still screen: a body is at its new place at once and draws no trail
 	trail.append(position)
 	if trail.size() > TRAIL:
 		trail.remove_at(0)

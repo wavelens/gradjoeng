@@ -534,7 +534,7 @@ static func place(ring: int, angle: float, at: float) -> Vector3:
 
 ## Position of a moon on a pool ring's shell of this radius.
 static func place_on(radius: float, ring: int, angle: float, at: float) -> Vector3:
-	var spin := angle + at * RING_SPIN / (1.0 + 0.5 * ring)
+	var spin := angle + Calm.beat(at) * RING_SPIN / (1.0 + 0.5 * ring)
 	var tilt := RING_TILT * (ring + 1)
 	return Vector3(cos(spin) * radius, sin(spin) * radius * sin(tilt), sin(spin) * radius * cos(tilt))
 
@@ -552,7 +552,7 @@ static func local_turn(slot: int, count: int, shell: int = 0) -> float:
 
 ## Position on a worker's orbit shell at `turn` along it, spinning with the time `at`.
 static func place_turned(centre: Vector3, radius: float, turn: float, at: float) -> Vector3:
-	var a := turn + at * LOCAL_SPIN
+	var a := turn + Calm.beat(at) * LOCAL_SPIN
 	return centre + Vector3(cos(a) * radius, sin(a) * radius * sin(LOCAL_TILT), sin(a) * radius * cos(LOCAL_TILT))
 
 
@@ -605,7 +605,7 @@ static func motes(moon: Moon, at: float) -> PackedVector3Array:
 	var result := PackedVector3Array()
 	var count := mini(moon.jobs, MAX_MOTES)
 	for index in count:
-		var a := at * MOTE_RATE + index * TAU / count + moon.angle
+		var a := Calm.beat(at) * MOTE_RATE + index * TAU / count + moon.angle
 		var r: float = moon.size * moon.scale * 1.7
 		result.append(moon.position + Vector3(cos(a) * r, sin(a * 1.3) * r * 0.35, sin(a) * r))
 	return result

@@ -870,7 +870,7 @@ func _fill(labels: Array[Label], lines: Array[Bodies.Headline], now: float, fade
 		if width > 0.0:
 			text = TextWrap.join(TextWrap.wrap(text, width, indent, measure)) if row == hovered else fit_line(text, width, measure)
 		label.text = text
-		var fade := 1.0 if plain else maxf(1.0 - (now - line.born) / fade_time, 0.15) * (1.0 - row * 0.05)
+		var fade := 1.0 if plain else maxf(1.0 - Calm.beat(now - line.born) / fade_time, 0.15) * (1.0 - row * 0.05)
 		label.modulate = Color(color_of.call(line.tone), fade)
 
 

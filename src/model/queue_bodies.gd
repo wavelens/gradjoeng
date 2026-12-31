@@ -297,11 +297,11 @@ func tick(delta: float) -> void:
 			ship.flash = maxf(0.0, ship.flash - delta / FLASH_FADE)
 			var before := ship.at
 			if ship.fate == "":
-				ship.at = ship.at.lerp(ship.home, 1.0 - exp(-delta / SHIP_EASE))
+				ship.at = ship.at.lerp(ship.home, 1.0 - exp(-Calm.jump(delta) / SHIP_EASE))
 			else:
-				ship.progress = minf(1.0, ship.progress + delta / (WARP_SECONDS if ship.fate == "warp" else DROP_SECONDS))
+				ship.progress = minf(1.0, ship.progress + Calm.jump(delta) / (WARP_SECONDS if ship.fate == "warp" else DROP_SECONDS))
 				ship.at = fate_position(ship.from, body._orbit, outward, ship.fate, ship.progress)
-			ship.speed = ship.at.distance_to(before) / maxf(delta, 1e-6)
+			ship.speed = 0.0 if Calm.on else ship.at.distance_to(before) / maxf(delta, 1e-6)  # a still screen: a ship is in its place at once
 			if ship.gone():
 				body.ships.erase(number)
 

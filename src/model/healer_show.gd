@@ -146,6 +146,12 @@ static func glow(age: float) -> float:
 	return SolverShow.smooth(into / 0.3) * pow(1.0 - clampf(into / (MEND - TRAVEL - STITCH * 0.9), 0.0, 1.0), 1.6)
 
 
+## The age an event is drawn at for all its life on a still screen (Calm): a mend with its ring
+## of stitches whole round the body, a decline's ring at its fullest.
+static func still_age(kind: String) -> float:
+	return TRAVEL + STITCH if kind == Healer.RETRY else 0.12
+
+
 ## A decline's sideways shake (-1..1), dying away, and how much of its cue is left.
 static func shake(age: float) -> float:
 	return sin(age * 24.0) * pow(1.0 - clampf(age / (DECLINE * 0.6), 0.0, 1.0), 2.0)
