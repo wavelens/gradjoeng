@@ -534,7 +534,9 @@ func update(dt: float, now: float = 0.0) -> void:
 			item.alpha = move_toward(item.alpha, 0.0 if item.gone else 1.0, dt / 0.4)
 			if item.gone and item.alpha <= 0.0:
 				table.erase(key)
-	if _known and not Calm.on:  # a still screen: the rings stand and no reticle goes round
+	if _known and Calm.on:  # a still screen: the rings stand and no reticle goes round: it stands on a node, shut
+		scan_id = still_on(marks, urgent, scan_id)
+	elif _known:
 		_tick += dt
 		var every := lerpf(TICK, TICK_FAST, change)
 		if _tick >= every:
@@ -566,7 +568,9 @@ func update(dt: float, now: float = 0.0) -> void:
 		ghost.alpha = move_toward(ghost.alpha, 0.0 if ghost.gone else 1.0, rate)
 		if ghost.gone and ghost.alpha <= 0.0:
 			host_ghosts.erase(key)
-	if _known and not Calm.on:
+	if _known and Calm.on:
+		host_scan_id = still_on(host_marks, host_urgent, host_scan_id)
+	elif _known:
 		_scan_hosts(now)
 	else:
 		host_scan_id = ""
@@ -869,6 +873,40 @@ static func tilt_shown(angle: float, sweep: float) -> float:
 	return rock * sweep * PI / 2.0
 
 
+## How long a reticle has been on its node, as its drawing takes it, on a still screen (Calm):
+## long past its lock and its readout, so it is shut with every mark lit, and stays so.
+const STILL_SINCE := 1.0e6
+
+
+## Seconds the reticle has been on its node at `now`; STILL_SINCE on a still screen, where no
+## clock runs under it: it neither closes in again nor counts its marks up again.
+func scan_since(now: float) -> float:
+	return STILL_SINCE if Calm.on else now - scanned
+
+
+## The same for the reticle on the hosts.
+func host_scan_since(now: float) -> float:
+	return STILL_SINCE if Calm.on else now - host_scanned
+
+
+## The node a reticle stands on on a still screen: the one of `marks` it is on (`id`), until a
+## node's word changes (`urgent`: it steps there, once) or its own node is gone (the first by
+## id); none without nodes. Nothing of it goes by the clock.
+static func still_on(planned: Dictionary, changed: Array[String], id: String) -> String:
+	if planned.is_empty():
+		changed.clear()
+		return ""
+	while not changed.is_empty():
+		var next: String = changed.pop_front()
+		if planned.has(next):
+			return next
+	if planned.has(id):
+		return id
+	var order := planned.keys()
+	order.sort()
+	return order[0]
+
+
 ## Moves the reticle on when its time on a node is over: to a node whose word changed, else to
 ## the next planned node in the order of their ids.
 func _scan(now: float) -> void:
@@ -926,14 +964,14 @@ func targets(now: float) -> Array[Dictionary]:
 		order.sort()
 		var mark: Mark = marks[scan_id]
 		var lit := readout(now)
-		found.append({"kind": "worker", "id": scan_id, "index": order.find(scan_id), "count": order.size(), "since": now - scanned, "lock": lock(now), "lit": lit, "decided": lit >= READOUT,
+		found.append({"kind": "worker", "id": scan_id, "index": order.find(scan_id), "count": order.size(), "since": scan_since(now), "lock": lock(now), "lit": lit, "decided": lit >= READOUT,
 			"word": word_of(mark), "type": mark.instance_type, "pool": "workers"})
 	if host_marks.has(host_scan_id):
 		var order := host_marks.keys()
 		order.sort_custom(func(a: String, b: String) -> bool: return a.naturalnocasecmp_to(b) < 0)
 		var mark: Mark = host_marks[host_scan_id]
-		var lit := readout_since(now - host_scanned, host_dwell_of(host_scan_id))
-		found.append({"kind": "host", "id": mark.host, "index": order.find(host_scan_id), "count": order.size(), "since": now - host_scanned, "lock": lock_since(now - host_scanned), "lit": lit,
+		var lit := readout_since(host_scan_since(now), host_dwell_of(host_scan_id))
+		found.append({"kind": "host", "id": mark.host, "index": order.find(host_scan_id), "count": order.size(), "since": host_scan_since(now), "lock": lock_since(host_scan_since(now)), "lit": lit,
 			"decided": lit >= READOUT, "word": word_of(mark), "type": mark.instance_type, "pool": mark.pool})
 	return found
 
@@ -971,7 +1009,7 @@ func host_dwell_of(id: String) -> float:
 ## The reticle's size at `now` against its locked size: wide as it arrives, closing in a line to
 ## a little under, then locked at 1.
 func lock(now: float) -> float:
-	return lock_since(now - scanned)
+	return lock_since(scan_since(now))
 
 
 ## The same for a reticle that has been on its node for `since` seconds.
@@ -987,7 +1025,7 @@ static func lock_since(since: float) -> float:
 ## How many of a node's READOUT marks are lit at `now`: none until the reticle locks, then one
 ## more at even steps until all are, a moment before it moves on.
 func readout(now: float) -> int:
-	return readout_since(now - scanned, dwell_of(scan_id))
+	return readout_since(scan_since(now), dwell_of(scan_id))
 
 
 ## The same for a reticle that has been on its node for `since` of the `dwell` seconds it stays.

@@ -465,7 +465,13 @@ func test_a_still_screen_has_the_reticles_and_the_target_screen_agree_without_st
 		targets[str(SolverConsole.target_rows(show.targets(0.1 * step), null, made["fleet"]).map(func(row: Dictionary) -> String: return row["id"]))] = [show.scan_id, show.host_scan_id]
 	Calm.on = false
 	equal(targets.size(), 1, "one state for the whole time: nothing steps")
-	equal(targets.keys()[0], str([show.scan_id] if show.marks.has(show.scan_id) else []), "and it is the scene's: %s" % [targets])
+	var scene := []
+	if show.marks.has(show.scan_id):
+		scene.append(show.scan_id)
+	if show.host_marks.has(show.host_scan_id):
+		scene.append(show.host_marks[show.host_scan_id].host)
+	equal(targets.keys()[0], str(scene), "and it is the scene's: %s" % [targets])
+	check(not scene.is_empty(), "the reticles stand on their nodes on a still screen")
 
 
 func test_the_rounds_row_is_clean_for_any_round_and_nothing_for_a_round_of_one() -> void:

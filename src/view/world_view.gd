@@ -1122,7 +1122,7 @@ func _solver_machine(world: World, vertices: Array, level: float, k: float) -> v
 	# the one reticle, on the node under assessment
 	if not scanned.is_empty():
 		_solver_line = solver_line(eye.distance_to(scanned["at"]))
-		_solver_scan(vertices, scanned, now - solver.scanned, solver.readout(now), level)
+		_solver_scan(vertices, scanned, solver.scan_since(now), solver.readout(now), level)
 	if not SOLVER_PACKETS:
 		return
 	# the work beyond the packets shown: one bar at the dial, a mark for each step of how much
@@ -1197,9 +1197,10 @@ func _solver_reticle(at: Vector3, frame: Dictionary, mark: SolverShow.Mark, sinc
 		_solver_segment(tip, tip - right * corner.x * half * 0.45, ink, ink, _solver_line * 1.5)
 		_solver_segment(tip, tip - up * corner.y * half * 0.45, ink, ink, _solver_line * 1.5)
 	if since >= SolverShow.LOCK:
-		var sweep := fposmod((since - SolverShow.LOCK) / 0.55, 1.0) * 2.0 - 1.0
-		var line := _ink(wire, level * 0.9)
-		_solver_segment(at - right * half * 0.9 + up * sweep * half * 0.9, at + right * half * 0.9 + up * sweep * half * 0.9, line, line, _solver_line)
+		if not Calm.on:  # the scan line goes up the box over and over: not on a still screen
+			var sweep := fposmod((since - SolverShow.LOCK) / 0.55, 1.0) * 2.0 - 1.0
+			var line := _ink(wire, level * 0.9)
+			_solver_segment(at - right * half * 0.9 + up * sweep * half * 0.9, at + right * half * 0.9 + up * sweep * half * 0.9, line, line, _solver_line)
 		for index in SolverShow.READOUT:  # the readout: a column of marks beside the brackets
 			var spot := at + right * half * 1.25 + up * half * (-0.9 + 1.8 * (index + 0.5) / SolverShow.READOUT)
 			var tick := _ink(color, level * (1.4 if index < lit else 0.25))
@@ -1334,7 +1335,7 @@ func _solver_hosts(world: World, moons: FleetMoons) -> void:
 	if scanned.is_empty():
 		return
 	_solver_line = solver_line(eye.distance_to(scanned["at"]))
-	_solver_scan(rings[scanned["ring"]], scanned, now - solver.host_scanned, SolverShow.readout_since(now - solver.host_scanned, solver.host_dwell_of(solver.host_scan_id)), level)
+	_solver_scan(rings[scanned["ring"]], scanned, solver.host_scan_since(now), SolverShow.readout_since(solver.host_scan_since(now), solver.host_dwell_of(solver.host_scan_id)), level)
 
 
 ## host_frame for a host's moon of radius `size`: twice its body, or wider so that it is never

@@ -110,7 +110,8 @@ func test_the_planner_rings_stand_and_no_reticle_goes_round() -> void:
 			before = seen
 		after = seen
 	equal(after, before, "nothing of the rings changed in eight seconds")
-	equal([show.clicks, show.open, show.scan_id, show.host_scan_id], [0, false, "", ""])
+	equal([show.clicks, show.open, show.host_scan_id], [0, false, ""])
+	equal([show.scan_id, show.lock(18.0), show.readout(18.0)], ["w1", 1.0, SolverShow.READOUT], "the reticle stands on the first node, shut, every mark lit: it does not go round")
 	check(show.marks["w2"].wants_release and show.ghosts.size() == 2, "the plan's marks and added nodes are there")
 	Calm.on = false
 	for step in 80:
@@ -193,7 +194,10 @@ func test_the_demo_plays_on_a_still_screen_with_nothing_in_flight() -> void:
 		world.update(0.1)
 		show.update(0.1, world.time)
 		flying += world.fx.size()
-		if show.clicks != 0 or show.open or show.scan_id != "" or show.host_scan_id != "" or show.spinning(world.time):
+		var shut := true
+		for target in show.targets(world.time):
+			shut = shut and target["lock"] == 1.0 and target["lit"] == SolverShow.READOUT
+		if show.clicks != 0 or show.open or not shut or show.spinning(world.time):
 			moved += 1
 	equal(flying, 0, "no comet, spark, flare or wave was left to draw in any frame")
 	equal(moved, 0, "the planner's rings and reticles stood in every frame")

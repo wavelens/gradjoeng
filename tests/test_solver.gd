@@ -316,6 +316,46 @@ func test_the_reticle_goes_round_the_planned_nodes_and_jumps_to_one_that_changed
 	equal(show.scan_id, "w2", "the node whose word changed is next")
 
 
+func test_on_a_still_screen_the_reticle_is_shut_on_a_node_and_stays_so() -> void:
+	var states := func(show: SolverShow, now: float) -> Array:
+		return show.targets(now).map(func(row: Dictionary) -> Array: return [row["id"], row["lock"], row["lit"], row["decided"], row["since"]])
+	# switched on while the reticle is on a node, a moment into its closing in
+	var show := SolverShow.new()
+	show.observe(Fleet.parse(feed("a", false)).solver, 0.0)
+	var time := 0.0
+	show.update(0.05, time)
+	var on := show.scan_id
+	check(not on.is_empty() and show.lock(time) > 1.0, "the reticle is on a node and still closing in")
+	Calm.on = true
+	show.update(0.05, time + 0.05)
+	var held: Array = states.call(show, time + 0.05)
+	equal([show.scan_id, show.lock(time + 0.05), show.readout(time + 0.05), show.decided(time + 0.05)], [on, 1.0, SolverShow.READOUT, true], "at once shut, every mark lit, on the node it was on")
+	for step in 400:  # twenty seconds: several rounds of the reticle otherwise
+		time += 0.05
+		show.update(0.05, time)
+		equal(states.call(show, time), held, "nothing of it goes by the clock")
+	show.observe(Fleet.parse(feed("b", true)).solver, time)  # w2 is now released
+	show.update(0.05, time + 0.05)
+	equal([show.scan_id, show.lock(time + 0.05), show.readout(time + 0.05)], ["w2", 1.0, SolverShow.READOUT], "it steps to the node whose word changed, once, and is shut there")
+	var moved: Array = states.call(show, time + 0.05)
+	for step in 200:
+		time += 0.05
+		show.update(0.05, time)
+		equal(states.call(show, time), moved)
+	# started still: the same
+	var still := SolverShow.new()
+	still.observe(Fleet.parse(feed("a", false)).solver, 0.0)
+	still.update(0.05, 0.05)
+	equal([still.scan_id, still.lock(0.05), still.readout(0.05)], ["w1", 1.0, SolverShow.READOUT], "from the start: on the first node, shut")
+	still.update(0.05, 30.0)
+	equal([still.scan_id, still.lock(30.0), still.readout(30.0)], ["w1", 1.0, SolverShow.READOUT])
+	equal([SolverShow.still_on({}, ["x"] as Array[String], "w1"), SolverShow.still_on({"b": 1, "a": 1}, [] as Array[String], "gone"), SolverShow.still_on({"b": 1, "a": 1}, ["gone", "b"] as Array[String], "a")], ["", "a", "b"])
+	Calm.on = false
+	time += 0.05
+	show.update(0.05, time)
+	check(show.scan_since(time) < SolverShow.LOCK and show.lock(time) > 1.0, "switched off again, it goes on: to the next node, closing in")
+
+
 func test_the_node_under_the_reticle_has_its_connections_and_no_other_node_has() -> void:
 	var world := World.new()
 	var loads := {}
