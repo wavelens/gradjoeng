@@ -56,7 +56,7 @@ const COLUMN_GAP := 6.0
 ## The room at the left of a line of text on the message screen that is kept free of text: a
 ## new line's bar stands there, clear of the letters.
 const GUTTER := 6.0
-## The most a changed thing's mark (a line under it) is wide.
+## The most the mark of a changed row (a line under its name) is wide.
 const MARK_MOST := 16.0
 ## The grid: the room it leaves at the window's edges, the sheet under it, the columns it may
 ## have (least, most) and the most its tiles are enlarged.
@@ -309,7 +309,7 @@ func _draw() -> void:
 			draw_rect(chip, field)
 			_text(label, chip.position + Vector2(0.0, 9.5), chip.size.x, Color(ink, 0.35 if screen["state"] == "dark" else 1.0), LABEL, true, HORIZONTAL_ALIGNMENT_CENTER)
 			if not now["changed"].is_empty():
-				_mark(Rect2(chip.position + Vector2(3.0, 0.0), chip.size - Vector2(6.0, 2.0)), ink)
+				_mark(Rect2(chip.position + Vector2(3.0, 0.0), chip.size - Vector2(6.0, 2.0)), ink, MARK_MOST)
 			continue
 
 
@@ -336,7 +336,7 @@ func _tile(rect: Rect2, index: int, now: Dictionary, flash: bool) -> void:
 	bad_low = false
 	for place_index in mini(now["marked"], now["changed"].size()):
 		if _spots.has(now["changed"][place_index]) and not str(now["changed"][place_index]).begins_with("l"):  # a new line's mark is its bar
-			_mark(_spots[now["changed"][place_index]], ink)
+			_mark(_spots[now["changed"][place_index]], ink, mark_most(now["changed"][place_index]))
 	if _spots.has(_active):
 		_reticle(rect, _spots[_active], ink, screen["pages"][now["page"]]["kind"] in ["plot", "scatter", "grid"])
 
@@ -416,17 +416,32 @@ func _spot(place: String, box: Rect2, color: Color) -> Color:
 
 ## Where the mark of a changed thing stands: a line under the thing, a stroke high (`unit`)
 ## and a stroke's clear below it, as wide as the thing's own bounds (`box`: a figure's
-## measured width, a point's) and never wider than MARK_MOST (under a whole row it is drawn
-## under the row's name): an underline of the figure itself, so it cannot be taken for a
-## stray mark beside it, lines up with its column and never leaves the screen.
-static func mark_box(box: Rect2, unit: float) -> Rect2:
-	return Rect2(Vector2(box.position.x, box.end.y + unit), Vector2(minf(box.size.x, MARK_MOST), unit))
+## measured width, a cell's, a point's) whatever they are, so the line under a figure runs
+## from its first glyph to its last in any face: an underline of the figure itself, so it
+## cannot be taken for a stray mark beside it and lines up with its column. Only a whole
+## row's (`most`: mark_most) is cut short: it is drawn under the row's name.
+static func mark_box(box: Rect2, unit: float, most: float = INF) -> Rect2:
+	return Rect2(Vector2(box.position.x, box.end.y + unit), Vector2(minf(box.size.x, most), unit))
+
+
+## The most the mark of the thing at `place` of a page is wide: MARK_MOST for a whole row
+## (`r<row>`: its bounds are the screen's width), nothing for a thing with bounds of its own.
+static func mark_most(place: String) -> float:
+	return MARK_MOST if place.begins_with("r") and not place.contains("c") else INF
 
 
 ## The mark of a changed thing (mark_box), in the ink the thing is written in.
-func _mark(box: Rect2, color: Color) -> void:
-	var at := mark_box(box, stroke())
-	draw_rect(Rect2(_px(at.position), at.size), color)
+func _mark(box: Rect2, color: Color, most: float = INF) -> void:
+	draw_rect(mark_drawn(box, most), color)
+
+
+## The mark under `box` as it is drawn: both its ends put on the window's pixels (_px), where
+## the edges of the thing over it fall, so the line is exactly as wide as the thing looks,
+## starts where it starts and stands one stroke under it.
+func mark_drawn(box: Rect2, most: float = INF) -> Rect2:
+	var at := mark_box(box, stroke(), most)
+	var from := _px(at.position)
+	return Rect2(from, Vector2(_px(at.end).x - from.x, at.size.y))
 
 
 ## The reticle on `box` inside the screen `rect`: a bracket at each of the box's corners and
@@ -924,11 +939,25 @@ func _target(body: Rect2, page: Dictionary, ink: Color, bound: bool) -> void:
 		_round(Rect2(body.position.x, top + 23.0, body.size.x, 4.0), int(row["index"]), int(row["count"]), ink)
 
 
+## Where the console's own corner is drawn: at its position, or, in a window that sets its
+## controls on whole pixels of the canvas (the engine's default), on the whole pixel nearest
+## to it. That is a pixel of the canvas, not of the window, so at most scales it is not where
+## `position` says, and what is put on the window's pixels has to count from here.
+func drawn_at() -> Vector2:
+	return snapped_corner(position, is_inside_tree() and get_viewport().gui_snap_controls_to_pixels)
+
+
+## A control's corner as the engine draws it: `at`, or the whole pixel nearest to it (`snaps`).
+static func snapped_corner(at: Vector2, snaps: bool) -> Vector2:
+	return (at + Vector2(0.5, 0.5)).floor() if snaps else at
+
+
 ## The whole pixel of the window nearest to `at` (a place inside the console).
 func _px(at: Vector2) -> Vector2:
 	if not is_equal_approx(_zoom, 1.0):
 		return at  # the grid's tiles stand where the canvas scales them
-	return ((position + at) * _scale).round() / _scale - position
+	var corner := drawn_at()
+	return ((corner + at) * _scale).round() / _scale - corner
 
 
 ## A stroke's width: a whole number of the window's pixels, one at least, in the console's own.

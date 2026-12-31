@@ -504,6 +504,49 @@ func test_the_consoles_strokes_stand_on_the_windows_pixels_at_any_scale() -> voi
 	panel.free()
 
 
+## The pixels of the window a filled box from `from` to `to` (the window's pixels, not whole)
+## covers along one axis: those whose middle is inside it, as [first, one past the last].
+static func covered(from: float, to: float) -> Array:
+	return [ceilf(from - 0.5), ceilf(to - 0.5)]
+
+
+## Whether an edge at `at` (the window's pixels) runs through the middle of a pixel, where a
+## renderer may give the pixel to either side.
+static func on_a_middle(at: float) -> bool:
+	return absf(at - floorf(at) - 0.5) < 0.01
+
+
+func test_a_mark_is_as_wide_as_the_thing_over_it_looks_wherever_the_console_stands() -> void:
+	var root: Window = (Engine.get_main_loop() as SceneTree).root
+	var panel := SolverConsolePanel.new()
+	panel.console = seen([plan()])
+	root.add_child(panel)
+	check(root.gui_snap_controls_to_pixels, "the window sets its controls on whole pixels of the canvas")
+	var compared := 0
+	for scale: float in [1.0, 1.1111, 1.25, 1.3889, 0.9549, 1.6667, 2.0, 2.2222, 2.25]:
+		for inset: float in [0.0, 0.3, 0.45, 0.7]:
+			panel.place(Vector2(1152.0, 720.0), scale, 34.2, inset, 300.0)
+			var corner := panel.drawn_at()
+			equal(corner, (panel.position + Vector2(0.5, 0.5)).floor(), "the console is drawn from a whole pixel of the canvas")
+			for index in 9:  # the cells of a page of nodes, 11 apart
+				var cell := Rect2(Vector2(222.0 + index * 11.0, 16.0), Vector2(8.0, 8.0))
+				var mark := panel.mark_drawn(cell)
+				near(mark.size.y * scale, maxf(roundf(scale), 1.0), 0.001, "a stroke high")
+				var left := (corner.x + cell.position.x) * scale
+				var right := (corner.x + cell.end.x) * scale
+				var bottom := (corner.y + cell.end.y) * scale
+				if on_a_middle(left) or on_a_middle(right) or on_a_middle(bottom):
+					continue
+				compared += 1
+				equal(covered((corner.x + mark.position.x) * scale, (corner.x + mark.end.x) * scale), covered(left, right),
+					"the mark starts and ends on the cell's own pixels at %.4f, %.2f in, cell %d" % [scale, inset, index])
+				var clear := covered(bottom, (corner.y + mark.position.y) * scale)
+				near(clear[1] - clear[0], maxf(roundf(scale), 1.0), 0.001, "one stroke clear under the cell at %.4f" % scale)
+	check(compared > 200, "most cells' edges are clear of a pixel's middle: %d" % compared)
+	root.remove_child(panel)
+	panel.free()
+
+
 func test_one_reticle_is_one_block_and_a_reticle_that_leaves_takes_its_block_with_it() -> void:
 	var feed := document("2026-01-01T00:00:30Z", {"nodes": []})
 	feed["nodes"] = [{"name": "x86-5", "arch": "x86_64", "state": "idle", "cpus_total": 16, "cpus_alloc": 0}, {"name": "x86-4", "arch": "x86_64", "state": "idle", "cpus_total": 16, "cpus_alloc": 0}]
@@ -527,8 +570,24 @@ func test_a_changed_things_mark_is_a_line_under_it_inside_its_own_bounds() -> vo
 		equal([mark.position.x, mark.size.x], [figure.position.x, figure.size.x], "as wide as the figure, under its own column")
 		near(mark.size.y, unit, 0.001, "a stroke high")
 		check(mark.position.y >= figure.end.y and mark.end.y <= figure.end.y + 2.0 * unit + 0.001 and not mark.intersects(figure), "just under the figure, never on its digits")
-		var row := SolverConsolePanel.mark_box(Rect2(3.0, 20.0, 98.0, 9.0), unit)
+		var long := Rect2(60.0, 20.0, 27.5, 9.0)
+		equal([SolverConsolePanel.mark_box(long, unit, SolverConsolePanel.mark_most("r1c2")).position.x, SolverConsolePanel.mark_box(long, unit, SolverConsolePanel.mark_most("r1c2")).size.x], [long.position.x, long.size.x],
+			"a long figure's line reaches its last glyph")
+		var row := SolverConsolePanel.mark_box(Rect2(3.0, 20.0, 98.0, 9.0), unit, SolverConsolePanel.mark_most("r1"))
 		equal([row.position.x, row.size.x], [3.0, SolverConsolePanel.MARK_MOST], "under a whole row: a short line under the row's name, inside the screen")
+	equal(["r0", "r12", "r0c1", "r3c2", "g2", "pt", "p4"].map(func(place: String) -> bool: return SolverConsolePanel.mark_most(place) < INF), [true, true, false, false, false, false, false],
+		"only a whole row's line is cut short")
+	var faces := SolverConsolePanel.new()
+	faces.console = seen([plan()])
+	for width: float in [0.85, 1.0, 0.7]:  # the face narrowed, as cut, and a narrower one
+		SolverConsolePanel.narrow_override = width
+		for figure: String in ["43.40", "63.74", "126>131", "7"]:
+			var full := SolverConsolePanel.wide(figure)
+			var under := faces.mark_drawn(Rect2(80.0 - full, 20.0, full, 9.0), SolverConsolePanel.mark_most("r0c2"))
+			near(under.position.x, 80.0 - full, 0.5, "the line starts at the figure's first glyph")
+			near(under.end.x, 80.0, 0.5, "and ends at its last, at %.2f of the face: %s" % [width, figure])
+	SolverConsolePanel.narrow_override = -1.0
+	faces.free()
 	var letters := func(text: String) -> float: return text.length() * 4.0
 	var layout: Dictionary = SolverConsolePanel.column_places([["", "ACT", "WRT", "NODES"], ["X86", "1", "1", "126>131"]], 95.0, letters, SolverConsolePanel.COLUMN_GAP)
 	var rights: Array = Array(layout["rights"])
