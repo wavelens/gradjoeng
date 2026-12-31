@@ -556,6 +556,42 @@ With `--control-url` (or a server whose `/control/state` answers, probed with `-
 
 `selected` is the one body the server holds (a node, a job, a worker, an evaluation or a build): every select replaces it, so nothing is ever selected alongside anything else; the console selects the highlighted body itself before an action that needs it, and a card's SELECTED badge or a job row's marker shows what the server holds. `armed_for` counts the toggle's seconds down; `groups` carry the controls with the key each one answers to (one the console binds itself, see the key table, is dropped: the control keeps its button), what it `needs` selected (`node`, `job` or nothing), whether the server arms it on a first press and runs it on a second (`two_press`), whether it changes anything (`mutates`, needs ARMED), whether its fire carries a `reason` (with `prompt`, the text line asks for that instead: a number of nodes, minutes of hold), and whether it may run now (`enabled`, else `hint` says why not); a group's `kind` (`moon` when absent, `worker`, `evaluation`, `build`) says which body's controls they are and a worker group's `role` (`dispatcher`, `exec_host`) which workers; `needs` may also be `partition` or `exec_host` for those; `selected` may carry the worker the server holds (`kind`, `id`, `name`, `role`); `results` are the newest log lines, each with its `seq` (`log_seq` is the newest); `inspections` hold the newest inspect of each host (`at`, `ok`, `summary`, `lines`); `heal`, when the server runs a smart-retry healer, carries its numbers: `enabled`, `mode` (`live` or `observe`), `present` (whether its state exists), `budget` (`used`, `per_hour`, `left`), `breaker` (`open`, `until` as unix seconds, `consecutive`, `threshold`), `counts` for the hour (`retried`, `skipped`, `noted`, `denied`), `pass_age` (seconds since its last pass), `pass_error`, `watch` (retries it still watches), `rules`, `deny`, `busy` (the smart retry running now), `decisions` (the newest, oldest first: `kind`, `id`, `name`, `verdict`, `sig`, `action`, `why`, `at`, `by`) and `verdicts` by `<kind>:<id>` (`verdict`, `action`, `sig`, `at`; a build by its derivation build id, an exec job by its id). A merge queue is selected by its repository (`kind` `queue`, `id` `owner/name`, `name` its label) with the entry the operator picked on its lane (`pr`, `title`, `state`, `position`); the answer and `selected` carry `pr`. `autovon`, when the server serves AUTOVON, describes those controls: `enabled`, `repo` and `branch` (the queue held), `repos` (the ones it may target), `paused`, `busy`, `target` (the picked entry: `number`, `title`, `state`, `position`), `plan` (the direct merge read for it: `ready`, `resolving`, `error`, `verb`, `admin`, `changes`, `merge`, `mss`, `review`, `base`, `head`), `last` (the newest bump-log line) and `log` (its tail); a control's `elevated` marks the direct merge, and the group's labels name the picked entry. Unknown fields are ignored.
 
+## Resolve view
+
+`!` (or the lifebuoy left of the settings gear) opens the resolve view: what is wrong right now,
+and what can be done about it. The mark in the chrome is a lifebuoy while nothing is wrong; with
+findings it wears their count in the worst one's colour (red, amber, steel).
+
+At the left stand the findings, the worst first: a glyph for the kind, two words, the body it
+is about and how long it has stood. A finding is the present state, never an average: it is
+there while the feeds show it and gone on the first snapshot that does not. Beside the list the
+picked finding's evidence, a bar and a number a row, and the levers that answer it.
+
+| Finding | Read from | Shown when |
+|---|---|---|
+| feed stale, feed silent | the fleet feed's `stale` word, the poll itself | the feed says its snapshot is old, or has not answered for 30 s (every other finding is then old news) |
+| builds stuck | the worker list (`assigned_jobs`), the feed's `topology.dispatchers` and `jobs`; or `triage.orphans` | a worker that hands its builds to a pool holds some while the pool has no job, running or pending, for 3 minutes |
+| pod not up | `triage.pods` | the control server names a pod that should run and does not, with its reason |
+| pool short | the feed's `jobs` (`reason`, `wait_s`, `cpus`), `nodes` and `scaling` | jobs have waited on nodes for 2 minutes and the pool's free cpus do not hold them; bad at the pool's ceiling or after 30 minutes |
+| store full, cache full, disk full | `triage.stores`, a host's `disk_pct` | 85 % used; bad from 95 % |
+| breaker open, budget spent, retry burst | the feed's `healer` | the breaker is open, the hour's retries are spent, or 5 retries fell within 10 minutes |
+| hosts out | the feed's `nodes` and `scaling` | hosts of a pool are down, or drained without the pool's scaler having asked for fewer (nodes a scaler drains on its way down are no fault) |
+| failures | the feed's `evaluations` | 4 evaluations failed within 15 minutes |
+
+`triage` is what a control server sees and the feed does not (`orphans`: rows of `{worker,
+name, builds, since_s, evaluations}`; `pods`: `{name, role, phase, reason, since_s, restarts}`;
+`stores`: `{name, kind, used_pct, free_gb}`). Without it those findings are not made; the
+others need only the feed.
+
+Beneath stand all the levers, a column a group: the ones that only look, the ones with a way
+back, the ones without. A lever wears a mark for who may pull it (an eye: it only looks; a
+lock: nobody; one figure: the person at the console; a figure and a spark: an assistant too,
+on that person's word), and while it cannot be pulled a chip says what it needs. A lever is
+never hidden and never acted out by the console itself.
+
+`--demo` makes its incidents up (a worker holding builds, a pod that does not start, a store
+that fills), so the view can be looked at without a cluster.
+
 ## Link outages
 
 Every poll of the API and of the fleet feed is watched: a request that receives nothing for 12 seconds is dropped, a failed path waits 1 second before its next try and doubles the wait up to 30 seconds, a path that answered slowly is polled less often, and the first success resets all of it. While the polls fail, the telemetry readout in the top right reads `RECONNECTING Ns` with a red dot, and after 30 seconds of that the event stream is dropped and reconnected so it comes back as soon as the link does. The animation never waits on the network.

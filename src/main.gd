@@ -173,6 +173,8 @@ var settings_path := Settings.PATH
 var settings: SettingsLive
 ## The music behind the console (`--music-dir`), with its button in the chrome; `z` and `n`.
 var music: Music
+## The resolve view (`!`): what is wrong now, and the levers.
+var toolkit: ToolkitLive
 var _tree_tick := 0
 var _tree_placed := {}
 ## Whether the feeds are shown (`g` folds them away or brings them back, in either view); they
@@ -376,6 +378,9 @@ func _ready() -> void:
 	_apply_visibility()
 	startup = StartupScreen.cover(self, systems)
 	settings.attach()
+	toolkit = ToolkitLive.new(self)
+	add_child(toolkit)
+	toolkit.attach()
 
 
 ## `--splash`: the startup screen alone, with the line given; nothing else is built or asked.
@@ -780,6 +785,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event.keycode == KEY_ESCAPE:
 		_escape()
+		get_viewport().set_input_as_handled()
+		return
+	if event.unicode == ToolkitLive.KEY and not celestial_list.visible:
+		toolkit.toggle()
 		get_viewport().set_input_as_handled()
 		return
 	if event.unicode == COST_KEY and not celestial_list.visible:
