@@ -1717,7 +1717,10 @@ func _track_ring_numbers(hard: Array[Rect2]) -> void:
 		var on_screen := callout.duplicate()
 		on_screen["at"] = rig.unproject_position(at)
 		callouts.append(on_screen)
-	ring_numbers.track(callouts, sun, reach, hard, window)
+	var disc := sun.distance_to(rig.unproject_position(centre + rig.global_basis.x * World.SUN_RADIUS))
+	var avoid: Array[Rect2] = hard.duplicate()
+	avoid.append(Rect2(sun - Vector2(disc, disc), Vector2(disc, disc) * 2.0))  # no number on the sun's disc
+	ring_numbers.track(callouts, sun, reach, avoid, window)
 
 
 ## `t`, a click on the server's plate or on a type badge of its card: the list opens with the

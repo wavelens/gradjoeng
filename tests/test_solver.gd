@@ -1729,46 +1729,45 @@ func test_the_view_notes_every_rings_numbers_for_the_screen_and_none_without_a_p
 	view.free()
 
 
-static func callouts_at(sun: Vector2, reach: float) -> Array[Dictionary]:
+static func callouts_at(sun: Vector2, reach: float, turn: float = 0.0) -> Array[Dictionary]:
 	var callouts: Array[Dictionary] = []
 	for ring in 3:
 		for corner in 6:
-			var way := Vector2.RIGHT.rotated(corner * TAU / 6.0 + ring * 0.3)
+			var way := Vector2.RIGHT.rotated(corner * TAU / 6.0 + ring * 0.3 + turn)
 			callouts.append({"ring": ring, "kind": "corner", "corner": corner, "at": sun + way * reach * (0.8 + 0.1 * ring), "text": "%d00s" % corner, "tone": Color.WHITE})
-		callouts.append({"ring": ring, "kind": "chosen", "at": sun + Vector2(4.0 * ring, 6.0), "text": ["$19/h", "64s", "4 nodes"][ring], "tone": Color.WHITE})
+		callouts.append({"ring": ring, "kind": "chosen", "at": sun + Vector2.RIGHT.rotated(ring * 2.2 + 0.4 + turn) * reach * (0.75 + 0.1 * ring), "text": ["$19/h", "64s", "4 nodes"][ring], "tone": Color.WHITE})
 	return callouts
 
 
-func test_the_rings_numbers_stand_apart_outside_the_rings_and_clear_of_what_is_there() -> void:
+func test_the_rings_numbers_are_pinned_to_their_places_and_stand_clear_of_what_is_there() -> void:
 	var letters := func(text: String, _bold: bool, text_size: int) -> Vector2: return Vector2(text.length() * text_size * 0.5, text_size + 2.0)
 	var window := Vector2(1152.0, 720.0)
 	var sun := Vector2(576.0, 360.0)
 	var plate := Rect2(sun + Vector2(-80.0, 62.0), Vector2(160.0, 60.0))
-	var pill := Rect2(sun + Vector2(-150.0, -150.0), Vector2(330.0, 44.0))
 	for reach: float in [30.0, 45.0, 70.0, 119.0, 160.0, 260.0]:
-		var avoid: Array[Rect2] = [plate, pill]
-		var placed := RingNumbers.layout(callouts_at(sun, reach), sun, reach, avoid, window, letters)
-		var chosen := placed.filter(func(row: Dictionary) -> bool: return row["kind"] == "chosen")
-		equal(chosen.size(), 3, "the three chosen values always show (reach %d)" % reach)
-		equal(placed.size() > 3, reach >= RingNumbers.NEAR, "the corners' numbers only from near (reach %d: %d plates)" % [reach, placed.size()])
-		for index in placed.size():
-			var box: Rect2 = placed[index]["box"]
-			check(Rect2(Vector2.ZERO, window).encloses(box), "inside the window")
-			check(not box.intersects(plate) and not box.intersects(pill), "not on the plate under the sun or the pill over it: %s" % box)
-			for other in index:
-				check(not box.intersects(placed[other]["box"]), "no two numbers on each other (reach %d): %s %s" % [reach, placed[index]["text"], placed[other]["text"]])
-		for row in chosen:
-			var box: Rect2 = row["box"]
-			var nearest := Vector2(clampf(sun.x, box.position.x, box.end.x), clampf(sun.y, box.position.y, box.end.y))
-			check(sun.distance_to(nearest) >= maxf(RingNumbers.CLEAR, reach + RingNumbers.PAST) - 1.5, "outside the rings and the sun's glow (reach %d): %.0f" % [reach, sun.distance_to(nearest)])
-		var first: Rect2 = chosen[0]["box"]
-		var second: Rect2 = chosen[1]["box"]
-		var third: Rect2 = chosen[2]["box"]
-		check(first.end.x < sun.x and second.position.x > sun.x and third.position.x > sun.x and second.end.y < third.position.y, "the money's to the left, the time's to the upper right, the nodes' to the lower right")
+		for turn: float in [0.0, 0.7, 1.9, 3.3, 4.6]:
+			var avoid: Array[Rect2] = [plate, Rect2(sun - Vector2(reach, reach) * 0.55, Vector2(reach, reach) * 1.1)]
+			var callouts := callouts_at(sun, reach, turn)
+			var placed := RingNumbers.layout(callouts, sun, reach, avoid, window, letters)
+			var chosen := placed.filter(func(row: Dictionary) -> bool: return row["kind"] == "chosen")
+			equal(chosen.size(), 3, "the three chosen values always show (reach %d)" % reach)
+			equal(placed.size() > 3, reach >= RingNumbers.NEAR, "the corners' numbers only from near (reach %d: %d plates)" % [reach, placed.size()])
+			for index in placed.size():
+				var box: Rect2 = placed[index]["box"]
+				var at: Vector2 = placed[index]["at"]
+				check(not box.intersects(plate) and not box.intersects(avoid[1]), "not on the server's plate or the sun (reach %d turn %.1f): %s" % [reach, turn, placed[index]["text"]])
+				for other in index:
+					check(not box.intersects(placed[other]["box"]), "no two numbers on each other (reach %d turn %.1f): %s %s" % [reach, turn, placed[index]["text"], placed[other]["text"]])
+				var out := (box.get_center() - at)
+				check(out.length() > 0.0 and out.normalized().dot((at - sun).normalized()) > 0.97, "the plate stands out from its own place, on the line from the sun through it (reach %d turn %.1f): %s" % [reach, turn, placed[index]["text"]])
+				var nearest := Vector2(clampf(at.x, box.position.x, box.end.x), clampf(at.y, box.position.y, box.end.y))
+				check(at.distance_to(nearest) >= (RingNumbers.STUB if placed[index]["kind"] == "chosen" else RingNumbers.CORNER_OUT) - 1.5, "a stub's length from its place")
+	var here := RingNumbers.layout(callouts_at(sun, 45.0, 0.0), sun, 45.0, [] as Array[Rect2], window, letters)
+	var there := RingNumbers.layout(callouts_at(sun, 45.0, 1.0), sun, 45.0, [] as Array[Rect2], window, letters)
+	for index in 3:
+		var before: Rect2 = here[index]["box"]
+		var after: Rect2 = there[index]["box"]
+		near((after.get_center() - sun).angle_to(before.get_center() - sun), -1.0, 0.25, "the ring turns: its plate goes round with it")
+		near(RingNumbers.pinned(sun, here[index]["at"], RingNumbers.STUB, before.size).position.distance_to(before.position), 0.0, 1.0, "with nothing in its way a plate stands one stub out")
 	equal(RingNumbers.layout([] as Array[Dictionary], sun, 45.0, [] as Array[Rect2], window, letters).size(), 0, "no numbers: no plates")
-	var crowded: Array[Rect2] = [Rect2(sun + Vector2(80.0, -60.0), Vector2(120.0, 30.0))]
-	var moved := RingNumbers.layout(callouts_at(sun, 45.0), sun, 45.0, crowded, window, letters)
-	var moved_box: Rect2 = moved[1]["box"]
-	check(not moved_box.intersects(crowded[0]), "a plate whose place is taken moves round its sector")
-	var twice := RingNumbers.layout(callouts_at(sun, 45.0), sun, 45.0, crowded, window, letters)
-	equal(str(twice), str(moved), "the same picture gives the same places: nothing moves by itself")
+	equal(str(RingNumbers.layout(callouts_at(sun, 45.0), sun, 45.0, [plate] as Array[Rect2], window, letters)), str(RingNumbers.layout(callouts_at(sun, 45.0), sun, 45.0, [plate] as Array[Rect2], window, letters)), "the same picture gives the same places: nothing moves by itself")
