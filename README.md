@@ -98,7 +98,7 @@ nix run github:wavelens/gradjoeng -- --url https://gradient.example.com --token-
 
 That is the whole Gradient view. Every request is a read.
 
-**4. With greydient, or a bridge of your own.** The fleet, the planner, the costs and the levers are not in stock Gradient. They come from greydient, a fork of Gradient, and the bridge that runs beside it ([which feed comes from where](#stock-gradient-or-greydient)), or from a service of your own that answers the same routes. A bridge that serves them under the server's own URL needs no more flags; `/fleet`, `/control` and `/events` are probed:
+**4. With greydient.** The fleet, the planner, the costs and the levers are not in stock Gradient. They come from greydient, a fork of Gradient, and the bridge that runs beside it ([which feed comes from where](#stock-gradient-or-greydient)). A greydient whose bridge answers under the server's own URL needs no more flags; `/fleet`, `/control` and `/events` are probed:
 
 ```sh
 nix run github:wavelens/gradjoeng -- --url http://127.0.0.1:8080 --token-file token.txt
@@ -261,7 +261,7 @@ Only what differs from the built-in value is written. A token or a key is never 
 
 ## Data sources
 
-Four sources, each optional but the first. The first is the API of stock upstream [Gradient](https://github.com/wavelens/gradient), read as it is. The other three are not part of Gradient: they are served by greydient, a fork of Gradient, and its bridge ([below](#stock-gradient-or-greydient)), or by small HTTP services of your own that answer the same routes. None ships here. `--demo` plays all four from inside the program, through the same parsers.
+Four sources, each optional but the first. The first is the API of stock upstream [Gradient](https://github.com/wavelens/gradient), read as it is. The other three are not part of Gradient: they are served by greydient, a fork of Gradient, and its bridge ([below](#stock-gradient-or-greydient)). Gradjöng is the live view for greydient; against stock Gradient it shows what the first source holds. `--demo` plays all four from inside the program, through the same parsers.
 
 | Source | Flag | Lights up |
 |---|---|---|
@@ -272,7 +272,7 @@ Four sources, each optional but the first. The first is the API of stock upstrea
 
 ### Stock Gradient or greydient
 
-greydient is a fork of Gradient that builds on a Slurm cluster through grey-havens: one scheduler job per evaluation and system instead of one build per worker slot, and a node planner in the server that sizes the cluster for the work. A bridge, a small HTTP service deployed beside the greydient server, reads the server, the scheduler and the cluster and serves the three feeds. The planner's branch of the fork and the bridge are not published yet, so there is no link to give here; the contracts in `docs/` are what a bridge of your own has to answer.
+greydient is a fork of Gradient that builds on a Slurm cluster through grey-havens: one scheduler job per evaluation and system instead of one build per worker slot, and a node planner in the server that sizes the cluster for the work. A bridge, a small HTTP service deployed beside the greydient server, reads the server, the scheduler and the cluster and serves the three feeds. The planner's branch of the fork and the bridge are not published yet, so there is no link to give here.
 
 | What the console reads | Stock upstream Gradient | greydient | Without it |
 |---|---|---|---|
@@ -301,61 +301,17 @@ Every route in this table is in stock upstream Gradient. Read with `Authorizatio
 
 More: [docs/gradient-api.md](docs/gradient-api.md).
 
-### The fleet feed
+### Pointing at greydient's feeds
 
-One `GET` that answers one JSON document. No authentication: keep it on localhost or behind a tunnel. The least that shows a fleet:
+| Feed | Flag | Without the flag |
+|---|---|---|
+| Fleet feed | `--fleet-url URL` | `<url>/fleet` is asked once |
+| Control server | `--control-url URL` | `<url>/control` is asked once |
+| Event stream | `--events-url URL` | `<url>/events` is asked once |
 
-```json
-{
-  "polled_at": "2026-01-01T12:00:00Z",
-  "label": "lab",
-  "nodes": [{"name": "node-1", "arch": "x86_64", "partition": "batch", "state": "mixed", "cpus_alloc": 8, "cpus_total": 16, "jobs": ["42"]}],
-  "jobs": [{"id": "42", "name": "hello-1.0", "partition": "batch", "node": "node-1", "state": "running", "elapsed_s": 125}]
-}
-```
+The fleet feed and the event stream have no authentication: keep them on localhost or behind a tunnel. The console never acts on a cluster itself. A lever is a request to the control server, sent only with `--operator NAME`, and with the key of `--dispatch-key-file` where the server asks for one; what a lever may do is the server's to say.
 
-Every other top-level key is optional and switches one layer on. Unknown keys are ignored.
-
-| Key | Layer |
-|---|---|
-| `nodes`, `jobs` | moons, band, queue inspector (`jobs[].cpus`, `mem_mb`, `reason`, `wait_s`) |
-| `project`, `label`, `error`, `stale`, `stale_s` | the system's name; a feed that is old says so itself |
-| `topology` | which worker each partition's hosts orbit |
-| `autoscale`, `scaling` | pool targets and gates on the cards |
-| `jobs[].evaluations` | activity links from an evaluation to the hosts building for it |
-| `substitutions`, `cached`, `evaluations` | where a substituted build came from, which cache holds an output, statuses the event stream never repeats |
-| `merge_queues` | gates, ships and queue places |
-| `cost` | the cost view |
-| `solver` (+ `performance`, `trace`, `considered`) | planner rings and console |
-| `dispatch`, `instance_types` | machine plates, the server's own machine |
-| `healer` | retries and declines as light |
-| `federation` | one instance per node |
-
-Routes beside the document, each optional (a 404 is left alone). `<base>` is the feed's URL without its last path part:
-
-| Request | For |
-|---|---|
-| `GET <feed>?lean=1&have=<digest>` | the poll itself; may answer `{"unchanged": true, ...}` |
-| `GET <base>/substitutions?since=T`, `<base>/cached?since=T` | the long lists, in pages |
-| `GET <base>/log/<kind>/<id>?since=N` | a build's or exec job's log through the bridge |
-| `POST <base>/dispatch/request`, `.../cancel` | write down (or take back) a request for another server type |
-
-Every field and every drawing rule: [docs/fleet-feed.md](docs/fleet-feed.md), [docs/planner.md](docs/planner.md).
-
-### Control server and event stream
-
-The console never acts on a cluster itself. A lever is a request to the control server, and what it may do is the server's to say.
-
-| Request | For |
-|---|---|
-| `GET /control/state` | armed, hold, selection, groups of controls, results |
-| `POST /control/select`, `/control/armed`, `/control/arm`, `/control/fire` | the controls panel |
-| `GET /control/levers`, `/control/lever/whatif`, `/control/lever/plan` | the instance-type panel |
-| `GET /control/resolve`; `POST /control/resolve/read`, `/preview`, `/apply` | the resolve view |
-| `GET /control/solver/inputs` and the routes beside it | the planner's inputs, staged and dry-run |
-| `GET <events>?since=<seq>&wait=<s>` | operator lines `{seq, ts, tag, text, class, refs}` |
-
-Plain HTTP, no authentication of its own beyond the optional `X-Dispatch-Key`. Shapes: [docs/control-server.md](docs/control-server.md), [docs/fleet-feed.md](docs/fleet-feed.md#event-stream).
+What each part of the feeds draws: [docs/fleet-feed.md](docs/fleet-feed.md), [docs/planner.md](docs/planner.md), [docs/control-server.md](docs/control-server.md).
 
 ## Platforms
 
@@ -392,7 +348,7 @@ No audio ships here and none is fetched. `--music-dir DIR` (or `GRADJOENG_MUSIC_
 | `TOKEN REFUSED` under a sun | one of several clusters refused its token | fix its token file; `t` in the settings panel opens its connections again |
 | `LINK SLOW 3.2s` | answers come, late | nothing |
 | `feed none` on the title card | stock Gradient: it serves no fleet feed at `<url>/fleet` ([greydient's bridge does](#stock-gradient-or-greydient)) | expected; or name one with `--fleet-url` |
-| `fleet stale Ns`, dimmed moons | the feed says its own snapshot is old | look at the bridge |
+| `fleet stale Ns`, dimmed moons | the feed says its own snapshot is old | look at greydient's bridge |
 | `view only: no control server` | none answered at `<url>/control`; stock Gradient has none | expected; or `--control-url` |
 | `needs: --operator`, `needs: key file` on a lever | a change wants a name, and a key when the server asks for one | `--operator NAME`, `--dispatch-key-file FILE` |
 | `needs: control server`, `needs: levers on the control server` | no control server, or one without the resolve routes | expected without one; the findings still show |
@@ -413,9 +369,9 @@ The long form, one page a subject:
 | [docs/demo.md](docs/demo.md) | what a loop of the demo shows, and what it cannot |
 | [docs/setup.md](docs/setup.md) | settings panel and file, sky, typeface, music, launcher, the longer option notes |
 | [docs/gradient-api.md](docs/gradient-api.md) | what is read from Gradient, and the API key |
-| [docs/fleet-feed.md](docs/fleet-feed.md) | the fleet feed's fields: fleet, cost, machines, healer, federation, event stream |
-| [docs/planner.md](docs/planner.md) | the planner's rings and console, and the `solver` object |
-| [docs/control-server.md](docs/control-server.md) | the control server's routes, the resolve view, the levers, the planner's inputs |
+| [docs/fleet-feed.md](docs/fleet-feed.md) | what is drawn from greydient's fleet feed: fleet, cost, machines, healer, federation, event stream |
+| [docs/planner.md](docs/planner.md) | the planner's rings and console |
+| [docs/control-server.md](docs/control-server.md) | the controls panel, the resolve view, the levers, the planner's inputs |
 
 ## Development
 
@@ -466,7 +422,7 @@ Version 0.9.0. One suite of headless tests covers the model and the parsers; not
 | | |
 |---|---|
 | **Solid** | the Gradient view (events, workers, caches, evaluations, builds), replay, the demo, settings, the tree view, links that drop and come back |
-| **Works, needs greydient or your bridge** | everything from the fleet feed, the control server and the event stream: none of it is in stock Gradient. The contracts are in `docs/`; no bridge or control server is in this repository |
+| **Works, needs greydient** | everything from the fleet feed, the control server and the event stream: none of it is in stock Gradient, and no bridge or control server is in this repository |
 | **Experimental** | the resolve view's levers and planner inputs, the federation view, the cost view's attribution. Parts of the planner's scene are switched off for now (the solve's flash, the arcs, the type tokens, the work packets) |
 | **Not done** | a release package for aarch64-linux, a Windows package |
 

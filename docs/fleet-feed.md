@@ -1,6 +1,6 @@
 # The fleet feed
 
-An optional JSON document beside the Gradient API. Stock upstream Gradient does not serve it: it comes from the bridge that runs beside greydient, a fork of Gradient, or from a bridge of your own ([which feed comes from where](../README.md#stock-gradient-or-greydient)). Every top-level object in it is optional and lights up one layer of the view. The [README](../README.md#the-fleet-feed) has the summary.
+What the console draws from the fleet feed: a JSON document beside the Gradient API. Stock upstream Gradient does not serve it: it comes from the bridge that runs beside greydient, a fork of Gradient ([which feed comes from where](../README.md#stock-gradient-or-greydient)). Each part of it lights up one layer of the view; the feed's field names stand here only so that a drawing can be traced to the part it is read from.
 
 ## Fleet feed
 
@@ -10,35 +10,13 @@ With a fleet feed, Gradjöng adds a band along the bottom for the build fleet be
 
 The same hosts are moons in the system too: each orbits the Gradient worker that controls its fleet (below), and only a host without one rides a ring per pool (`arch`) around the server, between the evaluation orbits and the worker ring. A draining host is yellow-green and hatched (dashes round its ring, on the moons and on the band's tiles alike), a hue and a pattern apart from the orange of fetching. A moon's size follows its machine's (see Machines), it is lit while a job runs or a build is live on it and dims when idle, its lit fraction is its allocated CPU share (or `disk_pct`, 0-100, when a node carries it), a drained host is a dark moon and a down host a cracked one, and a solid mote circles the moon per running job (past 16 moons on one ring or orbit, only round the busy, hovered and selected moons, the ones that keep their names). Around each moon sits a solid activity ring (no glow, the moon itself is not haloed) that says what the host does: arcs clockwise from the top, one colour per state the host is in (building blue, running green, fetching or substituting orange, copying in purple, uploading pink, waiting for an output slate, idle dark, draining amber, down and failed red), each arc as long as the host's share in that state, a dark seam two pixels wide between arcs, sharp at any zoom. A down host is all red; the running jobs split the allocated share evenly, each in its own colour (a job that builds is building, else its activity, else running); the rest of the ring is idle, or draining on a drained host, so an idle host wears one dark ring. Inside it sits a thin ring in the pool's colour, and a burst of the pool's colour washes over the ring when the host's state changes. The band's header carries the ring's legend (a swatch and a word per state) while the details are open and the window has room, hovering a moon or a tile lists the host's arcs with their shares, and the ring keeps its arcs, muted, in the tree view, where it shrinks to fit its row (never more than 0.42 of the row pitch, the glyph under it smaller still), so neighbouring rows' rings never overlap. A moon in focus (hovered, selected, or highlighted from the list) carries a label on each arc of its ring: the state's word and the arc's share as a count over the host's CPUs (`building 3/8`; a percentage when the feed gives no CPU count), in the arc's colour on a dark pill just outside the ring at the arc's midpoint with a leader to the arc, the labels of neighbouring thin arcs stacked outward so they do not overlap; the labels fade in and out with the focus, size with the ring down to a readable minimum, stay away while the ring is only a few pixels across, and show in the tree view too. A selected host wears the same marker as any picked body (the turning ticks), no halo of its own. Each moon is a shaded world that turns: the hosts of every other pool ring are rocky moons with bowl craters whose rims catch the light, the pools between them icy moons with long ridged cracks, every host with its own surface, the pool's colour in the soil and glowing on the lit limb. Hovering a moon or a mote shows the tile's or the puck's tooltip; a click selects the host (a second click clears it). `m` hides and shows the moons.
 
-Each Slurm fleet orbits the Gradient worker that controls it: a host orbits the worker that dispatches into its partition (the feed's topology), the worker a planet on its ring around the server and the hosts its satellites, in the solar system and in the tree alike; a host moves over from its pool ring in a few seconds. When several workers dispatch into one partition (a second x86 worker, ten of them at scale) they share its hosts evenly, each host keeping its worker by the number at the end of its name (host 7 of two workers orbits the second, host 8 the first; a host without a number takes its turn in name order), so the families hold still as the fleet scales. When the feed names no dispatcher for a partition or pool (an older feed, a partition its configuration does not list), a worker whose name carries the partition's or pool's label as a word (`x86`, `arm`; `aarch64` counts as `arm`; never a worker the feed places itself, nor one named `exec`) stands in as its dispatcher; a partition with no such worker, or whose named worker the view has no body for yet, keeps its pool ring around the server. A worker's orbit is wide and widens with every moon on it, but never takes more than 40% of the distance to the nearest other worker, so the families never touch; and the workers' own ring widens past its base when they crowd it (neighbours keep 26 units between them, room for a family on each side of each), so ten x86 workers with ten nodes each, an arm and a gpu worker lay out as twelve clear families around the server, while a handful of workers keep the base ring. The tiers, from the centre: the server; the evaluations on four lanes at 14 to 21 units with their build dots under one unit out; the pool rings (hosts without a dispatcher) from 26 units out to six inside the workers' ring; the workers at 40 units (or wider) with their dispatched builds on satellites under six units out; each worker's family of moons from 9.5 units out, every moon's motes within twice its size; the caches and the merge-queue gates above. The camera refits to the whole when the ring or the families grow. The camera, the highlight, the list and the facts follow the moon wherever it is: a node's facts name its partition and the worker it orbits and the partition's autoscale numbers, a dispatching worker's facts its partition with the node count (and how many orbit it when it shares the partition) and the same numbers, an exec host's its gate's. The snapshot carries the topology as references to workers (a worker id, the first 8+ characters of one, a worker's name, or a regular expression on the name, case aside) and the gates' numbers per partition and per host:
-
-```json
-{
-  "topology": {"dispatchers": {"batch": {"worker": "^builder-"}}, "exec_hosts": {"host-1": {"worker": "0123456789abcdef"}}},
-  "autoscale": {"slurm": {"known": true, "stale": false, "age_s": 12, "error": "", "entries": {"batch": {"target": 3, "replicas": 3, "busy": 1, "usable": 3, "pending_jobs": 0, "pending_cpus": 0, "need": 1, "min": 0, "max": 12, "hold_target": null, "hold_until": 0, "paused": false, "last_decision": "batch steady"}}},
-                "exec": {"known": false, "stale": false, "age_s": -1, "error": "no state file yet", "entries": {}}}
-}
-```
+Each Slurm fleet orbits the Gradient worker that controls it: a host orbits the worker that dispatches into its partition (the feed's topology), the worker a planet on its ring around the server and the hosts its satellites, in the solar system and in the tree alike; a host moves over from its pool ring in a few seconds. When several workers dispatch into one partition (a second x86 worker, ten of them at scale) they share its hosts evenly, each host keeping its worker by the number at the end of its name (host 7 of two workers orbits the second, host 8 the first; a host without a number takes its turn in name order), so the families hold still as the fleet scales. When the feed names no dispatcher for a partition or pool (an older feed, a partition its configuration does not list), a worker whose name carries the partition's or pool's label as a word (`x86`, `arm`; `aarch64` counts as `arm`; never a worker the feed places itself, nor one named `exec`) stands in as its dispatcher; a partition with no such worker, or whose named worker the view has no body for yet, keeps its pool ring around the server. A worker's orbit is wide and widens with every moon on it, but never takes more than 40% of the distance to the nearest other worker, so the families never touch; and the workers' own ring widens past its base when they crowd it (neighbours keep 26 units between them, room for a family on each side of each), so ten x86 workers with ten nodes each, an arm and a gpu worker lay out as twelve clear families around the server, while a handful of workers keep the base ring. The tiers, from the centre: the server; the evaluations on four lanes at 14 to 21 units with their build dots under one unit out; the pool rings (hosts without a dispatcher) from 26 units out to six inside the workers' ring; the workers at 40 units (or wider) with their dispatched builds on satellites under six units out; each worker's family of moons from 9.5 units out, every moon's motes within twice its size; the caches and the merge-queue gates above. The camera refits to the whole when the ring or the families grow. The camera, the highlight, the list and the facts follow the moon wherever it is: a node's facts name its partition and the worker it orbits and the partition's autoscale numbers, a dispatching worker's facts its partition with the node count (and how many orbit it when it shares the partition) and the same numbers, an exec host's its gate's.
 
 A reference that matches two workers names none. `known` false, `stale` true or a non-empty `error` is shown with the numbers (or in their place) as `gate: …`; an entry named `gate` is the gate's own heartbeat and is skipped.
 
-The feed is a plain `GET` that answers a JSON snapshot, without authentication, so keep it on localhost or behind a tunnel. A bridge can produce it from `sinfo -N` and `squeue` on the controller:
+The feed is read without authentication, so keep it on localhost or behind a tunnel.
 
-```json
-{
-  "polled_at": "2026-01-01T12:00:00Z",
-  "label": "lab",
-  "error": "",
-  "stale": false, "stale_s": 0, "stale_since": "", "last_error": "",
-  "cached": [{"build": "db-42", "derivation": "d-7", "at": "2026-01-01T11:59:00Z", "cache": "main"}],
-  "evaluations": [{"id": "e-1", "status": "aborted", "at": "2026-01-01T11:58:00Z"}],
-  "nodes": [{"name": "node-1", "arch": "x86_64", "partition": "batch", "state": "mixed", "cpus_alloc": 8, "cpus_total": 16, "jobs": ["42"]}],
-  "jobs": [{"id": "42", "name": "Nix Build - <hash>-hello-1.0.drv", "partition": "batch", "node": "node-1", "state": "running", "elapsed_s": 125, "user": "ci",
-            "building": ["hello-1.0", "zlib-1.3"], "building_more": 0, "building_kind": "live", "log_bytes": 20480}]
-}
-```
-
-The console asks for `<feed>?lean=1`. A feed that honours it answers the same document without the `substitutions` and `cached` lists and with `"lean": true`, and the console then follows the two routes beside it, `GET /substitutions?since=T` and `GET /cached?since=T` (answering `{"rows": [...], "newest": "T", "polled_at": "T"}`: the rows at or after `T` newest first, every row for `""`, `newest` the latest row's time; the substitutions' answer carries `sources` too), asking each time from the `newest` it saw last, so a poll stays small while the lists run to thousands of rows; a feed that ignores the flag is read whole, and a route it does not serve (404) is left alone. `evaluations` rows name the recently updated evaluations with their status (`queued`, `evaluating`, `fetching`, `building`, `waiting`, `completed`, `failed`, `aborted`) and when it last changed. `newest` is an opaque cursor the console echoes back unchanged: a feed may hand out `seq:N`, the order it indexed the rows in, so a row whose time is older than the newest seen still arrives. A substitution row carries `source` and `kind` (`upstream`, `cache`, `store`, or `unresolved`) and may carry `method` (how the feed named the source), `label` (on an `unresolved` row: an identifying label of the feed's own, such as `unresolved <cluster>/<host>/<build>/<hash>`), `host` and `job` (the fleet host whose log showed the copy, and its job), `system` (the derivation's nix system, `x86_64-linux`: where the download lands, above) `worker` and `dispatched_job` (who fetched it, or the worker whose own store had it, `kind` `store`), `signed_by` (the keys on the source's narinfo) and `seq`; `substitutions_unresolved` on the document counts the rows the feed named no source for. The console never shows an "unknown source": every `unresolved` row joins the one `unresolved` beacon, whose hover lists each row's label, and a substituted build the feed has not named within 90 s streaks from that beacon under a `feed/<build>` label until a late row names it.
+The long lists (substitutions, cached outputs) are read in pages beside the document, so a poll stays small while they run to thousands of rows. The console never shows an "unknown source": every `unresolved` row joins the one `unresolved` beacon, whose hover lists each row's label, and a substituted build the feed has not named within 90 s streaks from that beacon under a `feed/<build>` label until a late row names it.
 
 A feed that answers with no node at all makes the header's fleet row and the band say `no nodes in the fleet` (with `pools scaled to 0` when the gate's numbers put every partition's target at 0); `waiting for feed` is only for a feed that has not answered yet. `state` may carry Slurm spellings such as `draining` or `idle*`; `arch` groups the rows; `jobs` on a node or `node` on a job links the pucks; `label` names the fleet in the header, and `project` names the project the fleet serves (the sun's name and the title card; `label` stands in without it); a non-empty `error` is shown in red. `building` lists what a job builds, `building_kind` says whether those build now (`live`) or started last (`recent`), `building_more` counts names left out and `log_bytes` is the size of the job's log; a job without `building` only shows its name. A node may carry `building`, `building_kind` and `building_more` the same way for what the host builds or built last. `activity` (free text) and `activity_kind` (`copying`, `substituting`, `fetching`, `waiting`, `error`) on a job or a node describe what happens while nothing builds. `evaluations` on a running job, when the bridge knows, lists the evaluations the job builds for (`[{"id": "e-1", "build": "db-42", "name": "hello-1.0", "shared": false}]`: the evaluation, the derivation build it runs for it and its name, `shared` for an evaluation that shares the build with the one that dispatched it); the console draws the activity links from it, and a job without the field, or with an empty list, links nothing. `merge_queues`, when the bridge serves them, list the GitHub merge queue of every GitHub-connected project, one row each: `project`, `project_display`, `repo` (`owner/name`), `repository`, `branch`, `label`, `tasks` (the tasks that point at the repository), `pr_tasks` (the pull requests the bridge knows a task for, queued or not: the number as a string -> `task`, `task_id`, `task_display` and the task's latest `evaluation`), `known` (read at least once), `total`, `polled_at`, `age_s`, `error`, and `entries` in queue order, each with the pull request (`number`, `title`, `url`, `author`, `branch`, `draft`), the entry (`state`: `QUEUED`, `AWAITING_CHECKS`, `MERGEABLE`, `LOCKED`, `UNMERGEABLE`, and its `word`; `enqueued_at`, `age_s`, `eta_s` (-1 unknown), `jump`, `solo`, `stack` as `2/5`, `head`), its `checks` (`state`, `failed` names, `pending`, `passed`, `total`) and the `task`, `task_id` and `evaluation` the pull request ties to (a task whose name carries the PR number, and its last evaluation); the console joins each entry to the evaluation it stands for by that id, else by the task. `left` lists the entries that left the queue since the bridge's earlier reads (kept ten minutes), each with `number`, `title`, its last `state` and `word`, `position`, `task`, `evaluation`, `left_at`, and what became of the pull request, read from GitHub once it left: `merged` (true only when it was merged), `pr_state` (`merged`, `closed`, `open`, or `unknown` when the read failed, with the `error`), `merged_at`; a ship's fate in the view follows this word alone. Unknown fields are ignored.
 
@@ -59,44 +37,13 @@ The view follows the fleet while it shows: the numbers are made again from the f
 
 Under each number a bar compares the body's price per hour with the dearest body's. A tag gives way where it would stand on the server's box. In the tree view the same numbers stand in a column beside the rows, the server's with its split as a stacked bar.
 
-```json
-{
-  "cost": {
-    "known": true, "currency": "USD", "basis": "list price", "error": "",
-    "prices": {"instances": {"m8i.4xlarge": 0.84672, "m8g.4xlarge": 0.71808}, "storage_gb_month": 0.023},
-    "machines": [
-      {"group": "builders-x86", "kind": "x86", "instance_type": "m8i.4xlarge", "capacity": "on-demand", "launched_at": 1767225600, "ended_at": 0, "hosts": ["node-1"]},
-      {"group": "system", "kind": "system", "instance_type": "m8g.4xlarge", "capacity": "spot", "launched_at": 1767139200, "ended_at": 1767222000, "hosts": []}
-    ],
-    "caches": [{"name": "main", "stored_bytes": 445602201600, "sent_bytes_24h": 96636764160}]
-  }
-}
-```
-
-`launched_at` and `ended_at` are Unix seconds (`ended_at` 0 while the machine runs), `hosts` the feed's `nodes` that run on the machine, `prices.instances` the price per hour of each instance type in use, `storage_gb_month` the price of a stored GB-month, a cache's `name` the name the server lists it under.
-
 ## Dispatch server
 
 With a fleet feed that carries a `dispatch` object, the server (the sun) wears the machine the Gradient server itself runs on, as a small plate under it: a chip glyph and the instance type, a pip per vcpu and the memory as a bar against the largest type it could run on. With the camera near the server or the pointer on the plate it opens up: the price per hour and the numbers beside the pips and the bar; resting the pointer on it adds the node, its node group, architecture, capacity type and zone. The server's card in the controls panel carries the same machine: the types it could run on as badges (the one in use in the accent, cheaper ones green, dearer ones amber), and its vcpus, memory and price as bars; the tree's row and the hover lines say it in a few words.
 
 `t` (or a click on the plate, or on a type badge of the card) opens the [list](scene.md#list) with the keys on the server's line there, unfolded into a row for every type it could run on: a mark (a green dot on the current type, an amber diamond on the one asked for), the chip every body of that type wears, the type, its vcpus and memory as a bar and a number, its price per hour and the change against the current type (green when cheaper, amber when dearer). `↑`/`↓` (`j`/`k`) move, Enter arms the row and Enter again (or a click on the row, then on `request`) sends a **request**: `POST <feed>/dispatch/request` with `{"type": "..."}`, a route beside the fleet feed. The feed only writes the request down and serves it back as `requested`; nothing in this console, and nothing the feed is asked to do, resizes or restarts a server. A request shows as pending everywhere the machine does: the type asked for in amber after an arrow, the pips and the memory it would add (or give up) as outlines, a turning arc, the plate's edge pulsing, the badge outlined and an `ask` row on the card, and in the list the row framed in amber with a line under the rows that says from which type to which, what it changes per hour, how long ago and by whom (`here` for this console, the feed's `requested.by` when it names one). It stays until Del there (or a click on `cancel`) takes it back (`POST <feed>/dispatch/cancel`), or until the feed reports the server on that type. A feed that takes no request (`requests` false or absent) shows the machine and its types all the same, says `locked` and arms nothing; so does `--view-only`. A feed without the object shows no such line.
 
-```json
-{
-  "dispatch": {
-    "known": true, "instance_type": "m8i.2xlarge", "vcpu": 8, "mem_gb": 32, "usd_h": 0.42,
-    "node": "system-1", "nodegroup": "system", "arch": "x86_64", "capacity": "on-demand", "zone": "zone-a",
-    "launched_at": 1767225600, "currency": "USD", "basis": "list price", "error": "",
-    "options": [{"type": "m8i.xlarge", "vcpu": 4, "mem_gb": 16, "usd_h": 0.21}, {"type": "m8i.4xlarge", "vcpu": 16, "mem_gb": 64, "usd_h": 0.84}],
-    "requests": true, "key": true, "locked": "",
-    "requested": {"type": "m8i.4xlarge", "from": "m8i.2xlarge", "at": 1767225900, "by": "ops"}
-  }
-}
-```
-
-`options` are the types the server could run on (the current one is added when it is missing), `usd_h` 0 for a type without a known price, `requested` null (or absent) while nothing is asked for, its `by` optional. The two routes answer `{"ok": true, "stage": "awaiting", "requested": {...}}` or `{"ok": false, "error": "..."}`.
-
-A feed may want a key with the two routes: it says `"key": true`, and the console sends the one line of `--dispatch-key-file` in the `X-Dispatch-Key` header of a request and of a cancellation, and in nothing else. A console without the file shows such a feed as `locked · this feed wants a key (--dispatch-key-file)` and arms nothing. A feed that cannot take a request for now (its own key is missing, say) answers `"requests": false` with the reason in `locked`, which the section shows after `locked ·`; a wrong or missing key is the feed's to refuse (`{"ok": false, "error": "..."}`, shown as `request not taken: ...`). With `--operator NAME` both bodies carry `"by": "NAME"`, which the feed may keep as `requested.by` and write into its own log. Keep the key file readable by you alone, and use `https://` for a feed that is not on this machine: the console warns when the key would cross plain `http://` to another host.
+The feed may want a key with the two routes: it says `"key": true`, and the console sends the one line of `--dispatch-key-file` in the `X-Dispatch-Key` header of a request and of a cancellation, and in nothing else. A console without the file shows such a feed as `locked · this feed wants a key (--dispatch-key-file)` and arms nothing. A feed that cannot take a request for now (its own key is missing, say) answers `"requests": false` with the reason in `locked`, which the section shows after `locked ·`; a wrong or missing key is the feed's to refuse (`{"ok": false, "error": "..."}`, shown as `request not taken: ...`). With `--operator NAME` both bodies carry `"by": "NAME"`, which the feed may keep as `requested.by` and write into its own log. Keep the key file readable by you alone, and use `https://` for a feed that is not on this machine: the console warns when the key would cross plain `http://` to another host.
 
 ## Machines
 
@@ -120,18 +67,6 @@ The types come from what the feed already says, in this order, and from an optio
 
 A type's vcpus and memory are read from `instance_types.types`, the server's `dispatch.options` and a partition's `scaling` options (a host's own cpu count stands in for its pips); its price from `cost.prices`, else from any of those.
 
-```json
-{
-  "instance_types": {
-    "types": {"m8i.xlarge": {"vcpu": 4, "mem_gb": 16, "usd_h": 0.21}, "c8g.2xlarge": {"vcpu": 8, "mem_gb": 16}},
-    "workers": {"builder-0": "m8i.xlarge", "0123456789abcdef": "c8g.2xlarge"},
-    "hosts": {"host-1": "c8g.2xlarge"}
-  }
-}
-```
-
-Everything in it is optional.
-
 **With the cost view (`$`) the plates are its price tags.** The plates and the cost view read one table of prices (the feed's `cost.prices`; a price a type has only elsewhere in the feed joins it), so a plate and the burn never say two prices for one type. While `$` shows:
 
 - a plate says its price per hour beside the type at every size but the glyph, its chip and its edge take the tone of the price (from green through the money's yellow to orange for the dearest type the fleet runs on), and it stands right of its body, where the server's plate stands, clear of the cost tags under the bodies;
@@ -152,17 +87,6 @@ With a fleet feed that carries a `healer` object (a service beside the instance 
 
 An action plays once, when the feed first lists it, and only if it is under 45 s old by the feed's own clock (`now`): what a console finds when it connects is history. An evaluation the view has no body for takes its cue at the sun. Nothing in the tree view or for a feed without `healer`.
 
-```json
-{
-  "healer": {
-    "known": true, "mode": "live", "now": 1767225600, "last_pass": 1767225570,
-    "breaker": {"open": false, "open_until": 0, "consecutive": 0},
-    "budget": {"per_hour": 12, "used": 1, "left": 11},
-    "actions": [{"at": 1767225590, "kind": "retry", "target": "build", "evaluation": "0d1f...", "id": "7c2a...", "class": "copy-back reset"}]
-  }
-}
-```
-
 ## Federation
 
 With a fleet feed that carries a `federation` object (or a feed whose document is one), the console shows a federated instance: one dispatcher, the sun, which only hands evaluations out and keeps the cache, and on every node an instance of its own (a small server) with its own worker on the same node. The work is drawn out at the nodes, in light and small bodies, no words but a node's name.
@@ -178,27 +102,6 @@ With a fleet feed that carries a `federation` object (or a feed whose document i
 
 What a console finds when it connects is history: rows, pushes, evaluations and dedup events of before play nothing. Nothing in the tree view or for a feed without `federation`.
 
-```json
-{
-  "federation": {
-    "version": 1, "generated_at": 1767225600.0,
-    "dispatcher": {"id": "dispatcher", "state": "up", "cache": "main", "evaluations_dispatched": 4, "claims_open": 31, "statistics_rows": 12},
-    "instances": [{
-      "id": "n0", "node": "node-01", "worker": {"id": "0d1f...", "name": "worker", "connected": true},
-      "state": "connected", "last_seen_secs": 4.2,
-      "evaluations": [{"id": "7c2a...", "status": "building", "builds": {"queued": 10, "building": 2, "done": 5, "substituted": 31, "failed": 0}}],
-      "building": [{"name": "tree-2.3.2"}], "queue_depth": 20, "claims_held": 14,
-      "pushes": {"in_flight": {"paths": 1, "bytes": 4000000}, "queued_paths": 0, "done_paths": 92, "done_bytes": 110671720, "failed_attempts": 0},
-      "statistics": {"rows_sent": 66, "rows_queued": 0},
-      "dedup": {"waits": 103, "cache_hits": 58, "built_here": 59, "failed_open": 0}
-    }],
-    "dedup_events": [{"at": 1767225590.2, "kind": "wait", "path_hash": "1x2h...", "name": "tree-2.3.2", "waiting_instance": "n1", "building_instance": "n0"}]
-  }
-}
-```
-
-`state` is `connected`, `lost` or `reconciling`; a dedup event's `kind` is `wait` or `reuse` and names two different instances. Everything but `dispatcher` and `instances` (with their `id`) is optional.
-
 ## Event stream
 
-With `--events-url` (or `--url` through a bridge that serves `/events`, as the bridge beside greydient does; stock Gradient has no such route, and a server without it is asked once and left alone), Gradjöng follows the operator's event stream: a feed of `{seq, ts, tag, text, class, refs}` lines, polled with `?since=<last seq>&wait=<seconds>` (the server may hold the poll until a newer line exists). `class` is one of `drain`, `resume`, `scale-in`, `scale-out`, `retry`, `reload`, `fail`, `ok`, `info`; `refs` names the bodies the line is about (`{kind, id}`: a `moon` by name, an `evaluation`, `build`, `worker` or `cache` by id or the start of one, a `beacon` by its name, the `sun`, or `any` for an id of unknown kind). Each line joins the headline feed at the bottom left as it comes, in its class's colour, with its clock (the timestamp's time of day) and bare tag in tight fixed columns before the text, among the server's own headlines (newest at the bottom). Every headline is led by a glyph for its class or tone: `✓` ok, `✗` fail, `▼` drain, `▲` resume, `−` scale-in, `+` scale-out, `↻` retry, `↺` reload, `·` info (the server's own headlines get `✓`, `✗` or `·`). A headline takes one line, cut with an ellipsis where it would pass the feed's width; the line under the pointer shows its whole text, wrapped at word boundaries, never inside a word, with the wrapped part hanging under the text column so the columns stay aligned (the server's headlines wrap the same way under their name column). Every line that names a body the view has plays that class's effect on the body (`BodyEffects.TABLE`, one row per class): a drain dims and shrinks it, a resume or scale-out blooms with a ring, a scale-in fades with ripples, a retry sends a flare around it, a failure flashes red and shakes, an ok pulses green, a reload is a comet pass, anything else a soft ping. The body keeps its hover and selection under the effect. The first answer (the backlog) only seeds the feed with its newest lines; lines after it play.
+With `--events-url` (or `--url` alone where greydient's bridge answers `/events` under the server's URL; stock Gradient has no such route, and a server without it is asked once and left alone), Gradjöng follows the operator's event stream: a feed of `{seq, ts, tag, text, class, refs}` lines, polled with `?since=<last seq>&wait=<seconds>` (the server may hold the poll until a newer line exists). `class` is one of `drain`, `resume`, `scale-in`, `scale-out`, `retry`, `reload`, `fail`, `ok`, `info`; `refs` names the bodies the line is about (`{kind, id}`: a `moon` by name, an `evaluation`, `build`, `worker` or `cache` by id or the start of one, a `beacon` by its name, the `sun`, or `any` for an id of unknown kind). Each line joins the headline feed at the bottom left as it comes, in its class's colour, with its clock (the timestamp's time of day) and bare tag in tight fixed columns before the text, among the server's own headlines (newest at the bottom). Every headline is led by a glyph for its class or tone: `✓` ok, `✗` fail, `▼` drain, `▲` resume, `−` scale-in, `+` scale-out, `↻` retry, `↺` reload, `·` info (the server's own headlines get `✓`, `✗` or `·`). A headline takes one line, cut with an ellipsis where it would pass the feed's width; the line under the pointer shows its whole text, wrapped at word boundaries, never inside a word, with the wrapped part hanging under the text column so the columns stay aligned (the server's headlines wrap the same way under their name column). Every line that names a body the view has plays that class's effect on the body (`BodyEffects.TABLE`, one row per class): a drain dims and shrinks it, a resume or scale-out blooms with a ring, a scale-in fades with ripples, a retry sends a flare around it, a failure flashes red and shakes, an ok pulses green, a reload is a comet pass, anything else a soft ping. The body keeps its hover and selection under the effect. The first answer (the backlog) only seeds the feed with its newest lines; lines after it play.
