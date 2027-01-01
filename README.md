@@ -98,7 +98,7 @@ nix run github:wavelens/gradjoeng -- --url https://gradient.example.com --token-
 
 That is the whole Gradient view. Every request is a read.
 
-**4. With a bridge.** The fleet, the planner, the costs and the levers come from [feeds beside Gradient](#data-sources) that a bridge of your own serves. A bridge that serves them under the server's own URL needs no more flags; `/fleet`, `/control` and `/events` are probed:
+**4. With greydient, or a bridge of your own.** The fleet, the planner, the costs and the levers are not in stock Gradient. They come from greydient, a fork of Gradient, and the bridge that runs beside it ([which feed comes from where](#stock-gradient-or-greydient)), or from a service of your own that answers the same routes. A bridge that serves them under the server's own URL needs no more flags; `/fleet`, `/control` and `/events` are probed:
 
 ```sh
 nix run github:wavelens/gradjoeng -- --url http://127.0.0.1:8080 --token-file token.txt
@@ -261,7 +261,7 @@ Only what differs from the built-in value is written. A token or a key is never 
 
 ## Data sources
 
-Four sources, each optional but the first. Gradient is read as it is; the other three are small HTTP services of your own beside it (a "bridge"). None ships here. `--demo` plays all four from inside the program, through the same parsers.
+Four sources, each optional but the first. The first is the API of stock upstream [Gradient](https://github.com/wavelens/gradient), read as it is. The other three are not part of Gradient: they are served by greydient, a fork of Gradient, and its bridge ([below](#stock-gradient-or-greydient)), or by small HTTP services of your own that answer the same routes. None ships here. `--demo` plays all four from inside the program, through the same parsers.
 
 | Source | Flag | Lights up |
 |---|---|---|
@@ -270,9 +270,24 @@ Four sources, each optional but the first. Gradient is read as it is; the other 
 | Control server | `--control-url` | `ops` row, controls panel, instance-type panel, resolve view's levers and planner inputs |
 | Event stream | `--events-url` | operator lines in the headline feed, an effect on each body a line names |
 
+### Stock Gradient or greydient
+
+greydient is a fork of Gradient that builds on a Slurm cluster through grey-havens: one scheduler job per evaluation and system instead of one build per worker slot, and a node planner in the server that sizes the cluster for the work. A bridge, a small HTTP service deployed beside the greydient server, reads the server, the scheduler and the cluster and serves the three feeds. The planner's branch of the fork and the bridge are not published yet, so there is no link to give here; the contracts in `docs/` are what a bridge of your own has to answer.
+
+| What the console reads | Stock upstream Gradient | greydient | Without it |
+|---|---|---|---|
+| Every `api/v1/...` request of [Gradient API](#gradient-api) below | yes, all of them | yes, unchanged | nothing is drawn: this is the one source that is needed |
+| Fleet feed (`/fleet`, `/substitutions`, `/cached`, `/log/...`, `/dispatch/...`) | no | the bridge | `feed none` on the title card; no moons, fleet band, queue inspector, cost view, merge queues or machine plates |
+| `solver` in the fleet feed: the node plan | no | the fork's server makes the plan (`GET api/v1/admin/node-plan`, a route stock Gradient does not have) and the bridge copies it into the feed | no planner rings; the console is an unlit strip and `p` answers `this system's feed carries no plan` (`this system has no fleet feed` with no feed at all) |
+| `jobs[].evaluations` in the fleet feed | no | the fork's worker, which runs an evaluation as one scheduler job a system; the bridge reads which evaluations a job builds for | hosts and jobs still show; no activity links from an evaluation to its hosts |
+| Control server (`/control/...`) | no | a control service beside the bridge | `view only: no control server`; findings still show in the resolve view, levers say `needs: control server` |
+| Event stream (`/events`) | no | the bridge | headlines carry Gradient's own events only |
+
+So against stock Gradient with no flags but `--url` and a token, the console is the sun, the workers, the caches, the evaluations, the builds and their logs, and nothing else is missing by mistake.
+
 ### Gradient API
 
-Read with `Authorization: Bearer <token>`:
+Every route in this table is in stock upstream Gradient. Read with `Authorization: Bearer <token>`:
 
 | Request | For |
 |---|---|
@@ -376,13 +391,13 @@ No audio ships here and none is fetched. `--music-dir DIR` (or `GRADJOENG_MUSIC_
 | `NO SIGNAL` or `RECONNECTING Ns` under a sun | the link is down; what shows is the last answer | nothing: every link is retried, up to 30 s apart |
 | `TOKEN REFUSED` under a sun | one of several clusters refused its token | fix its token file; `t` in the settings panel opens its connections again |
 | `LINK SLOW 3.2s` | answers come, late | nothing |
-| `feed none` on the title card | a plain Gradient server: no fleet feed at `<url>/fleet` | expected; or name one with `--fleet-url` |
+| `feed none` on the title card | stock Gradient: it serves no fleet feed at `<url>/fleet` ([greydient's bridge does](#stock-gradient-or-greydient)) | expected; or name one with `--fleet-url` |
 | `fleet stale Ns`, dimmed moons | the feed says its own snapshot is old | look at the bridge |
-| `view only: no control server` | none answered at `<url>/control` | expected; or `--control-url` |
+| `view only: no control server` | none answered at `<url>/control`; stock Gradient has none | expected; or `--control-url` |
 | `needs: --operator`, `needs: key file` on a lever | a change wants a name, and a key when the server asks for one | `--operator NAME`, `--dispatch-key-file FILE` |
 | `needs: control server`, `needs: levers on the control server` | no control server, or one without the resolve routes | expected without one; the findings still show |
 | `locked` on the server's machine | the feed takes no request, or wants a key | `--dispatch-key-file FILE` |
-| `p: planner console on · this system's feed carries no plan` | no `solver` in the feed | expected without a planner |
+| `p: planner console on · this system's feed carries no plan` | no `solver` in the feed | expected without a planner: the node planner is in the greydient fork, not in stock Gradient |
 | `$: cost view on, but this system's feed carries no costs` | no `cost` in the feed | expected without one |
 | `No export template found ... linux_release.x86_64` while building | the default package on aarch64-linux | `nix run .#gradjoeng` |
 | An old build after an update | `nix run github:...` keeps a resolved revision for a while | `nix run --refresh github:wavelens/gradjoeng -- ...` |
@@ -451,7 +466,7 @@ Version 0.9.0. One suite of headless tests covers the model and the parsers; not
 | | |
 |---|---|
 | **Solid** | the Gradient view (events, workers, caches, evaluations, builds), replay, the demo, settings, the tree view, links that drop and come back |
-| **Works, needs your bridge** | everything from the fleet feed and the control server. The contracts are in `docs/`; no bridge or control server is in this repository |
+| **Works, needs greydient or your bridge** | everything from the fleet feed, the control server and the event stream: none of it is in stock Gradient. The contracts are in `docs/`; no bridge or control server is in this repository |
 | **Experimental** | the resolve view's levers and planner inputs, the federation view, the cost view's attribution. Parts of the planner's scene are switched off for now (the solve's flash, the arcs, the type tokens, the work packets) |
 | **Not done** | a release package for aarch64-linux, a Windows package |
 

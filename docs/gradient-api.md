@@ -2,7 +2,7 @@
 
 ## Live Data
 
-With `--url`, Gradjöng reads:
+With `--url`, Gradjöng reads these routes. All of them are in stock upstream [Gradient](https://github.com/wavelens/gradient); none needs the greydient fork:
 
 - `api/v1/metrics/events`: event stream
 - `api/v1/board/workers`: connected workers, their names, the proxy that added them and worker color by CPU load (green-blue-red, unstable at 90%+)
