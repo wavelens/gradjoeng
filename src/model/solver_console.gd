@@ -21,6 +21,9 @@ extends RefCounted
 ## (the solve's trace, when the feed carries one, is on the method's screen, and what the
 ## server wrote to the pools' autoscalers on the demand's), and how well the planner does.
 const LABELS := ["MNY", "TIM", "NOD", "MTH", "DMD", "PRF", "MSG", "TGT"]
+## The share of its time limit from which a solve's milliseconds are shown on the performance
+## screen: under it they are as they should be and only the `SLV` band carries them.
+const SOLVE_NEAR := 0.5
 ## Plans kept for the plots, lines kept for the message screen, and rows a table shows.
 const HISTORY := 24
 const MESSAGES := 6
@@ -428,6 +431,59 @@ static func whole(amount: float, least: float) -> float:
 ## Seconds as a whole number.
 static func secs(seconds: float) -> String:
 	return "%dS" % roundi(whole(seconds, 0.5))
+
+
+## A sum of dollars in little room: cents under ten dollars, a tenth under a hundred, whole
+## dollars under ten thousand, thousands from there (`$0.04`, `$12.4`, `$124`, `$12.4K`).
+static func sum(amount: float) -> String:
+	amount = whole(amount, 0.005)
+	var sign := "-" if amount < 0.0 else ""
+	var size := absf(amount)
+	if size < 9.995:
+		return "%s$%.2f" % [sign, size]
+	if size < 99.95:
+		return "%s$%.1f" % [sign, size]
+	if size < 9999.5:
+		return "%s$%d" % [sign, roundi(size)]
+	return "%s$%.1fK" % [sign, size / 1000.0]
+
+
+## A length of time in its two largest units: seconds under a minute, minutes under an hour,
+## then hours and minutes, then days and hours (`45S`, `32M`, `1H 32M`, `2H`, `3D 4H`).
+static func span(seconds: float) -> String:
+	var sign := "-" if seconds <= -0.5 else ""
+	var whole_secs := roundi(absf(seconds))
+	if whole_secs < 60:
+		return "%s%dS" % [sign, whole_secs]
+	var minutes := roundi(whole_secs / 60.0)
+	if minutes < 60:
+		return "%s%dM" % [sign, minutes]
+	if minutes < 24 * 60:
+		return "%s%dH" % [sign, minutes / 60] + (" %dM" % (minutes % 60) if minutes % 60 > 0 else "")
+	var hours := roundi(whole_secs / 3600.0)
+	return "%s%dD" % [sign, hours / 24] + (" %dH" % (hours % 24) if hours % 24 > 0 else "")
+
+
+## A number of `row` under `key`, or null where there is none: unlike a count or a share, a
+## sum that may be nothing or less has no number that could stand for `not said`.
+static func _said(row: Dictionary, key: String) -> Variant:
+	var value: Variant = row.get(key)
+	return float(value) if value is float or value is int else null
+
+
+## How the newest solve's own figures stand: {millis, gap}, each `` while it is as it should
+## be, `warn` once it is worth a look (the solve took SOLVE_NEAR of its time limit or more; the
+## plan stands over the proven bound by a gap that shows), `bad` when the solve took its whole
+## limit. A figure that is not there is as it should be.
+static func solve_marks(solve: Dictionary) -> Dictionary:
+	var millis := _first(solve, ["millis"])
+	var limit := _first(solve, ["limit_millis"])
+	var marks := {"millis": "", "gap": ""}
+	if millis >= 0.0 and limit > 0.0 and millis >= limit * SOLVE_NEAR:
+		marks["millis"] = "bad" if millis >= limit else "warn"
+	if whole(_first(solve, ["gap"]) * 100.0, 0.05) > 0.0:
+		marks["gap"] = "warn"
+	return marks
 
 
 static func _card(label: String, figure: String, from: Array) -> Dictionary:
@@ -967,15 +1023,26 @@ func performance_pages() -> Array:
 		var rows := []
 		if beat_plans > 0.0:
 			rows.append({"cells": ["OWN:GREEDY", own_to_greedy(differed, beat_plans)], "tone": "good" if differed > 0.0 and saved > 0.0 else ""})
-		if differed > 0.0 and saved > 0.0:
-			rows.append({"cells": ["SAVED", "%s/H" % money(saved)], "tone": "good"})
-		if millis >= 0.0:
-			rows.append({"cells": ["MS", "%d" % roundi(millis) + ("/%d" % roundi(limit) if limit > 0.0 else "")], "tone": "bad" if limit > 0.0 and millis >= limit else ""})
-		if _first(solve, ["gap"]) >= 0.0:
-			rows.append({"cells": ["GAP", "%.1f%%" % whole(_first(solve, ["gap"]) * 100.0, 0.05)], "tone": ""})
-		if _first(solve, ["age_secs"]) >= 0.0:
+		# What the solver's plans saved over the greedy ones for the same work, summed by the
+		# feed over its own window: a sum the feed does not say is `--`, never a nothing.
+		var summed: Dictionary = beat.get("saved") if beat.get("saved") is Dictionary else {}
+		var dollars: Variant = _said(summed, "dollars")
+		var sooner: Variant = _said(summed, "secs")
+		rows.append({"cells": ["$ SAVED", sum(dollars) if dollars != null else "--"], "tone": "good" if dollars != null and dollars >= 0.005 else ""})
+		rows.append({"cells": ["TIME SAVED", span(sooner) if sooner != null else "--"], "tone": "good" if sooner != null and sooner >= 0.5 else ""})
+		# The solve's own milliseconds and gap stand here only while they are not as they should
+		# be; the `SLV` band and the trace carry them at all times.
+		# One row is theirs, the last: the gap before the milliseconds (the stroke under the bar
+		# says those as well), and the plan's age while both are as they should be.
+		var marks := solve_marks(solve)
+		if not str(marks["gap"]).is_empty():
+			rows.append({"cells": ["GAP", "%.1f%%" % (_first(solve, ["gap"]) * 100.0)], "tone": marks["gap"]})
+		elif not str(marks["millis"]).is_empty():
+			rows.append({"cells": ["MS", "%d/%d" % [roundi(millis), roundi(limit)]], "tone": marks["millis"]})
+		elif _first(solve, ["age_secs"]) >= 0.0:
 			rows.append({"cells": ["AGE", secs(_first(solve, ["age_secs"]))], "tone": ""})
-		pages.append({"kind": "shares", "title": "SOLVES" + (DERIVED if worked_out.has("solve") else ""), "parts": parts if not shares.is_empty() else [], "rows": rows, "from": ["performance.solve"]})
+		var budget := clampf(millis / limit, 0.0, 1.0) if not str(marks["millis"]).is_empty() else -1.0
+		pages.append({"kind": "shares", "title": "SOLVES" + (DERIVED if worked_out.has("solve") else ""), "parts": parts if not shares.is_empty() else [], "rows": rows, "budget": budget, "budget_tone": marks["millis"], "from": ["performance.solve"]})
 	return pages
 
 

@@ -949,7 +949,8 @@ func _signed(body: Rect2, page: Dictionary, ink: Color, bound: bool) -> void:
 
 
 ## One bar shared out among the parts by their shares (the first in green, the next two in
-## the screen's ink, paler, the last in red, in the page's order), and rows of figures under it.
+## the screen's ink, paler, the last in red, in the page's order), a stroke under it for a solve
+## near its time limit (`budget`, a share of the limit), and rows of figures under it.
 func _shares(body: Rect2, page: Dictionary, ink: Color, bound: bool) -> void:
 	var parts: Array = page["parts"]
 	var total := 0.0
@@ -965,6 +966,15 @@ func _shares(body: Rect2, page: Dictionary, ink: Color, bound: bool) -> void:
 				draw_rect(Rect2(x, y + 1.0, maxf(length - 1.0, 1.0), 7.0), tones[index % tones.size()])
 			x += length
 		y += 11.0
+	# A solve that used a good part of its time limit: that part of the limit as a stroke
+	# under the bar, in the tone of how it stands. A solve as it should be has no stroke.
+	var budget := float(page.get("budget", -1.0))
+	if budget >= 0.0 and total > 0.0:
+		var spent := maxf(roundf(body.size.x * budget * _build), 2.0)
+		var tone := tone_ink(str(page.get("budget_tone", "")), ink, bound)
+		draw_rect(Rect2(body.position.x, y - 2.0, body.size.x, 1.0), Color(tone, 0.35))
+		draw_rect(Rect2(body.position.x, y - 3.0, spent, 2.0), tone)
+		y += 1.0
 	var rows: Array = page["rows"]
 	var height := minf(floorf((body.end.y - y) / maxi(rows.size(), 3)), 12.0)
 	var layout := column_places(rows.map(func(row: Dictionary) -> Array: return row["cells"]), body.size.x, func(text: String) -> float: return wide(text), COLUMN_GAP, func(text: String) -> float: return wide(text, TEXT, true))

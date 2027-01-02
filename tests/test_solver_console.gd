@@ -691,8 +691,24 @@ func test_the_performance_screen_shows_each_measure_and_says_no_data_where_the_f
 	equal(page(console, "PRF", "OVERRULED 3")["rows"], [{"name": "WOR", "over": 1, "under": 0}, {"name": "X86", "over": 2, "under": 0}])
 	var solves := page(console, "PRF", "SOLVES")
 	equal([solves["parts"].map(func(part: Dictionary) -> Array: return [part["name"], part["share"]]), cells(solves)],
-		[[["optimal", 0.9], ["limit", 0.0], ["greedy", 0.1], ["fallback", 0.0]], [["OWN:GREEDY", "3:13"], ["SAVED", "$1.50/H"], ["MS", "40/5000"], ["GAP", "0.0%"], ["AGE", "12S"]]])
-	equal(solves["rows"].map(func(row: Dictionary) -> String: return row["tone"]), ["good", "good", "", "", ""], "the solver earned something: green")
+		[[["optimal", 0.9], ["limit", 0.0], ["greedy", 0.1], ["fallback", 0.0]], [["OWN:GREEDY", "3:13"], ["$ SAVED", "--"], ["TIME SAVED", "--"], ["AGE", "12S"]]])
+	equal([solves["rows"].map(func(row: Dictionary) -> String: return row["tone"]), solves["budget"]], [["good", "", "", ""], -1.0],
+		"the solver earned something: green; a feed that sums nothing up leaves both sums open, and a solve as it should be shows no milliseconds, no gap and no stroke")
+	var summed := seen([plan("a", {"performance": measured({"solve": {"beat_greedy": {"plans": 16, "differed": 3, "saved_per_hour": 1.5, "saved": {"window_secs": 86400, "plans": 5400, "dollars": 12.43, "secs": 5520.0}}}})})])
+	equal([cells(page(summed, "PRF", "SOLVES")).slice(1, 3), page(summed, "PRF", "SOLVES")["rows"].slice(1, 3).map(func(row: Dictionary) -> String: return row["tone"])],
+		[[["$ SAVED", "$12.4"], ["TIME SAVED", "1H 32M"]], ["good", "good"]], "what the feed summed up of the solver's plans against the greedy ones")
+	var nothing := seen([plan("a", {"performance": measured({"solve": {"beat_greedy": {"plans": 16, "differed": 0, "saved": {"dollars": 0.0, "secs": 0}}}})})])
+	equal([cells(page(nothing, "PRF", "SOLVES")).slice(1, 3), page(nothing, "PRF", "SOLVES")["rows"][1]["tone"]], [[["$ SAVED", "$0.00"], ["TIME SAVED", "0S"]], ""], "a sum of nothing is said as nothing, in the plain ink")
+	var near := page(seen([plan("a", {"performance": measured({"solve": {"millis": 3000.0, "gap": 0.023}})})]), "PRF", "SOLVES")
+	equal([cells(near), near["rows"].map(func(row: Dictionary) -> String: return row["tone"]), near["budget"], near["budget_tone"]],
+		[[["OWN:GREEDY", "3:13"], ["$ SAVED", "--"], ["TIME SAVED", "--"], ["GAP", "2.3%"]], ["good", "", "", "warn"], 0.6, "warn"],
+		"a solve that took over half its limit and a plan over the proven bound: the gap in amber where the age stood, the milliseconds as the stroke, the share of the limit")
+	var spent := page(seen([plan("a", {"performance": measured({"solve": {"millis": 5000.0}})})]), "PRF", "SOLVES")
+	equal([cells(spent).slice(3), spent["rows"][3]["tone"], spent["budget"], spent["budget_tone"]], [[["MS", "5000/5000"]], "bad", 1.0, "bad"], "the whole limit and no gap: the milliseconds in red")
+	equal([SolverConsole.sum(0.04), SolverConsole.sum(9.87), SolverConsole.sum(12.43), SolverConsole.sum(124.4), SolverConsole.sum(12430.0), SolverConsole.sum(-3.2), SolverConsole.sum(-0.001)], ["$0.04", "$9.87", "$12.4", "$124", "$12.4K", "-$3.20", "$0.00"])
+	equal([SolverConsole.span(0.2), SolverConsole.span(45.0), SolverConsole.span(1920.0), SolverConsole.span(5520.0), SolverConsole.span(7200.0), SolverConsole.span(273600.0), SolverConsole.span(-90.0)], ["0S", "45S", "32M", "1H 32M", "2H", "3D 4H", "-2M"])
+	equal([SolverConsole.solve_marks({"millis": 2400.0, "limit_millis": 5000.0, "gap": 0.0004}), SolverConsole.solve_marks({"millis": 40.0}), SolverConsole.solve_marks({})],
+		[{"millis": "", "gap": ""}, {"millis": "", "gap": ""}, {"millis": "", "gap": ""}], "under half the limit, a gap that rounds to nothing, a solve without a limit, no figures at all: as they should be")
 	var matched := seen([plan("a", {"performance": measured({"solve": {"beat_greedy": {"plans": 4, "differed": 0}}})})])
 	equal([page(matched, "PRF", "WELL")["rows"][3]["text"], page(matched, "PRF", "WELL")["rows"][3]["tone"], cells(page(matched, "PRF", "SOLVES"))[0], page(matched, "PRF", "SOLVES")["rows"][0]["tone"]], ["0:4", "dim", ["OWN:GREEDY", "0:4"], ""],
 		"every plan matched the greedy one: no fault, only nothing earned: the plain ink")
@@ -717,13 +733,13 @@ func test_without_the_feeds_measures_the_performance_screen_shows_what_the_plan_
 		"lit; what the console worked out itself never drives the verdict: no data, marked, in the plain ink")
 	equal(page(console, "PRF", "NO DATA")["rows"].map(func(row: Dictionary) -> Array: return [row["name"], row["share"], row["text"], row["tone"]]),
 		[["WAIT", -1.0, "--", "dim"], ["MNY~", 0.32, "$32.00", "dim"], ["FIT~", 7.0 / 11.0, "+2 -2", "dim"], ["SLV~", -1.0, "12MS", "dim"]], "the wait is no data; the others are the plan's, marked, and never red or green")
-	equal([cells(page(console, "PRF", "$/H~")), page(console, "PRF", "SHORT IDLE~")["rows"].size(), cells(page(console, "PRF", "SOLVES~"))], [[["SPENT", "$32.00"], ["CEILING", "$100"]], 2, [["MS", "12"], ["AGE", "20S"]]], "no waste without the least that would have done; no gap")
+	equal([cells(page(console, "PRF", "$/H~")), page(console, "PRF", "SHORT IDLE~")["rows"].size(), cells(page(console, "PRF", "SOLVES~"))], [[["SPENT", "$32.00"], ["CEILING", "$100"]], 2, [["$ SAVED", "--"], ["TIME SAVED", "--"], ["AGE", "20S"]]], "no waste without the least that would have done; no sums of its own making")
 	var served := SolverConsole.new()
 	served.observe(plan("a", {"solve": {"millis": 30.0, "time_limit_secs": 5.0, "gap": 0.02, "status": "feasible"}, "performance": {"money": {"actual_per_hour": 40.0, "ceiling_per_hour": 100.0, "oracle_per_hour": 32.0}}}), 0.0)
 	equal(page(served, "PRF", "WELL")["rows"].map(func(row: Dictionary) -> Array: return [row["name"], row["text"], row["tone"]]), [["WAIT", "--", "dim"], ["MNY", "20% $8.0/H", "good"], ["FIT~", "+2 -2", "dim"], ["SLV~", "30MS", "dim"]],
 		"the feed's measure takes the place of the worked-out one, part by part, and it alone is judged")
 	equal(served.derived()["fit"]["pools"][0]["short"], 2, "a plan that adds nodes while work waits is shown as short, and judged by nothing")
-	equal(cells(page(served, "PRF", "SOLVES~")), [["MS", "30/5000"], ["GAP", "2.0%"]], "the server's word of the solve: its limit and its gap")
+	equal(cells(page(served, "PRF", "SOLVES~")), [["$ SAVED", "--"], ["TIME SAVED", "--"], ["GAP", "2.0%"]], "the server's word of the solve: its gap shows, its milliseconds are far under the limit")
 	var nothing := SolverConsole.new()
 	nothing.observe(plan("soon", {"pools": [], "types": [], "nodes": [], "actual_per_hour": 0.0, "planned_per_hour": 0.0, "ceiling_per_hour": null, "method": ""}), 0.0)
 	equal([screen(nothing, "PRF")["state"], screen(nothing, "PRF")["pages"][0]["figure"], screen(nothing, "PRF")["pages"].size() >= 2], ["", "NO DATA", true], "truly nothing to go on: a lit card that says so, and the four measures without data")

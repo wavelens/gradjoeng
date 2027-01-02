@@ -1385,7 +1385,10 @@ static func _horizon(longest: float, load: float, cores: int, binds: bool, targe
 ## the least that would have done the work is the spend of the nodes that hold work; a pool's
 ## idle nodes are the ones that hold no work and it is short of the nodes the plan adds while
 ## work waits; the plans a ceiling held count as overruled; the solve's time is the trace's,
-## its limit five seconds, and the shares are of the plans made so far.
+## its limit five seconds, and the shares are of the plans made so far; every plan that was not
+## a fallback counts as the solver's own, under the greedy answer by what its trace came down,
+## and the sums of what that saved are those plans' five seconds each at that price, and a
+## tenth of those seconds as the time.
 static func _performance(plan: Dictionary, waits: Array, plans: int, fallbacks: int, held_back: int) -> Dictionary:
 	var actual := 0.0
 	var ceiling := 0.0
@@ -1400,11 +1403,15 @@ static func _performance(plan: Dictionary, waits: Array, plans: int, fallbacks: 
 	ceiling = float(plan["ceiling_per_hour"])
 	var trace: Dictionary = plan["trace"]
 	var greedy := float(fallbacks) / maxi(plans, 1)
+	var own := maxi(plans - fallbacks, 0)
+	var under := snappedf(maxf(float(trace["incumbents"].front()["per_hour"]) - float(trace["incumbents"].back()["per_hour"]), 0.0), 0.01)
+	var stood := int(plans * PLAN_EVERY)
 	return {"window_secs": 3600,
 		"wait": {"target_secs": TARGET_SECS, "p50_secs": snappedf(float(plan["horizon_secs"]) * 0.4, 0.1), "p95_secs": plan["horizon_secs"], "jobs": plans, "history_secs": 24 * PLAN_EVERY, "history": waits.duplicate(true)},
 		"money": {"actual_per_hour": snappedf(actual, 0.01), "ceiling_per_hour": ceiling, "oracle_per_hour": snappedf(needed, 0.01)},
 		"fit": {"pools": pools, "overruled": held_back, "plans": plans},
-		"solve": {"millis": trace["incumbents"].back()["millis"], "limit_millis": 5000, "gap": trace["gap"], "age_secs": 0, "shares": {"optimal": snappedf(1.0 - greedy, 0.001), "limit": 0.0, "greedy": snappedf(greedy, 0.001), "fallback": 0.0}}}
+		"solve": {"millis": trace["incumbents"].back()["millis"], "limit_millis": 5000, "gap": trace["gap"], "age_secs": 0, "shares": {"optimal": snappedf(1.0 - greedy, 0.001), "limit": 0.0, "greedy": snappedf(greedy, 0.001), "fallback": 0.0},
+			"beat_greedy": {"plans": plans, "differed": own, "saved_per_hour": under, "saved": {"window_secs": stood, "plans": plans, "dollars": snappedf(under * own * PLAN_EVERY / 3600.0, 0.01), "secs": snappedf(own * PLAN_EVERY * 0.1, 0.1)}}}}
 
 
 ## The solve's trace the demo's planner makes up for its workers (the plan's `trace`): the
